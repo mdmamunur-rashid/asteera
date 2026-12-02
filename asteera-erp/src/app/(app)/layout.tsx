@@ -19,9 +19,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     ? { uid: dbUser.id, name: dbUser.name, role: dbUser.role, permissions: resolvePermissions(dbUser.role, dbUser.permissions) }
     : s;
 
-  const moderatorBrands = brands.length > 0
-    ? brands.map((b) => ({ href: `/sales?brand=${encodeURIComponent(b.name)}`, label: b.name }))
-    : [{ href: "/sales?brand=Asteera", label: "Asteera" }, { href: "/sales?brand=Hayabin", label: "Hayabin" }];
+  const moderatorBrands = [
+    { href: "/sales?brand=Website", label: "Website" },
+    ...(brands.length > 0
+      ? brands.filter((b) => b.name.toLowerCase() !== "website").map((b) => ({ href: `/sales?brand=${encodeURIComponent(b.name)}`, label: b.name }))
+      : [{ href: "/sales?brand=Asteera", label: "Asteera" }, { href: "/sales?brand=Hayabin", label: "Hayabin" }]),
+  ];
 
   const NAV: NavItem[] = [
     { href: "/", label: "Dashboard", mod: "dashboard" },
@@ -32,17 +35,19 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       label: "Purchase", mod: "purchases",
       children: [
         { href: "/fabrics", label: "Fabric purchase" },
-        { href: "/purchases", label: "Others" },
+        { href: "/purchases", label: "Product purchase" },
       ],
     },
     { href: "/wholesale", label: "Wholesale", mod: "wholesale" },
     { href: "/sales", label: "Sales / Orders", mod: "sales" },
     {
-      label: "Moderator Orders", mod: "moderator-orders",
+      label: "Moderators & Web Orders", mod: "moderator-orders",
       children: moderatorBrands,
     },
     { href: "/sheet-edit?tab=orders", label: "Order Sheet", mod: "sheet-edit" },
+    { href: "/tasks", label: "Task & follow up", mod: "tasks" },
     { href: "/expenses", label: "Expenses", mod: "expenses" },
+    { href: "/cash-flow", label: "Cash Flow", mod: "cash-flow" },
     { href: "/p-demand", label: "P. Demand", mod: "p-demand" },
     {
       label: "Material Production", mod: "production",
@@ -58,6 +63,15 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         { href: "/sales?courier=Pathao", label: "Pathao Order" },
         { href: "/sales?status=Hold", label: "Pickup Failed" },
         { href: "/sales?status=Returned", label: "Return order" },
+        { href: "/courier/payment-csv", label: "Courier payment CSV" },
+      ],
+    },
+    {
+      label: "Marketing", mod: "marketing",
+      children: [
+        { href: "/marketing/automation", label: "Automation" },
+        { href: "/marketing/sms", label: "SMS Marketing" },
+        { href: "/marketing/templates", label: "Templates" },
       ],
     },
     { href: "/campaigns", label: "Facebook Campaign Tracker", mod: "campaigns" },
@@ -87,8 +101,11 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     wholesale: "sales",
     "moderator-orders": "sales",
     "sheet-edit": "sales",
+    tasks: "sales",
+    "cash-flow": "expenses",
     "p-demand": "production",
     courier: "sales",
+    marketing: "expenses",
     campaigns: "expenses",
     "wholesale-ledger": "ledger",
     stock: "inventory",

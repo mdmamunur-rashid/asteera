@@ -207,3 +207,60 @@ export const campaigns = mysqlTable("campaigns", {
   revenue: money("revenue"),
   notes: varchar("notes", { length: 300 }).notNull().default(""),
 }, (t) => [index("camp_date_idx").on(t.date)]);
+
+export const tasks = mysqlTable("tasks", {
+  id: int("id").autoincrement().primaryKey(),
+  title: varchar("title", { length: 200 }).notNull(),
+  invoiceNo: varchar("invoice_no", { length: 40 }).notNull().default(""),
+  customerName: varchar("customer_name", { length: 160 }).notNull().default(""),
+  phone: varchar("phone", { length: 30 }).notNull().default(""),
+  assignedTo: varchar("assigned_to", { length: 120 }).notNull().default(""),
+  dueDate: date("due_date", { mode: "string" }).notNull(),
+  priority: varchar("priority", { length: 20 }).notNull().default("Normal"),
+  status: varchar("status", { length: 20 }).notNull().default("Pending"),
+  notes: varchar("notes", { length: 400 }).notNull().default(""),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [index("tasks_status_idx").on(t.status)]);
+
+export const cashAccounts = mysqlTable("cash_accounts", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 120 }).notNull(),
+  accountType: varchar("account_type", { length: 40 }).notNull().default("Banking"),
+  description: varchar("description", { length: 200 }).notNull().default(""),
+  balance: money("balance"),
+  status: varchar("status", { length: 20 }).notNull().default("Active"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("cash_acc_name_uq").on(t.name)]);
+
+export const cashTransactions = mysqlTable("cash_transactions", {
+  id: int("id").autoincrement().primaryKey(),
+  date: date("date", { mode: "string" }).notNull(),
+  type: varchar("type", { length: 30 }).notNull(),
+  accountId: int("account_id").notNull(),
+  toAccountId: int("to_account_id"),
+  amount: money("amount"),
+  reference: varchar("reference", { length: 120 }).notNull().default(""),
+  note: varchar("note", { length: 300 }).notNull().default(""),
+  createdBy: varchar("created_by", { length: 80 }).notNull().default(""),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [index("cash_tx_date_idx").on(t.date), index("cash_tx_acc_idx").on(t.accountId)]);
+
+export const messageTemplates = mysqlTable("message_templates", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 120 }).notNull(),
+  channel: varchar("channel", { length: 20 }).notNull().default("SMS"),
+  body: text("body").notNull(),
+  isActive: int("is_active").notNull().default(1),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("msg_tpl_name_uq").on(t.name)]);
+
+export const smsLogs = mysqlTable("sms_logs", {
+  id: int("id").autoincrement().primaryKey(),
+  date: date("date", { mode: "string" }).notNull(),
+  templateName: varchar("template_name", { length: 120 }).notNull().default(""),
+  recipientCount: int("recipient_count").notNull().default(0),
+  message: text("message").notNull(),
+  status: varchar("status", { length: 40 }).notNull().default("Sent"),
+  createdBy: varchar("created_by", { length: 80 }).notNull().default(""),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [index("sms_log_date_idx").on(t.date)]);
