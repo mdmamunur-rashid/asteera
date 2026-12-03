@@ -19,6 +19,8 @@ export default async function CourierPaymentCsvPage({
       trackingNo: schema.orders.trackingNo,
       customerName: schema.orders.customerName,
       total: schema.orders.total,
+      paid: schema.orders.paid,
+      paymentMode: schema.orders.paymentMode,
       status: schema.orders.status,
       courierPaid: schema.orders.courierPaid,
     }).from(schema.orders).orderBy(desc(schema.orders.id)).limit(1000),

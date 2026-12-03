@@ -9,9 +9,13 @@ import { ORDER_STATUSES, str, today } from "@/lib/util";
 export type SettlementInputRow = {
   orderId: number;
   courierPaid: number;
+  collected: number;
   fee: number;
   nextStatus: string;
   hasPayment: boolean;
+  isPrepaid: boolean;
+  existingPaid: number;
+  orderTotal: number;
   trackingNo: string;
 };
 
@@ -40,15 +44,24 @@ export async function applyCourierSettlement(f: FormData) {
   await db.transaction(async (tx) => {
     for (const r of valid) {
       const validStatus = ORDER_STATUSES.includes(r.nextStatus) ? r.nextStatus : undefined;
+      const isReturned = validStatus === "Returned";
+      const nextPaid = r.isPrepaid
+        ? undefined
+        : isReturned
+          ? 0
+          : Math.min(Math.max(0, Number(r.orderTotal) || 0), Math.max(0, Number(r.existingPaid) || 0) + Math.max(0, Number(r.courierPaid) || 0));
+
       await tx.update(schema.orders).set({
         courier,
         ...(r.trackingNo ? { trackingNo: r.trackingNo } : {}),
         ...(validStatus ? { status: validStatus } : {}),
-        ...(r.hasPayment ? { courierPaid: Number(r.courierPaid) || 0, paid: Math.max(0, Number(r.courierPaid) || 0) } : {}),
+        ...(isReturned && Number(r.fee) > 0 ? { returnCost: Number(r.fee) } : {}),
+        ...(r.hasPayment ? { courierPaid: Number(r.courierPaid) || 0 } : {}),
+        ...(r.hasPayment && nextPaid !== undefined ? { paid: nextPaid } : {}),
       }).where(eq(schema.orders.id, Number(r.orderId)));
     }
 
-    if (accountId > 0 && totalNet > 0) {
+    if (accountId > 0 && totalNet !== 0) {
       await tx.update(schema.cashAccounts).set({
         balance: sql`${schema.cashAccounts.balance} + ${totalNet}`,
       }).where(eq(schema.cashAccounts.id, accountId));
@@ -57,7 +70,7 @@ export async function applyCourierSettlement(f: FormData) {
         type: "Courier Settlement",
         accountId,
         amount: totalNet,
-        reference: `${courier} CSV (${paidRows.length} paid / ${valid.length} total)`,
+        reference: `${courier} CSV (${valid.length} orders)`,
         note: "Courier CSV payout deposited",
         createdBy: s.name,
       });
@@ -82,8 +95,9 @@ export async function applyCourierSettlement(f: FormData) {
   revalidatePath("/sheet-edit");
   revalidatePath("/cash-flow");
   revalidatePath("/expenses");
-  const msg = totalNet > 0
-    ? `Updated ${valid.length} order(s) (settlement: ৳ ${totalNet.toFixed(2)})`
+  revalidatePath("/reports/profit-loss");
+  const msg = paidRows.length > 0
+    ? `Updated ${valid.length} order(s) (net payout: ৳ ${totalNet.toFixed(2)})`
     : `Updated delivery status for ${valid.length} order(s)`;
   redirect(`/courier/payment-csv?ok=${encodeURIComponent(msg)}`);
 }

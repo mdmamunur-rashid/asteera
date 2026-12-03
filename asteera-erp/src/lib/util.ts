@@ -19,7 +19,7 @@ export function parseLines(raw: string): Line[] {
     .filter((l) => l.itemId > 0 && l.qty > 0 && Number.isFinite(l.price) && l.price >= 0);
 }
 
-export const ORDER_STATUSES = ["New", "Ready to Bill", "Billed", "In Courier", "Delivered", "Returned", "Hold", "Cancelled"];
+export const ORDER_STATUSES = ["New", "Ready to Bill", "Billed", "In Courier", "Delivered", "Partial Delivery", "Returned", "Hold", "Cancelled"];
 /** Statuses that do NOT reduce stock. */
 export const NON_STOCK_STATUSES = ["New", "Cancelled", "Returned"];
 export const STAGE_STATUSES = ["Not Started", "In Progress", "Done", "On Hold"];

@@ -8,6 +8,8 @@ export type OrderLookup = {
   trackingNo: string;
   customerName: string;
   total: number;
+  paid: number;
+  paymentMode: string;
   status: string;
   courierPaid: number;
 };
@@ -19,6 +21,7 @@ type ParsedCsvRow = {
   trackingNo: string;
   csvStatusRaw: string;
   mappedStatus: string;
+  isPrepaid: boolean;
   collected: number;
   collectable: number;
   fee: number;
@@ -55,26 +58,46 @@ const numClean = (s: string | undefined) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-function mapCourierStatus(raw: string, collected: number, collectable: number, hasPayment: boolean): string {
+function mapCourierStatus(
+  raw: string,
+  collected: number,
+  collectable: number,
+  hasPayment: boolean,
+  hasCollectableCol: boolean,
+  matched?: OrderLookup
+): { status: string; isPrepaid: boolean } {
   const s = raw.trim().toLowerCase();
   if (s === "return" || s.includes("return")) {
-    return s.includes("paid return") ? "Paid Return" : "Returned";
+    return { status: "Returned", isPrepaid: false };
   }
-  if (s.includes("partial")) return "Partial Delivery";
+  if (s.includes("partial")) return { status: "Partial Delivery", isPrepaid: false };
   if (s === "delivery" && hasPayment) {
-    if (collected <= 0) return "Returned";
-    if (collectable > 0 && collected < collectable) return "Partial Delivery";
-    return "Delivered";
+    if (hasCollectableCol && collectable === 0 && collected === 0) {
+      return { status: "Delivered", isPrepaid: true };
+    }
+    if (collected <= 0 && (!hasCollectableCol || collectable > 0)) {
+      if (matched && (matched.paymentMode === "Paid" || (matched.total > 0 && matched.paid >= matched.total))) {
+        return { status: "Delivered", isPrepaid: true };
+      }
+      return { status: "Returned", isPrepaid: false };
+    }
+    if (collectable > 0 && collected < collectable) {
+      if (matched && (matched.paymentMode === "Paid" || matched.paid + collected >= matched.total)) {
+        return { status: "Delivered", isPrepaid: true };
+      }
+      return { status: "Partial Delivery", isPrepaid: false };
+    }
+    return { status: "Delivered", isPrepaid: matched?.paymentMode === "Paid" };
   }
-  if (!s) return "";
-  if (s.includes("deliver") && !s.includes("out for") && !s.includes("assign") && !s.includes("fail")) return "Delivered";
-  if (s.includes("hold") || s.includes("fail")) return "Hold";
-  if (s.includes("cancel")) return "Cancelled";
+  if (!s) return { status: "", isPrepaid: false };
+  if (s.includes("deliver") && !s.includes("out for") && !s.includes("assign") && !s.includes("fail")) return { status: "Delivered", isPrepaid: false };
+  if (s.includes("hold") || s.includes("fail")) return { status: "Hold", isPrepaid: false };
+  if (s.includes("cancel")) return { status: "Cancelled", isPrepaid: false };
   if (s.includes("pick") || s.includes("transit") || s.includes("sort") || s.includes("hub") || s.includes("out for") || s.includes("assign") || s.includes("ship")) {
-    return "In Courier";
+    return { status: "In Courier", isPrepaid: false };
   }
   const exact = ORDER_STATUSES.find((st) => st.toLowerCase() === s);
-  return exact ?? "";
+  return { status: exact ?? "", isPrepaid: false };
 }
 
 export default function CourierCsvClient({
@@ -133,8 +156,8 @@ export default function CourierCsvClient({
       const collectable = collectableIdx >= 0 ? numClean(r[collectableIdx]) : 0;
       const fee = feeIdx >= 0 ? numClean(r[feeIdx]) : 0;
       const netPaid = netIdx >= 0 ? numClean(r[netIdx]) : Math.max(0, collected - fee);
-      const mappedStatus = mapCourierStatus(csvStatusRaw, collected, collectable, hasPayment);
-      return { ref: ref1 || ref2, trackingNo: ref2, csvStatusRaw, mappedStatus, collected, collectable, fee, netPaid, hasPayment, matched };
+      const { status: mappedStatus, isPrepaid } = mapCourierStatus(csvStatusRaw, collected, collectable, hasPayment, collectableIdx >= 0, matched);
+      return { ref: ref1 || ref2, trackingNo: ref2, csvStatusRaw, mappedStatus, isPrepaid, collected, collectable, fee, netPaid, hasPayment, matched };
     });
   }, [csvText, orderByRef]);
 
@@ -151,28 +174,48 @@ export default function CourierCsvClient({
     reader.readAsText(f);
   }
 
-  // Merge duplicate Merchant_Order_ID rows (e.g. delivery -90 + return 0) so Return status and non-zero fee/payout are preserved
-  const mergedMap = new Map<number, { orderId: number; courierPaid: number; fee: number; nextStatus: string; hasPayment: boolean; trackingNo: string }>();
+  const mergedMap = new Map<number, {
+    orderId: number;
+    courierPaid: number;
+    collected: number;
+    fee: number;
+    nextStatus: string;
+    hasPayment: boolean;
+    isPrepaid: boolean;
+    existingPaid: number;
+    orderTotal: number;
+    trackingNo: string;
+  }>();
+
   for (const r of matchedRows) {
-    const id = r.matched!.id;
-    const prev = mergedMap.get(id);
+    const o = r.matched!;
+    const prev = mergedMap.get(o.id);
     const status = r.mappedStatus || (fallbackDelivered && r.hasPayment ? "Delivered" : "");
     if (!prev) {
-      mergedMap.set(id, {
-        orderId: id,
+      mergedMap.set(o.id, {
+        orderId: o.id,
         courierPaid: r.netPaid,
+        collected: r.collected,
         fee: r.fee,
         nextStatus: status,
         hasPayment: r.hasPayment,
+        isPrepaid: r.isPrepaid,
+        existingPaid: o.paid,
+        orderTotal: o.total,
         trackingNo: r.trackingNo,
       });
     } else {
-      mergedMap.set(id, {
-        orderId: id,
+      const nextStatus = status === "Returned" || prev.nextStatus === "Returned" ? "Returned" : (status || prev.nextStatus);
+      mergedMap.set(o.id, {
+        orderId: o.id,
         courierPaid: prev.courierPaid + r.netPaid,
+        collected: prev.collected + r.collected,
         fee: prev.fee + r.fee,
-        nextStatus: status === "Returned" || prev.nextStatus === "Returned" ? "Returned" : (status || prev.nextStatus),
+        nextStatus,
         hasPayment: prev.hasPayment || r.hasPayment,
+        isPrepaid: nextStatus === "Returned" ? false : (prev.isPrepaid || r.isPrepaid),
+        existingPaid: o.paid,
+        orderTotal: o.total,
         trackingNo: prev.trackingNo || r.trackingNo,
       });
     }
@@ -184,7 +227,7 @@ export default function CourierCsvClient({
       <div className="card">
         <b>Upload or Paste Pathao / Courier CSV (Delivery Status &amp; Payment Settlement)</b>
         <p style={{ color: "var(--muted)", margin: "6px 0 10px", fontSize: 13 }}>
-          Supports Pathao export columns (<code>Consignment_ID</code>, <code>Invoice type</code>, <code>Collected_Amount</code>, <code>Collectable_Amount</code>, <code>Final_Fee</code>, <code>Payout</code>, <code>Merchant_Order_ID</code>) as well as Steadfast / RedX CSVs.
+          Supports Pathao exports (<code>Consignment_ID</code>, <code>Invoice type</code>, <code>Collected_Amount</code>, <code>Collectable_Amount</code>, <code>Final_Fee</code>, <code>Payout</code>, <code>Merchant_Order_ID</code>) as well as Steadfast / RedX CSVs. Prepaid orders (<code>Collectable_Amount = 0</code> on delivery) are marked <b>Delivered (Prepaid)</b> without clearing paid amounts.
         </p>
         <div className="toolbar" style={{ marginBottom: 10 }}>
           <input type="file" accept=".csv,text/csv" onChange={onFile} />
@@ -261,9 +304,12 @@ export default function CourierCsvClient({
                     <td>{r.matched ? <span className="badge">{r.matched.status}</span> : "—"}</td>
                     <td>
                       {targetStatus ? (
-                        <span className={`badge ${targetStatus === "Delivered" ? "ok" : targetStatus === "Returned" || targetStatus === "Cancelled" ? "bad" : "info"}`}>
-                          {targetStatus}
-                        </span>
+                        <>
+                          <span className={`badge ${targetStatus === "Delivered" ? "ok" : targetStatus === "Returned" || targetStatus === "Cancelled" ? "bad" : "info"}`}>
+                            {targetStatus}
+                          </span>
+                          {r.isPrepaid && <>{" "}<span className="badge info">Prepaid</span></>}
+                        </>
                       ) : r.csvStatusRaw ? (
                         <small>{r.csvStatusRaw}</small>
                       ) : "—"}
