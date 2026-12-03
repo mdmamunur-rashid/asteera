@@ -33,7 +33,7 @@ export async function applyCourierSettlement(f: FormData) {
   if (valid.length === 0) redirect("/courier/payment-csv?error=No+matched+orders+to+update");
 
   const now = today();
-  const paidRows = valid.filter((r) => r.hasPayment && Number(r.courierPaid) >= 0);
+  const paidRows = valid.filter((r) => r.hasPayment);
   const totalNet = paidRows.reduce((sum, r) => sum + Number(r.courierPaid || 0), 0);
   const totalFees = valid.reduce((sum, r) => sum + Math.max(0, Number(r.fee || 0)), 0);
 
@@ -44,7 +44,7 @@ export async function applyCourierSettlement(f: FormData) {
         courier,
         ...(r.trackingNo ? { trackingNo: r.trackingNo } : {}),
         ...(validStatus ? { status: validStatus } : {}),
-        ...(r.hasPayment ? { courierPaid: Number(r.courierPaid) || 0, paid: Number(r.courierPaid) || 0 } : {}),
+        ...(r.hasPayment ? { courierPaid: Number(r.courierPaid) || 0, paid: Math.max(0, Number(r.courierPaid) || 0) } : {}),
       }).where(eq(schema.orders.id, Number(r.orderId)));
     }
 

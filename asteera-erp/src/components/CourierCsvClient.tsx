@@ -20,6 +20,7 @@ type ParsedCsvRow = {
   csvStatusRaw: string;
   mappedStatus: string;
   collected: number;
+  collectable: number;
   fee: number;
   netPaid: number;
   hasPayment: boolean;
@@ -54,12 +55,18 @@ const numClean = (s: string | undefined) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-function mapCourierStatus(raw: string): string {
+function mapCourierStatus(raw: string, collected: number, collectable: number, hasPayment: boolean): string {
   const s = raw.trim().toLowerCase();
-  if (!s) return "";
+  if (s === "return" || s.includes("return")) {
+    return s.includes("paid return") ? "Paid Return" : "Returned";
+  }
   if (s.includes("partial")) return "Partial Delivery";
-  if (s.includes("paid return")) return "Paid Return";
-  if (s.includes("return")) return "Returned";
+  if (s === "delivery" && hasPayment) {
+    if (collected <= 0) return "Returned";
+    if (collectable > 0 && collected < collectable) return "Partial Delivery";
+    return "Delivered";
+  }
+  if (!s) return "";
   if (s.includes("deliver") && !s.includes("out for") && !s.includes("assign") && !s.includes("fail")) return "Delivered";
   if (s.includes("hold") || s.includes("fail")) return "Hold";
   if (s.includes("cancel")) return "Cancelled";
@@ -98,26 +105,36 @@ export default function CourierCsvClient({
     if (!csvText.trim()) return [];
     const table = parseCsvLines(csvText).filter((r) => r.some(Boolean));
     if (table.length < 2) return [];
-    const headers = table[0].map((h) => h.toLowerCase());
-    const findIdx = (patterns: string[]) => headers.findIndex((h) => patterns.some((p) => h.includes(p)));
-    const invIdx = Math.max(0, findIdx(["invoice", "merchant_order", "order_id", "order no", "ref"]));
-    const trackIdx = findIdx(["tracking", "consignment"]);
-    const statusIdx = findIdx(["delivery_status", "order_status", "status"]);
-    const colIdx = findIdx(["collected", "cod", "cash", "amount"]);
-    const feeIdx = findIdx(["charge", "fee", "cost"]);
-    const netIdx = findIdx(["net", "payable", "paid", "settlement", "transfer"]);
+    const headers = table[0].map((h) => h.trim().toLowerCase());
+    const findExactOrIncludes = (exacts: string[], includes: string[]) => {
+      const ex = headers.findIndex((h) => exacts.includes(h));
+      if (ex >= 0) return ex;
+      return headers.findIndex((h) => includes.some((p) => h.includes(p)));
+    };
+
+    const invIdx = findExactOrIncludes(
+      ["merchant_order_id", "invoice_no", "invoice no", "order_id", "order no"],
+      ["merchant_order", "order_id", "order no", "invoice_no", "invoice no", "ref"]
+    );
+    const trackIdx = findExactOrIncludes(["consignment_id", "tracking_no", "tracking no"], ["consignment", "tracking"]);
+    const statusIdx = findExactOrIncludes(["delivery_status", "order_status", "invoice type", "status"], ["delivery_status", "order_status", "invoice type", "status"]);
+    const colIdx = findExactOrIncludes(["collected_amount", "collected", "cod"], ["collected", "cod_amount"]);
+    const collectableIdx = findExactOrIncludes(["collectable_amount", "collectable"], ["collectable"]);
+    const feeIdx = findExactOrIncludes(["final_fee", "delivery_fee", "charge", "fee"], ["final_fee", "charge", "fee", "cost"]);
+    const netIdx = findExactOrIncludes(["payout", "net_paid", "net paid", "payable"], ["payout", "net", "payable", "settlement", "transfer"]);
 
     return table.slice(1).map((r) => {
-      const ref1 = (r[invIdx] ?? "").trim();
+      const ref1 = invIdx >= 0 ? (r[invIdx] ?? "").trim() : "";
       const ref2 = trackIdx >= 0 ? (r[trackIdx] ?? "").trim() : "";
-      const matched = orderByRef.get(ref1.toLowerCase()) ?? (ref2 ? orderByRef.get(ref2.toLowerCase()) : undefined);
+      const matched = (ref1 ? orderByRef.get(ref1.toLowerCase()) : undefined) ?? (ref2 ? orderByRef.get(ref2.toLowerCase()) : undefined);
       const csvStatusRaw = statusIdx >= 0 ? (r[statusIdx] ?? "").trim() : "";
-      const mappedStatus = mapCourierStatus(csvStatusRaw);
       const hasPayment = colIdx >= 0 || netIdx >= 0;
       const collected = colIdx >= 0 ? numClean(r[colIdx]) : 0;
+      const collectable = collectableIdx >= 0 ? numClean(r[collectableIdx]) : 0;
       const fee = feeIdx >= 0 ? numClean(r[feeIdx]) : 0;
       const netPaid = netIdx >= 0 ? numClean(r[netIdx]) : Math.max(0, collected - fee);
-      return { ref: ref1 || ref2, trackingNo: ref2, csvStatusRaw, mappedStatus, collected, fee, netPaid, hasPayment, matched };
+      const mappedStatus = mapCourierStatus(csvStatusRaw, collected, collectable, hasPayment);
+      return { ref: ref1 || ref2, trackingNo: ref2, csvStatusRaw, mappedStatus, collected, collectable, fee, netPaid, hasPayment, matched };
     });
   }, [csvText, orderByRef]);
 
@@ -134,21 +151,40 @@ export default function CourierCsvClient({
     reader.readAsText(f);
   }
 
-  const payload = matchedRows.map((r) => ({
-    orderId: r.matched!.id,
-    courierPaid: r.netPaid,
-    fee: r.fee,
-    nextStatus: r.mappedStatus || (fallbackDelivered && r.hasPayment ? "Delivered" : ""),
-    hasPayment: r.hasPayment,
-    trackingNo: r.trackingNo,
-  }));
+  // Merge duplicate Merchant_Order_ID rows (e.g. delivery -90 + return 0) so Return status and non-zero fee/payout are preserved
+  const mergedMap = new Map<number, { orderId: number; courierPaid: number; fee: number; nextStatus: string; hasPayment: boolean; trackingNo: string }>();
+  for (const r of matchedRows) {
+    const id = r.matched!.id;
+    const prev = mergedMap.get(id);
+    const status = r.mappedStatus || (fallbackDelivered && r.hasPayment ? "Delivered" : "");
+    if (!prev) {
+      mergedMap.set(id, {
+        orderId: id,
+        courierPaid: r.netPaid,
+        fee: r.fee,
+        nextStatus: status,
+        hasPayment: r.hasPayment,
+        trackingNo: r.trackingNo,
+      });
+    } else {
+      mergedMap.set(id, {
+        orderId: id,
+        courierPaid: prev.courierPaid + r.netPaid,
+        fee: prev.fee + r.fee,
+        nextStatus: status === "Returned" || prev.nextStatus === "Returned" ? "Returned" : (status || prev.nextStatus),
+        hasPayment: prev.hasPayment || r.hasPayment,
+        trackingNo: prev.trackingNo || r.trackingNo,
+      });
+    }
+  }
+  const payload = Array.from(mergedMap.values());
 
   return (
     <>
       <div className="card">
         <b>Upload or Paste Pathao / Courier CSV (Delivery Status &amp; Payment Settlement)</b>
         <p style={{ color: "var(--muted)", margin: "6px 0 10px", fontSize: 13 }}>
-          Supports both <b>Delivery Status CSVs</b> (<code>Invoice / Merchant Order ID</code>, <code>Consignment / Tracking ID</code>, <code>Delivery Status</code>) and <b>Payment Settlement CSVs</b> (<code>Collected / COD</code>, <code>Charge / Fee</code>, <code>Net Paid / Payable</code>).
+          Supports Pathao export columns (<code>Consignment_ID</code>, <code>Invoice type</code>, <code>Collected_Amount</code>, <code>Collectable_Amount</code>, <code>Final_Fee</code>, <code>Payout</code>, <code>Merchant_Order_ID</code>) as well as Steadfast / RedX CSVs.
         </p>
         <div className="toolbar" style={{ marginBottom: 10 }}>
           <input type="file" accept=".csv,text/csv" onChange={onFile} />
@@ -177,7 +213,7 @@ export default function CourierCsvClient({
           rows={5}
           value={csvText}
           onChange={(e) => setCsvText(e.target.value)}
-          placeholder="Or paste Pathao CSV here: Invoice,Consignment ID,Status,Collected,Charge,Net Paid"
+          placeholder="Paste Pathao CSV here (Consignment_ID, ..., Invoice type, Collected_Amount, ..., Final_Fee, ..., Payout, Merchant_Order_ID)"
           style={{ width: "100%", fontFamily: "monospace", fontSize: 12 }}
         />
       </div>
@@ -186,8 +222,8 @@ export default function CourierCsvClient({
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 10 }}>
             <div>
-              <b>Preview: {matchedRows.length}/{parsed.length} rows matched</b>
-              {totalNet > 0 && <> · Net Payout: <b>৳ {fmt(totalNet)}</b></>}
+              <b>Preview: {matchedRows.length}/{parsed.length} rows matched ({payload.length} unique orders)</b>
+              {totalNet !== 0 && <> · Net Payout: <b>৳ {fmt(totalNet)}</b></>}
               {totalFees > 0 && <> · Courier Fees: <b>৳ {fmt(totalFees)}</b></>}
             </div>
             <form action={applyAction} style={{ margin: 0 }}>
@@ -195,22 +231,22 @@ export default function CourierCsvClient({
               <input type="hidden" name="accountId" value={accountId} />
               <input type="hidden" name="recordFeeExpense" value={recordFeeExpense ? "1" : "0"} />
               <input type="hidden" name="rowsJson" value={JSON.stringify(payload)} />
-              <button className="btn" disabled={matchedRows.length === 0}>
-                Apply Updates ({matchedRows.length} orders)
+              <button className="btn" disabled={payload.length === 0}>
+                Apply Updates ({payload.length} orders)
               </button>
             </form>
           </div>
           <table>
             <thead>
               <tr>
-                <th>CSV Ref</th>
+                <th>Merchant Order / Consignment</th>
                 <th>Matched Order</th>
                 <th>Customer</th>
                 <th>ERP Status</th>
                 <th>CSV Status</th>
                 <th>Collected</th>
-                <th>Fee</th>
-                <th>Net Paid</th>
+                <th>Final Fee</th>
+                <th>Payout</th>
                 <th>Match</th>
               </tr>
             </thead>
