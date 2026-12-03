@@ -8,8 +8,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <form action={login} className="login">
       {brand.logoUrl && (
-        <div style={{ width: "100%", height: 110, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 10 }}>
-          <img src={brand.logoUrl} alt={brand.name} style={{ width: "100%", height: "100%", objectFit: "contain", transform: "scale(1.35)" }} />
+        <div style={{ width: "100%", height: 96, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 10 }}>
+          <img src={brand.logoUrl} alt={brand.name} style={{ maxWidth: "100%", maxHeight: "100%", width: "auto", height: "auto", objectFit: "contain" }} />
         </div>
       )}
       <h2>{brand.name} ERP</h2>

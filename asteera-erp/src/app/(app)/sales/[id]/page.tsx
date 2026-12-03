@@ -68,8 +68,8 @@ export default async function OrderDetail({
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 20, borderBottom: "2px solid var(--primary)", paddingBottom: 16, marginBottom: 18 }}>
           <div>
             {activeBrand.logoUrl && (
-              <div style={{ width: 220, height: 92, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "flex-start", marginBottom: 6 }}>
-                <img src={activeBrand.logoUrl} alt={activeBrand.name} style={{ width: "100%", height: "100%", objectFit: "contain", transform: "scale(1.3)" }} />
+              <div style={{ marginBottom: 6 }}>
+                <img src={activeBrand.logoUrl} alt={activeBrand.name} style={{ maxWidth: 240, maxHeight: 84, width: "auto", height: "auto", objectFit: "contain", display: "block" }} />
               </div>
             )}
             <h2 style={{ margin: "0 0 4px" }}>{activeBrand.name}</h2>

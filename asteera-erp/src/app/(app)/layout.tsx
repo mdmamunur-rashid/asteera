@@ -120,8 +120,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <nav className="side">
         <div className="side-brand">
           {brand.logoUrl && (
-            <div style={{ width: "100%", height: 74, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", background: "#fff", borderRadius: 10 }}>
-              <img src={brand.logoUrl} alt={brand.name} style={{ width: "100%", height: "100%", objectFit: "contain", transform: "scale(1.35)" }} />
+            <div style={{ width: "100%", height: 74, padding: 6, display: "flex", alignItems: "center", justifyContent: "center", background: "#fff", borderRadius: 10 }}>
+              <img src={brand.logoUrl} alt={brand.name} style={{ maxWidth: "100%", maxHeight: "100%", width: "auto", height: "auto", objectFit: "contain" }} />
             </div>
           )}
           <h1>{brand.name}</h1>
