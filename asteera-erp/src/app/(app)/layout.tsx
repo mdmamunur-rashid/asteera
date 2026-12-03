@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import AppShellClient from "@/components/AppShellClient";
 import SidebarNav, { type NavItem } from "@/components/SidebarNav";
 import { canAccess, getSession, resolvePermissions } from "@/lib/auth";
 import { getBrandings, getDefaultBrand, isStandaloneMode } from "@/lib/settings";
@@ -115,49 +115,41 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const allowed = NAV.filter((item) => canAccess(liveSession, permAlias[item.mod] ?? item.mod));
   const initial = (liveSession?.name?.[0] ?? "A").toUpperCase();
 
-  return (
-    <div className="shell">
-      <nav className="side">
-        <div className="side-brand">
-          {brand.logoUrl && (
-            <div style={{ width: "100%", height: 74, padding: 6, display: "flex", alignItems: "center", justifyContent: "center", background: "#fff", borderRadius: 10 }}>
-              <img src={brand.logoUrl} alt={brand.name} style={{ maxWidth: "100%", maxHeight: "100%", width: "auto", height: "auto", objectFit: "contain" }} />
-            </div>
-          )}
-          <h1>{brand.name}</h1>
-          <span className={`badge ${standalone ? "ok" : "warn"}`}>
-            {standalone ? "Standalone Mode" : "Sheet Sync Ready"}
-          </span>
-        </div>
-
-        <div className="side-profile">
-          <div className="side-avatar">{initial}</div>
-          <div style={{ minWidth: 0 }}>
-            <b style={{ display: "block", fontSize: 13.5, color: "#fff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{liveSession?.name}</b>
-            <small style={{ fontSize: 10.5, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "1px" }}>{liveSession?.role}</small>
+  const sidebar = (
+    <>
+      <div className="side-brand">
+        {brand.logoUrl && (
+          <div style={{ width: "100%", height: 74, padding: 6, display: "flex", alignItems: "center", justifyContent: "center", background: "#fff", borderRadius: 10 }}>
+            <img src={brand.logoUrl} alt={brand.name} style={{ maxWidth: "100%", maxHeight: "100%", width: "auto", height: "auto", objectFit: "contain" }} />
           </div>
-        </div>
-
-        <SidebarNav items={allowed} />
-
-        <div className="side-foot">
-          <form action={logout}>
-            <button className="logout-btn">Log out</button>
-          </form>
-        </div>
-      </nav>
-      <div className="main-wrap">
-        <header className="topbar">
-          <div style={{ fontSize: 15, fontWeight: 800, color: "var(--teal)" }}>
-            {brand.name} ERP
-          </div>
-          <div className="toolbar" style={{ marginBottom: 0 }}>
-            <Link href="/sales/new" className="btn" style={{ padding: "6px 12px", fontSize: 12.5 }}>+ New Order</Link>
-            <Link href="/sales/bulk-print" className="btn secondary" style={{ padding: "6px 12px", fontSize: 12.5 }}>Bulk Print</Link>
-          </div>
-        </header>
-        <main className="main">{children}</main>
+        )}
+        <h1>{brand.name}</h1>
+        <span className={`badge ${standalone ? "ok" : "warn"}`}>
+          {standalone ? "Standalone Mode" : "Sheet Sync Ready"}
+        </span>
       </div>
-    </div>
+
+      <div className="side-profile">
+        <div className="side-avatar">{initial}</div>
+        <div style={{ minWidth: 0 }}>
+          <b style={{ display: "block", fontSize: 13.5, color: "#fff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{liveSession?.name}</b>
+          <small style={{ fontSize: 10.5, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "1px" }}>{liveSession?.role}</small>
+        </div>
+      </div>
+
+      <SidebarNav items={allowed} />
+
+      <div className="side-foot">
+        <form action={logout}>
+          <button className="logout-btn">Log out</button>
+        </form>
+      </div>
+    </>
+  );
+
+  return (
+    <AppShellClient brandName={brand.name} sidebar={sidebar}>
+      {children}
+    </AppShellClient>
   );
 }
