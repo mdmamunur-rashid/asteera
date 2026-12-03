@@ -4,13 +4,15 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
-import { str, today } from "@/lib/util";
+import { ORDER_STATUSES, str, today } from "@/lib/util";
 
 export type SettlementInputRow = {
   orderId: number;
   courierPaid: number;
   fee: number;
-  markDelivered: boolean;
+  nextStatus: string;
+  hasPayment: boolean;
+  trackingNo: string;
 };
 
 export async function applyCourierSettlement(f: FormData) {
@@ -24,23 +26,25 @@ export async function applyCourierSettlement(f: FormData) {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) items = parsed;
   } catch {
-    redirect("/courier/payment-csv?error=Invalid+CSV+settlement+payload");
+    redirect("/courier/payment-csv?error=Invalid+CSV+payload");
   }
 
-  const valid = items.filter((r) => Number(r.orderId) > 0 && Number(r.courierPaid) >= 0);
-  if (valid.length === 0) redirect("/courier/payment-csv?error=No+matched+orders+to+settle");
+  const valid = items.filter((r) => Number(r.orderId) > 0);
+  if (valid.length === 0) redirect("/courier/payment-csv?error=No+matched+orders+to+update");
 
   const now = today();
-  const totalNet = valid.reduce((sum, r) => sum + Number(r.courierPaid || 0), 0);
+  const paidRows = valid.filter((r) => r.hasPayment && Number(r.courierPaid) >= 0);
+  const totalNet = paidRows.reduce((sum, r) => sum + Number(r.courierPaid || 0), 0);
   const totalFees = valid.reduce((sum, r) => sum + Math.max(0, Number(r.fee || 0)), 0);
 
   await db.transaction(async (tx) => {
     for (const r of valid) {
+      const validStatus = ORDER_STATUSES.includes(r.nextStatus) ? r.nextStatus : undefined;
       await tx.update(schema.orders).set({
-        courierPaid: Number(r.courierPaid) || 0,
-        paid: Number(r.courierPaid) || 0,
         courier,
-        ...(r.markDelivered ? { status: "Delivered" } : {}),
+        ...(r.trackingNo ? { trackingNo: r.trackingNo } : {}),
+        ...(validStatus ? { status: validStatus } : {}),
+        ...(r.hasPayment ? { courierPaid: Number(r.courierPaid) || 0, paid: Number(r.courierPaid) || 0 } : {}),
       }).where(eq(schema.orders.id, Number(r.orderId)));
     }
 
@@ -53,8 +57,8 @@ export async function applyCourierSettlement(f: FormData) {
         type: "Courier Settlement",
         accountId,
         amount: totalNet,
-        reference: `${courier} CSV (${valid.length} orders)`,
-        note: `Courier CSV payout deposited`,
+        reference: `${courier} CSV (${paidRows.length} paid / ${valid.length} total)`,
+        note: "Courier CSV payout deposited",
         createdBy: s.name,
       });
     }
@@ -67,14 +71,19 @@ export async function applyCourierSettlement(f: FormData) {
         amount: totalFees,
         paymentStatus: "Paid",
         paidBy: courier,
-        notes: "Auto-recorded from Courier Payment CSV",
+        notes: "Auto-recorded from Courier CSV",
       });
     }
   });
 
   revalidatePath("/courier/payment-csv");
   revalidatePath("/sales");
+  revalidatePath("/wholesale");
+  revalidatePath("/sheet-edit");
   revalidatePath("/cash-flow");
   revalidatePath("/expenses");
-  redirect(`/courier/payment-csv?ok=${encodeURIComponent(`Settled ${valid.length} order(s) totaling ৳ ${totalNet.toFixed(2)}`)}`);
+  const msg = totalNet > 0
+    ? `Updated ${valid.length} order(s) (settlement: ৳ ${totalNet.toFixed(2)})`
+    : `Updated delivery status for ${valid.length} order(s)`;
+  redirect(`/courier/payment-csv?ok=${encodeURIComponent(msg)}`);
 }

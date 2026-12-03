@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { ORDER_STATUSES } from "@/lib/util";
 
 export type OrderLookup = {
   id: number;
@@ -15,9 +16,13 @@ export type CashAccountOption = { id: number; name: string; balance: number };
 
 type ParsedCsvRow = {
   ref: string;
+  trackingNo: string;
+  csvStatusRaw: string;
+  mappedStatus: string;
   collected: number;
   fee: number;
   netPaid: number;
+  hasPayment: boolean;
   matched?: OrderLookup;
 };
 
@@ -49,6 +54,22 @@ const numClean = (s: string | undefined) => {
   return Number.isFinite(n) ? n : 0;
 };
 
+function mapCourierStatus(raw: string): string {
+  const s = raw.trim().toLowerCase();
+  if (!s) return "";
+  if (s.includes("partial")) return "Partial Delivery";
+  if (s.includes("paid return")) return "Paid Return";
+  if (s.includes("return")) return "Returned";
+  if (s.includes("deliver") && !s.includes("out for") && !s.includes("assign") && !s.includes("fail")) return "Delivered";
+  if (s.includes("hold") || s.includes("fail")) return "Hold";
+  if (s.includes("cancel")) return "Cancelled";
+  if (s.includes("pick") || s.includes("transit") || s.includes("sort") || s.includes("hub") || s.includes("out for") || s.includes("assign") || s.includes("ship")) {
+    return "In Courier";
+  }
+  const exact = ORDER_STATUSES.find((st) => st.toLowerCase() === s);
+  return exact ?? "";
+}
+
 export default function CourierCsvClient({
   orders,
   accounts,
@@ -60,7 +81,7 @@ export default function CourierCsvClient({
 }) {
   const [csvText, setCsvText] = useState("");
   const [courier, setCourier] = useState("Pathao");
-  const [markDelivered, setMarkDelivered] = useState(true);
+  const [fallbackDelivered, setFallbackDelivered] = useState(true);
   const [recordFeeExpense, setRecordFeeExpense] = useState(true);
   const [accountId, setAccountId] = useState(accounts[0]?.id ? String(accounts[0].id) : "");
 
@@ -79,8 +100,9 @@ export default function CourierCsvClient({
     if (table.length < 2) return [];
     const headers = table[0].map((h) => h.toLowerCase());
     const findIdx = (patterns: string[]) => headers.findIndex((h) => patterns.some((p) => h.includes(p)));
-    const invIdx = Math.max(0, findIdx(["invoice", "merchant_order", "order_id", "tracking", "consignment"]));
+    const invIdx = Math.max(0, findIdx(["invoice", "merchant_order", "order_id", "order no", "ref"]));
     const trackIdx = findIdx(["tracking", "consignment"]);
+    const statusIdx = findIdx(["delivery_status", "order_status", "status"]);
     const colIdx = findIdx(["collected", "cod", "cash", "amount"]);
     const feeIdx = findIdx(["charge", "fee", "cost"]);
     const netIdx = findIdx(["net", "payable", "paid", "settlement", "transfer"]);
@@ -89,15 +111,18 @@ export default function CourierCsvClient({
       const ref1 = (r[invIdx] ?? "").trim();
       const ref2 = trackIdx >= 0 ? (r[trackIdx] ?? "").trim() : "";
       const matched = orderByRef.get(ref1.toLowerCase()) ?? (ref2 ? orderByRef.get(ref2.toLowerCase()) : undefined);
+      const csvStatusRaw = statusIdx >= 0 ? (r[statusIdx] ?? "").trim() : "";
+      const mappedStatus = mapCourierStatus(csvStatusRaw);
+      const hasPayment = colIdx >= 0 || netIdx >= 0;
       const collected = colIdx >= 0 ? numClean(r[colIdx]) : 0;
       const fee = feeIdx >= 0 ? numClean(r[feeIdx]) : 0;
       const netPaid = netIdx >= 0 ? numClean(r[netIdx]) : Math.max(0, collected - fee);
-      return { ref: ref1 || ref2, collected, fee, netPaid, matched };
+      return { ref: ref1 || ref2, trackingNo: ref2, csvStatusRaw, mappedStatus, collected, fee, netPaid, hasPayment, matched };
     });
   }, [csvText, orderByRef]);
 
   const matchedRows = parsed.filter((p) => p.matched);
-  const totalNet = matchedRows.reduce((s, r) => s + r.netPaid, 0);
+  const totalNet = matchedRows.filter((r) => r.hasPayment).reduce((s, r) => s + r.netPaid, 0);
   const totalFees = matchedRows.reduce((s, r) => s + r.fee, 0);
   const fmt = (n: number) => new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 }).format(n);
 
@@ -113,15 +138,17 @@ export default function CourierCsvClient({
     orderId: r.matched!.id,
     courierPaid: r.netPaid,
     fee: r.fee,
-    markDelivered,
+    nextStatus: r.mappedStatus || (fallbackDelivered && r.hasPayment ? "Delivered" : ""),
+    hasPayment: r.hasPayment,
+    trackingNo: r.trackingNo,
   }));
 
   return (
     <>
       <div className="card">
-        <b>Upload or Paste Courier Payment CSV (Pathao / Steadfast / RedX)</b>
+        <b>Upload or Paste Pathao / Courier CSV (Delivery Status &amp; Payment Settlement)</b>
         <p style={{ color: "var(--muted)", margin: "6px 0 10px", fontSize: 13 }}>
-          CSV headers supported automatically: <code>Invoice No</code> / <code>Tracking No</code>, <code>Collected / COD</code>, <code>Delivery Charge / Fee</code>, <code>Net Paid / Payable</code>.
+          Supports both <b>Delivery Status CSVs</b> (<code>Invoice / Merchant Order ID</code>, <code>Consignment / Tracking ID</code>, <code>Delivery Status</code>) and <b>Payment Settlement CSVs</b> (<code>Collected / COD</code>, <code>Charge / Fee</code>, <code>Net Paid / Payable</code>).
         </p>
         <div className="toolbar" style={{ marginBottom: 10 }}>
           <input type="file" accept=".csv,text/csv" onChange={onFile} />
@@ -138,8 +165,8 @@ export default function CourierCsvClient({
             ))}
           </select>
           <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-            <input type="checkbox" checked={markDelivered} onChange={(e) => setMarkDelivered(e.target.checked)} />
-            Mark matched as Delivered
+            <input type="checkbox" checked={fallbackDelivered} onChange={(e) => setFallbackDelivered(e.target.checked)} />
+            Default paid rows to Delivered (if no Status col)
           </label>
           <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
             <input type="checkbox" checked={recordFeeExpense} onChange={(e) => setRecordFeeExpense(e.target.checked)} />
@@ -150,7 +177,7 @@ export default function CourierCsvClient({
           rows={5}
           value={csvText}
           onChange={(e) => setCsvText(e.target.value)}
-          placeholder="Or paste CSV here: Invoice,Collected,Charge,Net Paid"
+          placeholder="Or paste Pathao CSV here: Invoice,Consignment ID,Status,Collected,Charge,Net Paid"
           style={{ width: "100%", fontFamily: "monospace", fontSize: 12 }}
         />
       </div>
@@ -159,7 +186,9 @@ export default function CourierCsvClient({
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 10 }}>
             <div>
-              <b>Preview: {matchedRows.length}/{parsed.length} rows matched</b> · Net Payout: <b>৳ {fmt(totalNet)}</b> · Courier Fees: <b>৳ {fmt(totalFees)}</b>
+              <b>Preview: {matchedRows.length}/{parsed.length} rows matched</b>
+              {totalNet > 0 && <> · Net Payout: <b>৳ {fmt(totalNet)}</b></>}
+              {totalFees > 0 && <> · Courier Fees: <b>৳ {fmt(totalFees)}</b></>}
             </div>
             <form action={applyAction} style={{ margin: 0 }}>
               <input type="hidden" name="courier" value={courier} />
@@ -167,24 +196,49 @@ export default function CourierCsvClient({
               <input type="hidden" name="recordFeeExpense" value={recordFeeExpense ? "1" : "0"} />
               <input type="hidden" name="rowsJson" value={JSON.stringify(payload)} />
               <button className="btn" disabled={matchedRows.length === 0}>
-                Apply Settlement ({matchedRows.length} orders)
+                Apply Updates ({matchedRows.length} orders)
               </button>
             </form>
           </div>
           <table>
-            <thead><tr><th>CSV Ref</th><th>Matched Order</th><th>Customer</th><th>Collected</th><th>Fee</th><th>Net Paid</th><th>Match</th></tr></thead>
+            <thead>
+              <tr>
+                <th>CSV Ref</th>
+                <th>Matched Order</th>
+                <th>Customer</th>
+                <th>ERP Status</th>
+                <th>CSV Status</th>
+                <th>Collected</th>
+                <th>Fee</th>
+                <th>Net Paid</th>
+                <th>Match</th>
+              </tr>
+            </thead>
             <tbody>
-              {parsed.slice(0, 200).map((r, i) => (
-                <tr key={i} style={{ background: r.matched ? undefined : "#fef2f2" }}>
-                  <td>{r.ref}</td>
-                  <td>{r.matched ? <b>{r.matched.invoiceNo}</b> : "—"}</td>
-                  <td>{r.matched ? r.matched.customerName : "Not found"}</td>
-                  <td>৳ {fmt(r.collected)}</td>
-                  <td>৳ {fmt(r.fee)}</td>
-                  <td><b>৳ {fmt(r.netPaid)}</b></td>
-                  <td><span className={`badge ${r.matched ? "ok" : "bad"}`}>{r.matched ? "Matched" : "Unmatched"}</span></td>
-                </tr>
-              ))}
+              {parsed.slice(0, 200).map((r, i) => {
+                const targetStatus = r.mappedStatus || (fallbackDelivered && r.hasPayment ? "Delivered" : "");
+                return (
+                  <tr key={i} style={{ background: r.matched ? undefined : "#fef2f2" }}>
+                    <td>{r.ref}{r.trackingNo && r.trackingNo !== r.ref ? <><br /><small>{r.trackingNo}</small></> : null}</td>
+                    <td>{r.matched ? <b>{r.matched.invoiceNo}</b> : "—"}</td>
+                    <td>{r.matched ? r.matched.customerName : "Not found"}</td>
+                    <td>{r.matched ? <span className="badge">{r.matched.status}</span> : "—"}</td>
+                    <td>
+                      {targetStatus ? (
+                        <span className={`badge ${targetStatus === "Delivered" ? "ok" : targetStatus === "Returned" || targetStatus === "Cancelled" ? "bad" : "info"}`}>
+                          {targetStatus}
+                        </span>
+                      ) : r.csvStatusRaw ? (
+                        <small>{r.csvStatusRaw}</small>
+                      ) : "—"}
+                    </td>
+                    <td>{r.hasPayment ? `৳ ${fmt(r.collected)}` : "—"}</td>
+                    <td>{r.fee > 0 ? `৳ ${fmt(r.fee)}` : "—"}</td>
+                    <td>{r.hasPayment ? <b>৳ {fmt(r.netPaid)}</b> : "—"}</td>
+                    <td><span className={`badge ${r.matched ? "ok" : "bad"}`}>{r.matched ? "Matched" : "Unmatched"}</span></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
