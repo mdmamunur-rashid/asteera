@@ -1,16 +1,49 @@
+import Link from "next/link";
 import { desc } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { createSupplier } from "./actions";
+import { createSupplier, deleteSupplier, updateSupplier } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-export default async function Suppliers({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const { error } = await searchParams;
+export default async function Suppliers({
+  searchParams,
+}: {
+  searchParams: Promise<{ edit?: string; ok?: string; error?: string }>;
+}) {
+  const { edit, ok, error } = await searchParams;
   const rows = await db.select().from(schema.suppliers).orderBy(desc(schema.suppliers.id));
+  const editId = Number(edit) || 0;
+  const editing = editId > 0 ? rows.find((r) => r.id === editId) : undefined;
+
   return (
     <>
       <h2>Suppliers</h2>
       {error && <div className="err">{error}</div>}
+      {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
+
+      {editing && (
+        <div className="card" style={{ borderLeft: "4px solid var(--primary)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+            <b>Edit Supplier — {editing.name} ({editing.code})</b>
+            <Link href="/suppliers" className="btn secondary" style={{ padding: "5px 10px", fontSize: 12 }}>Cancel</Link>
+          </div>
+          <form action={updateSupplier} className="form">
+            <input type="hidden" name="id" value={editing.id} />
+            <label>Code<input name="code" defaultValue={editing.code} required /></label>
+            <label>Name<input name="name" defaultValue={editing.name} required /></label>
+            <label>
+              Type
+              <select name="type" defaultValue={editing.type}>
+                <option>Fabric</option><option>Printing</option><option>Sewing</option><option>Other</option>
+              </select>
+            </label>
+            <label>Phone<input name="phone" defaultValue={editing.phone} /></label>
+            <label>Address<input name="address" defaultValue={editing.address} /></label>
+            <button className="btn">Save Changes</button>
+          </form>
+        </div>
+      )}
+
       <details className="card">
         <summary><b>+ Add supplier</b></summary>
         <form action={createSupplier} className="form" style={{ marginTop: 12 }}>
@@ -24,9 +57,32 @@ export default async function Suppliers({ searchParams }: { searchParams: Promis
           <button className="btn">Save</button>
         </form>
       </details>
+
       <div className="card">
-        <table><thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Phone</th><th>Address</th></tr></thead>
-          <tbody>{rows.map((s) => <tr key={s.id}><td>{s.code}</td><td>{s.name}</td><td>{s.type}</td><td>{s.phone}</td><td>{s.address}</td></tr>)}</tbody></table>
+        <table>
+          <thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Phone</th><th>Address</th><th>Actions</th></tr></thead>
+          <tbody>
+            {rows.map((s) => (
+              <tr key={s.id} style={s.id === editId ? { background: "#fffbeb" } : undefined}>
+                <td><b>{s.code}</b></td>
+                <td>{s.name}</td>
+                <td><span className="badge info">{s.type}</span></td>
+                <td>{s.phone || "—"}</td>
+                <td>{s.address || "—"}</td>
+                <td style={{ whiteSpace: "nowrap" }}>
+                  <Link href={`/suppliers?edit=${s.id}`} className="btn secondary" style={{ padding: "4px 10px", fontSize: 12, marginRight: 6 }}>
+                    Edit
+                  </Link>
+                  <form action={deleteSupplier} style={{ display: "inline", margin: 0 }}>
+                    <input type="hidden" name="id" value={s.id} />
+                    <button className="link" style={{ color: "#b91c1c" }}>Delete</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && <p style={{ color: "var(--muted)" }}>No suppliers yet.</p>}
       </div>
     </>
   );
