@@ -1,7 +1,8 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { DupOrder } from "@/components/DuplicatesModalClient";
+import { detectDistrict } from "@/lib/bd-districts";
 import { ORDER_STATUSES } from "@/lib/util";
 
 export type SkuCatalogEntry = {
@@ -80,16 +81,26 @@ const COLUMNS: ColDef[] = [
   { key: "courierPaid", label: "Courier Paid", type: "number", width: 95 },
 ];
 
+type SelRange = { r1: number; c1: number; r2: number; c2: number };
+
+function normSel(s: SelRange) {
+  return {
+    minR: Math.min(s.r1, s.r2),
+    maxR: Math.max(s.r1, s.r2),
+    minC: Math.min(s.c1, s.c2),
+    maxC: Math.max(s.c1, s.c2),
+  };
+}
+
 function last10Digits(phone: string): string {
   return phone.replace(/\D/g, "").slice(-10);
 }
 
-function detectDistrict(address: string): string {
-  const lower = address.toLowerCase();
-  if (lower.includes("dhaka") || lower.includes("mirpur") || lower.includes("uttara") || lower.includes("dhanmondi") || lower.includes("gulshan") || lower.includes("banani") || lower.includes("mohammadpur") || lower.includes("badda") || lower.includes("moghbazar") || lower.includes("khilkhet") || lower.includes("bashundhara")) {
-    return "Dhaka";
-  }
-  return "";
+function normalizePhonePaste(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 10 && digits.startsWith("1")) return "0" + digits;
+  if (digits.length === 13 && digits.startsWith("880")) return digits.slice(2);
+  return raw.trim();
 }
 
 export default function OrderSheetClient({
@@ -110,10 +121,15 @@ export default function OrderSheetClient({
   deleteAction: (f: FormData) => Promise<void>;
 }) {
   const [rows, setRows] = useState<OrderSheetRow[]>(initialRows);
+  const [undoStack, setUndoStack] = useState<{ rows: OrderSheetRow[]; dirty: number[] }[]>([]);
   const [dirtyIds, setDirtyIds] = useState<Set<number>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [dupPopupPhone10, setDupPopupPhone10] = useState<string | null>(null);
+  const [sel, setSel] = useState<SelRange | null>(null);
+  const [isSelecting, setIsSelecting] = useState(false);
+  const [fillTargetR, setFillTargetR] = useState<number | null>(null);
+  const [copyToast, setCopyToast] = useState("");
   const tableRef = useRef<HTMLTableElement>(null);
 
   const skuMap = useMemo(() => {
@@ -143,6 +159,271 @@ export default function OrderSheetClient({
     );
   }, [rows, filters]);
 
+  function applyRowFormula(r: OrderSheetRow, key: keyof OrderSheetRow, rawValue: string | number): OrderSheetRow {
+    const val = key === "phone" ? normalizePhonePaste(String(rawValue)) : rawValue;
+    const next: OrderSheetRow = { ...r, [key]: val };
+
+    // Address / District -> auto-detect all 64 BD Districts & set Delivery Charge (70 Dhaka, 130 outside)
+    if (key === "address") {
+      const detected = detectDistrict(String(val));
+      if (detected) {
+        next.district = detected;
+        next.deliveryCharge = detected.toLowerCase().includes("dhaka") ? 70 : 130;
+      }
+    }
+    if (key === "district") {
+      const d = String(val).toLowerCase();
+      if (d) next.deliveryCharge = d.includes("dhaka") ? 70 : 130;
+    }
+
+    // SKU / QTY -> auto-fill Product Name List, Size, Subtotal, Discount, COD
+    if (key === "productSku" || key === "productQty") {
+      const skus = String(next.productSku).split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
+      const qtys = String(next.productQty || "1").split(/[,/]+/).map((q) => Math.max(0, Number(q.trim()) || 1));
+      const names: string[] = [];
+      const sizes: string[] = [];
+      let subtotal = 0;
+      skus.forEach((s, idx) => {
+        const item = skuMap.get(s.toLowerCase());
+        const q = qtys[idx] ?? qtys[0] ?? 1;
+        if (item) {
+          names.push(item.name);
+          if (item.size) sizes.push(item.size);
+          subtotal += item.salePrice * q;
+        } else {
+          names.push(`Unknown SKU: ${s}`);
+        }
+      });
+      if (skus.length > 0) {
+        next.productNameList = names.join(" / ");
+        if (!next.size && sizes.length > 0) next.size = sizes.join(" / ");
+        if (subtotal > 0) {
+          const deliv = Number(next.deliveryCharge) || 0;
+          if (key === "productSku" || key === "productQty" || Number(next.total) === 0) {
+            next.total = subtotal + deliv;
+          }
+          next.discount = Math.max(0, subtotal + deliv - (Number(next.total) || 0));
+        }
+      } else {
+        next.productNameList = "";
+      }
+    }
+
+    if (key === "total" || key === "deliveryCharge" || key === "paid" || key === "discount" || key === "address" || key === "district" || key === "productSku" || key === "productQty") {
+      if (key === "discount") {
+        const skus = String(next.productSku).split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
+        const qtys = String(next.productQty || "1").split(/[,/]+/).map((q) => Math.max(0, Number(q.trim()) || 1));
+        let subtotal = 0;
+        skus.forEach((s, idx) => {
+          const item = skuMap.get(s.toLowerCase());
+          if (item) subtotal += item.salePrice * (qtys[idx] ?? qtys[0] ?? 1);
+        });
+        if (subtotal > 0) {
+          next.total = Math.max(0, subtotal + (Number(next.deliveryCharge) || 0) - (Number(next.discount) || 0));
+        }
+      }
+      next.cod = Math.max(0, (Number(next.total) || 0) - (Number(next.paid) || 0));
+    }
+
+    if (key === "status" && val === "Billed" && !next.billDate) {
+      next.billDate = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+    }
+
+    return next;
+  }
+
+  function pushUndo() {
+    setUndoStack((prev) => [...prev.slice(-20), { rows, dirty: Array.from(dirtyIds) }]);
+  }
+
+  function undo() {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setRows(last.rows);
+      setDirtyIds(new Set(last.dirty));
+      return prev.slice(0, -1);
+    });
+  }
+
+  function updateCell(id: number, key: keyof OrderSheetRow, rawValue: string | number) {
+    setRows((prev) => prev.map((r) => (r.id === id ? applyRowFormula(r, key, rawValue) : r)));
+    setDirtyIds((prev) => new Set(prev).add(id));
+  }
+
+  function coerceColValue(col: ColDef, raw: string): string | number {
+    if (col.type === "number") {
+      const n = Number(String(raw).replace(/,/g, ""));
+      return Number.isFinite(n) ? n : 0;
+    }
+    if (col.type === "select" && col.options) {
+      const match = col.options.find((o) => o.toLowerCase() === raw.trim().toLowerCase());
+      return match ?? col.options[0] ?? "";
+    }
+    return raw;
+  }
+
+  function applyBatchUpdates(updates: { id: number; key: keyof OrderSheetRow; value: string | number }[]) {
+    if (updates.length === 0) return;
+    pushUndo();
+    const byId = new Map<number, { key: keyof OrderSheetRow; value: string | number }[]>();
+    for (const u of updates) {
+      const arr = byId.get(u.id) ?? [];
+      arr.push({ key: u.key, value: u.value });
+      byId.set(u.id, arr);
+    }
+    setRows((prev) =>
+      prev.map((r) => {
+        const list = byId.get(r.id);
+        if (!list) return r;
+        let cur = r;
+        for (const u of list) cur = applyRowFormula(cur, u.key, u.value);
+        return cur;
+      })
+    );
+    setDirtyIds((prev) => {
+      const next = new Set(prev);
+      for (const id of byId.keys()) next.add(id);
+      return next;
+    });
+  }
+
+  // Handle global mouseup for drag-select and Excel fill-handle drag
+  useEffect(() => {
+    function onMouseUp() {
+      if (fillTargetR !== null && sel) {
+        const { minR, maxR, minC, maxC } = normSel(sel);
+        const updates: { id: number; key: keyof OrderSheetRow; value: string | number }[] = [];
+        const srcHeight = maxR - minR + 1;
+        if (fillTargetR > maxR) {
+          for (let r = maxR + 1; r <= fillTargetR && r < filteredRows.length; r++) {
+            const srcR = minR + ((r - minR) % srcHeight);
+            const targetRow = filteredRows[r];
+            const srcRow = filteredRows[srcR];
+            for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
+              const col = COLUMNS[c];
+              if (col.key === "cod") continue;
+              updates.push({ id: targetRow.id, key: col.key, value: srcRow[col.key] });
+            }
+          }
+          setSel({ r1: minR, c1: minC, r2: fillTargetR, c2: maxC });
+        } else if (fillTargetR < minR) {
+          for (let r = fillTargetR; r < minR && r >= 0; r++) {
+            const srcR = minR + (((r - minR) % srcHeight + srcHeight) % srcHeight);
+            const targetRow = filteredRows[r];
+            const srcRow = filteredRows[srcR];
+            for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
+              const col = COLUMNS[c];
+              if (col.key === "cod") continue;
+              updates.push({ id: targetRow.id, key: col.key, value: srcRow[col.key] });
+            }
+          }
+          setSel({ r1: fillTargetR, c1: minC, r2: maxR, c2: maxC });
+        }
+        applyBatchUpdates(updates);
+      }
+      setIsSelecting(false);
+      setFillTargetR(null);
+    }
+    window.addEventListener("mouseup", onMouseUp);
+    return () => window.removeEventListener("mouseup", onMouseUp);
+  });
+
+  async function copySelectionToClipboard() {
+    if (!sel) return;
+    const { minR, maxR, minC, maxC } = normSel(sel);
+    const lines: string[] = [];
+    for (let r = minR; r <= maxR && r < filteredRows.length; r++) {
+      const cells: string[] = [];
+      for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
+        cells.push(String(filteredRows[r][COLUMNS[c].key] ?? ""));
+      }
+      lines.push(cells.join("\t"));
+    }
+    const text = lines.join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyToast(`Copied ${maxR - minR + 1}×${maxC - minC + 1} cell(s)`);
+      setTimeout(() => setCopyToast(""), 1800);
+    } catch {
+      // Fallback ignored if clipboard blocked
+    }
+  }
+
+  function applyPastedText(text: string) {
+    if (!sel || !text) return;
+    const { minR, maxR, minC, maxC } = normSel(sel);
+    const parsedRows = text
+      .replace(/\r\n/g, "\n")
+      .replace(/\n$/, "")
+      .split("\n")
+      .map((line) => line.split("\t"));
+
+    const updates: { id: number; key: keyof OrderSheetRow; value: string | number }[] = [];
+    const isSingleVal = parsedRows.length === 1 && parsedRows[0].length === 1;
+
+    if (isSingleVal && (maxR > minR || maxC > minC)) {
+      const rawVal = parsedRows[0][0];
+      for (let r = minR; r <= maxR && r < filteredRows.length; r++) {
+        for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
+          const col = COLUMNS[c];
+          if (col.key === "cod") continue;
+          updates.push({ id: filteredRows[r].id, key: col.key, value: coerceColValue(col, rawVal) });
+        }
+      }
+    } else {
+      for (let rOff = 0; rOff < parsedRows.length && minR + rOff < filteredRows.length; rOff++) {
+        const targetRow = filteredRows[minR + rOff];
+        for (let cOff = 0; cOff < parsedRows[rOff].length && minC + cOff < COLUMNS.length; cOff++) {
+          const col = COLUMNS[minC + cOff];
+          if (col.key === "cod") continue;
+          updates.push({ id: targetRow.id, key: col.key, value: coerceColValue(col, parsedRows[rOff][cOff]) });
+        }
+      }
+      const endR = Math.min(filteredRows.length - 1, minR + parsedRows.length - 1);
+      const maxCols = Math.max(...parsedRows.map((p) => p.length));
+      const endC = Math.min(COLUMNS.length - 1, minC + maxCols - 1);
+      setSel({ r1: minR, c1: minC, r2: endR, c2: endC });
+    }
+    applyBatchUpdates(updates);
+  }
+
+  function handleGridKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      undo();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && sel) {
+      const active = document.activeElement as HTMLInputElement | null;
+      const hasInputTextSel = active && active.tagName === "INPUT" && active.selectionStart !== active.selectionEnd;
+      const { minR, maxR, minC, maxC } = normSel(sel);
+      if (!hasInputTextSel || maxR > minR || maxC > minC) {
+        e.preventDefault();
+        void copySelectionToClipboard();
+      }
+    }
+  }
+
+  function handleCellKeyDown(e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>, rIdx: number, cIdx: number) {
+    let nr = rIdx, nc = cIdx;
+    if (e.shiftKey && e.key === "ArrowRight") nc = cIdx + 1;
+    else if (e.shiftKey && e.key === "ArrowLeft") nc = cIdx - 1;
+    else if (e.shiftKey && e.key === "ArrowDown") nr = rIdx + 1;
+    else if (e.shiftKey && e.key === "ArrowUp") nr = rIdx - 1;
+    else if (e.key === "Enter" && !e.shiftKey) nr = rIdx + 1;
+    else return;
+
+    if (nr < 0 || nr >= filteredRows.length || nc < 0 || nc >= COLUMNS.length) return;
+    e.preventDefault();
+    setSel({ r1: nr, c1: nc, r2: nr, c2: nc });
+    const target = tableRef.current?.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-cell="${nr}-${nc}"]`);
+    if (target) {
+      target.focus();
+      if ("select" in target && typeof target.select === "function") target.select();
+    }
+  }
+
   const allFilteredChecked = filteredRows.length > 0 && filteredRows.every((r) => selectedIds.includes(r.id));
 
   function toggleAll() {
@@ -158,104 +439,6 @@ export default function OrderSheetClient({
 
   function toggleOne(id: number) {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  }
-
-  function updateCell(id: number, key: keyof OrderSheetRow, rawValue: string | number) {
-    setRows((prev) =>
-      prev.map((r) => {
-        if (r.id !== id) return r;
-        const next: OrderSheetRow = { ...r, [key]: rawValue };
-
-        // Address / District -> auto-fill District & Delivery Charge (70 Dhaka, 130 outside)
-        if (key === "address" && !next.district) {
-          const detected = detectDistrict(String(rawValue));
-          if (detected) {
-            next.district = detected;
-            next.deliveryCharge = 70;
-          }
-        }
-        if (key === "district") {
-          const d = String(rawValue).toLowerCase();
-          if (d) next.deliveryCharge = d.includes("dhaka") ? 70 : 130;
-        }
-
-        // SKU / QTY -> auto-fill Product Name List, Size, Subtotal, Discount, COD (codeOrder.gs parity)
-        if (key === "productSku" || key === "productQty") {
-          const skus = String(next.productSku).split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
-          const qtys = String(next.productQty || "1").split(/[,/]+/).map((q) => Math.max(0, Number(q.trim()) || 1));
-          const names: string[] = [];
-          const sizes: string[] = [];
-          let subtotal = 0;
-          skus.forEach((s, idx) => {
-            const item = skuMap.get(s.toLowerCase());
-            const q = qtys[idx] ?? qtys[0] ?? 1;
-            if (item) {
-              names.push(item.name);
-              if (item.size) sizes.push(item.size);
-              subtotal += item.salePrice * q;
-            } else {
-              names.push(`Unknown SKU: ${s}`);
-            }
-          });
-          if (skus.length > 0) {
-            next.productNameList = names.join(" / ");
-            if (!next.size && sizes.length > 0) next.size = sizes.join(" / ");
-            if (subtotal > 0) {
-              const deliv = Number(next.deliveryCharge) || 0;
-              if (key === "productSku" || key === "productQty" || Number(next.total) === 0) {
-                next.total = subtotal + deliv;
-              }
-              next.discount = Math.max(0, subtotal + deliv - (Number(next.total) || 0));
-            }
-          } else {
-            next.productNameList = "";
-          }
-        }
-
-        // Pricing fields -> recalculate Discount & COD
-        if (key === "total" || key === "deliveryCharge" || key === "paid" || key === "discount" || key === "address" || key === "district" || key === "productSku" || key === "productQty") {
-          if (key === "discount") {
-            const skus = String(next.productSku).split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
-            const qtys = String(next.productQty || "1").split(/[,/]+/).map((q) => Math.max(0, Number(q.trim()) || 1));
-            let subtotal = 0;
-            skus.forEach((s, idx) => {
-              const item = skuMap.get(s.toLowerCase());
-              if (item) subtotal += item.salePrice * (qtys[idx] ?? qtys[0] ?? 1);
-            });
-            if (subtotal > 0) {
-              next.total = Math.max(0, subtotal + (Number(next.deliveryCharge) || 0) - (Number(next.discount) || 0));
-            }
-          }
-          next.cod = Math.max(0, (Number(next.total) || 0) - (Number(next.paid) || 0));
-        }
-
-        // Status -> Billed auto-fills Bill Date
-        if (key === "status" && rawValue === "Billed" && !next.billDate) {
-          next.billDate = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
-        }
-
-        return next;
-      })
-    );
-    setDirtyIds((prev) => new Set(prev).add(id));
-  }
-
-  function handleCellKeyDown(e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>, rIdx: number, cIdx: number) {
-    let nr = rIdx, nc = cIdx;
-    if (e.shiftKey && e.key === "ArrowRight") nc = cIdx + 1;
-    else if (e.shiftKey && e.key === "ArrowLeft") nc = cIdx - 1;
-    else if (e.shiftKey && e.key === "ArrowDown") nr = rIdx + 1;
-    else if (e.shiftKey && e.key === "ArrowUp") nr = rIdx - 1;
-    else if (e.key === "Enter" && !e.shiftKey) nr = rIdx + 1;
-    else return;
-
-    if (nr < 0 || nr >= filteredRows.length || nc < 0 || nc >= COLUMNS.length) return;
-    e.preventDefault();
-    const target = tableRef.current?.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-cell="${nr}-${nc}"]`);
-    if (target) {
-      target.focus();
-      if ("select" in target && typeof target.select === "function") target.select();
-    }
   }
 
   function exportCsv() {
@@ -281,9 +464,27 @@ export default function OrderSheetClient({
   const hasFilters = Object.values(filters).some((v) => v.trim() !== "");
   const fmt = (n: number) => new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 }).format(n);
   const popupOrders = dupPopupPhone10 ? (dupOrdersByPhone10[dupPopupPhone10] ?? []) : [];
+  const norm = sel ? normSel(sel) : null;
 
   return (
-    <>
+    <div
+      tabIndex={0}
+      onKeyDown={handleGridKeyDown}
+      onPaste={(e) => {
+        const text = e.clipboardData?.getData("text/plain") ?? "";
+        if (!sel || !text) return;
+        const multiCell = text.includes("\t") || text.includes("\n");
+        const active = document.activeElement;
+        const inSelect = active && active.tagName === "SELECT";
+        const { minR, maxR, minC, maxC } = normSel(sel);
+        const multiSelected = maxR > minR || maxC > minC;
+        if (multiCell || inSelect || multiSelected) {
+          e.preventDefault();
+          applyPastedText(text);
+        }
+      }}
+      style={{ outline: "none" }}
+    >
       <div className="toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <form action={saveAction} style={{ display: "inline-flex", alignItems: "center", gap: 8, margin: 0 }}>
@@ -308,19 +509,26 @@ export default function OrderSheetClient({
           </form>
 
           <button type="button" className="btn secondary" onClick={exportCsv}>Export All</button>
+          {undoStack.length > 0 && (
+            <button type="button" className="btn secondary" onClick={undo}>Undo (Ctrl+Z)</button>
+          )}
           {hasFilters && (
             <button type="button" className="btn danger" onClick={() => setFilters({})}>
               Clear Filters ({filteredRows.length}/{rows.length})
             </button>
           )}
+          {copyToast && <span className="badge ok">{copyToast}</span>}
         </div>
 
         <span className="badge info">
-          Hold <b>Shift + Arrow keys (↑ ↓ ← →)</b> to move cells · <b>Enter</b> moves down
+          Drag cells or <b>Shift+Click</b> to select · <b>Ctrl+C / Ctrl+V</b> across cells · Drag <b>■</b> handle down to fill · <b>Shift+Arrows</b> move
         </span>
       </div>
 
-      <div className="card" style={{ padding: 0, maxHeight: "74vh", overflow: "auto", position: "relative" }}>
+      <div
+        className="card"
+        style={{ padding: 0, maxHeight: "74vh", overflow: "auto", position: "relative", userSelect: isSelecting || fillTargetR !== null ? "none" : undefined }}
+      >
         <table ref={tableRef} style={{ fontSize: 12, borderCollapse: "separate", borderSpacing: 0 }}>
           <thead>
             <tr>
@@ -398,14 +606,36 @@ export default function OrderSheetClient({
                       ? { position: "sticky" as const, left: c.stickyLeft, zIndex: 2, background: rowBg }
                       : {};
                     const isPhoneCol = c.key === "phone";
+                    const inSel = norm ? (idx >= norm.minR && idx <= norm.maxR && cIdx >= norm.minC && cIdx <= norm.maxC) : false;
+                    const inFillPreview = norm && fillTargetR !== null
+                      ? (cIdx >= norm.minC && cIdx <= norm.maxC && ((fillTargetR > norm.maxR && idx > norm.maxR && idx <= fillTargetR) || (fillTargetR < norm.minR && idx < norm.minR && idx >= fillTargetR)))
+                      : false;
+                    const showHandle = norm && idx === norm.maxR && cIdx === norm.maxC;
+
                     return (
                       <td
                         key={String(c.key)}
+                        onMouseDown={(e) => {
+                          if ((e.target as HTMLElement).dataset.fillHandle) return;
+                          if (e.shiftKey && sel) {
+                            setSel({ r1: sel.r1, c1: sel.c1, r2: idx, c2: cIdx });
+                          } else {
+                            setSel({ r1: idx, c1: cIdx, r2: idx, c2: cIdx });
+                            setIsSelecting(true);
+                          }
+                        }}
+                        onMouseEnter={() => {
+                          if (fillTargetR !== null) setFillTargetR(idx);
+                          else if (isSelecting && sel) setSel({ ...sel, r2: idx, c2: cIdx });
+                        }}
                         style={{
                           padding: 3,
+                          position: "relative",
                           borderBottom: "1px solid #f1f5f9",
                           ...stickyStyle,
                           ...(isPhoneCol && isDup ? { background: "#fee2e2" } : {}),
+                          ...(inSel ? { background: "#dbeafe", outline: "1px solid #3b82f6" } : {}),
+                          ...(inFillPreview ? { background: "#eff6ff", outline: "1px dashed #2563eb" } : {}),
                         }}
                       >
                         {c.type === "select" ? (
@@ -414,7 +644,7 @@ export default function OrderSheetClient({
                             value={String(r[c.key] ?? "")}
                             onChange={(e) => updateCell(r.id, c.key, e.target.value)}
                             onKeyDown={(e) => handleCellKeyDown(e, idx, cIdx)}
-                            style={{ width: "100%", padding: "4px 5px", fontSize: 12 }}
+                            style={{ width: "100%", padding: "4px 5px", fontSize: 12, background: inSel ? "#eff6ff" : undefined }}
                           >
                             {c.options?.map((o) => <option key={o} value={o}>{o || "—"}</option>)}
                           </select>
@@ -459,9 +689,33 @@ export default function OrderSheetClient({
                               width: "100%",
                               padding: "4px 5px",
                               fontSize: 12,
-                              background: c.key === "cod" ? "#f8fafc" : undefined,
+                              background: inSel ? "#eff6ff" : c.key === "cod" ? "#f8fafc" : undefined,
                               fontWeight: c.key === "cod" ? 700 : undefined,
                               borderColor: dirty ? "var(--primary)" : "#e5e7eb",
+                            }}
+                          />
+                        )}
+
+                        {showHandle && (
+                          <div
+                            data-fill-handle="1"
+                            title="Drag down/up to fill cells"
+                            onMouseDown={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                              setFillTargetR(idx);
+                            }}
+                            style={{
+                              position: "absolute",
+                              right: -2,
+                              bottom: -2,
+                              width: 9,
+                              height: 9,
+                              background: "#2563eb",
+                              border: "1.5px solid #fff",
+                              borderRadius: 1,
+                              cursor: "crosshair",
+                              zIndex: 6,
                             }}
                           />
                         )}
@@ -543,6 +797,6 @@ export default function OrderSheetClient({
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
