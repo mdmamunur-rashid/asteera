@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { DupOrder } from "@/components/DuplicatesModalClient";
 import { detectDistrict } from "@/lib/bd-districts";
@@ -57,7 +57,7 @@ const COLUMNS: ColDef[] = [
   { key: "websiteOrderNo", label: "Website Order No", width: 120, stickyLeft: 118 },
   { key: "initiateBy", label: "Initiate By", width: 100 },
   { key: "pageName", label: "Page Name", width: 100 },
-  { key: "date", label: "Order Date", type: "date", width: 125 },
+  { key: "date", label: "Order Date", type: "date", width: 120 },
   { key: "productNameList", label: "Product Name List", width: 185 },
   { key: "productSku", label: "Product SKU", width: 110 },
   { key: "productQty", label: "Product QTY", width: 90 },
@@ -77,7 +77,7 @@ const COLUMNS: ColDef[] = [
   { key: "courier", label: "Delivery Method", type: "select", options: ["", "Pathao", "Steadfast", "RedX", "Other"], width: 115 },
   { key: "invoiceNo", label: "Order Invoice No.", width: 130 },
   { key: "trackingNo", label: "Courier Tracking No", width: 135 },
-  { key: "billDate", label: "Bill Date", type: "date", width: 125 },
+  { key: "billDate", label: "Bill Date", type: "date", width: 120 },
   { key: "courierPaid", label: "Courier Paid", type: "number", width: 95 },
 ];
 
@@ -103,6 +103,212 @@ function normalizePhonePaste(raw: string): string {
   return raw.trim();
 }
 
+type RowViewProps = {
+  r: OrderSheetRow;
+  idx: number;
+  dirty: boolean;
+  checked: boolean;
+  dupCount: number;
+  p10: string;
+  selMinC: number;
+  selMaxC: number;
+  isSelMaxR: boolean;
+  inFillRow: boolean;
+  fillMinC: number;
+  fillMaxC: number;
+  editingCol: number | null;
+  onToggleCheck: (id: number) => void;
+  onCellMouseDown: (e: React.MouseEvent, idx: number, cIdx: number) => void;
+  onCellMouseEnter: (idx: number, cIdx: number) => void;
+  onCellDoubleClick: (idx: number, cIdx: number) => void;
+  onStartFill: (e: React.MouseEvent, idx: number) => void;
+  onOpenDup: (p10: string) => void;
+  onUpdateCell: (id: number, key: keyof OrderSheetRow, val: string | number) => void;
+  onStopEdit: (moveRowDelta?: number) => void;
+  selMinRFlag: boolean;
+  selMaxRFlag: boolean;
+};
+
+const OrderSheetRowView = React.memo(function OrderSheetRowView({
+  r,
+  idx,
+  dirty,
+  checked,
+  dupCount,
+  p10,
+  selMinC,
+  selMaxC,
+  isSelMaxR,
+  inFillRow,
+  fillMinC,
+  fillMaxC,
+  editingCol,
+  onToggleCheck,
+  onCellMouseDown,
+  onCellMouseEnter,
+  onCellDoubleClick,
+  onStartFill,
+  onOpenDup,
+  onUpdateCell,
+  onStopEdit,
+  selMinRFlag,
+  selMaxRFlag,
+}: RowViewProps) {
+  const isDup = dupCount > 1 && r.status !== "Cancelled";
+  const rowBg = dirty ? "#fffbeb" : "#fff";
+
+  return (
+    <tr style={{ background: rowBg }}>
+      <td style={{ position: "sticky", left: 0, zIndex: 2, background: rowBg, textAlign: "center", padding: 0, height: 30, borderRight: "1px solid #d1d5db", borderBottom: "1px solid #d1d5db" }}>
+        <input type="checkbox" checked={checked} onChange={() => onToggleCheck(r.id)} />
+      </td>
+      {COLUMNS.map((c, cIdx) => {
+        const stickyStyle = c.stickyLeft !== undefined
+          ? { position: "sticky" as const, left: c.stickyLeft, zIndex: 2, background: rowBg }
+          : {};
+        const isPhoneCol = c.key === "phone";
+        const inSel = selMinC >= 0 && cIdx >= selMinC && cIdx <= selMaxC;
+        const inFillPreview = inFillRow && cIdx >= fillMinC && cIdx <= fillMaxC;
+        const showHandle = isSelMaxR && cIdx === selMaxC;
+        const isEditing = editingCol === cIdx && c.key !== "cod";
+
+        const selBorders = inSel ? {
+          boxShadow: [
+            selMinRFlag ? "inset 0 2px 0 0 #2563eb" : "",
+            selMaxRFlag ? "inset 0 -2px 0 0 #2563eb" : "",
+            cIdx === selMinC ? "inset 2px 0 0 0 #2563eb" : "",
+            cIdx === selMaxC ? "inset -2px 0 0 0 #2563eb" : "",
+          ].filter(Boolean).join(", ") || undefined,
+        } : {};
+
+        return (
+          <td
+            key={String(c.key)}
+            onMouseDown={(e) => onCellMouseDown(e, idx, cIdx)}
+            onMouseEnter={() => onCellMouseEnter(idx, cIdx)}
+            onDoubleClick={() => onCellDoubleClick(idx, cIdx)}
+            style={{
+              padding: 0,
+              height: 30,
+              maxWidth: c.width,
+              width: c.width,
+              position: "relative",
+              borderRight: "1px solid #d1d5db",
+              borderBottom: "1px solid #d1d5db",
+              cursor: "cell",
+              ...stickyStyle,
+              ...(isPhoneCol && isDup ? { background: "#fee2e2" } : {}),
+              ...(inSel ? { background: "#dbeafe" } : {}),
+              ...(inFillPreview ? { background: "#eff6ff", outline: "1px dashed #2563eb" } : {}),
+              ...selBorders,
+            }}
+          >
+            {isEditing ? (
+              c.type === "select" ? (
+                <select
+                  autoFocus
+                  value={String(r[c.key] ?? "")}
+                  onChange={(e) => {
+                    onUpdateCell(r.id, c.key, e.target.value);
+                    onStopEdit(0);
+                  }}
+                  onBlur={() => onStopEdit(0)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); onStopEdit(e.key === "Enter" ? 1 : 0); }
+                  }}
+                  style={{ width: "100%", height: "100%", padding: "0 4px", fontSize: 12, border: "none", borderRadius: 0, background: "#fff", outline: "none" }}
+                >
+                  {c.options?.map((o) => <option key={o} value={o}>{o || "—"}</option>)}
+                </select>
+              ) : (
+                <input
+                  autoFocus
+                  type={c.type ?? "text"}
+                  step={c.type === "number" ? "any" : undefined}
+                  defaultValue={String(r[c.key] ?? "")}
+                  onBlur={(e) => {
+                    const nextVal = c.type === "number" ? Number(e.target.value) : e.target.value;
+                    if (String(nextVal) !== String(r[c.key] ?? "")) onUpdateCell(r.id, c.key, nextVal);
+                    onStopEdit(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const nextVal = c.type === "number" ? Number(e.currentTarget.value) : e.currentTarget.value;
+                      if (String(nextVal) !== String(r[c.key] ?? "")) onUpdateCell(r.id, c.key, nextVal);
+                      onStopEdit(1);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      onStopEdit(0);
+                    }
+                  }}
+                  style={{ width: "100%", height: "100%", padding: "0 6px", fontSize: 12, border: "none", borderRadius: 0, background: "#fff", outline: "none" }}
+                />
+              )
+            ) : (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: c.type === "number" ? "flex-end" : "space-between",
+                  height: "100%",
+                  padding: "0 6px",
+                  overflow: "hidden",
+                  whiteSpace: "nowrap",
+                  textOverflow: "ellipsis",
+                  background: c.key === "cod" && !inSel ? "#f8fafc" : undefined,
+                  color: isPhoneCol && isDup ? "#b91c1c" : undefined,
+                  fontWeight: c.key === "cod" || (isPhoneCol && isDup) ? 700 : undefined,
+                }}
+                title={String(r[c.key] ?? "")}
+              >
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                  {String(r[c.key] ?? "") || (c.type === "select" ? "—" : "")}
+                </span>
+                {c.type === "select" && (
+                  <span style={{ fontSize: 9, color: "#94a3b8", marginLeft: 4 }}>▾</span>
+                )}
+                {isPhoneCol && isDup && (
+                  <button
+                    type="button"
+                    className="badge bad"
+                    style={{ border: "none", cursor: "pointer", flexShrink: 0, fontSize: 10.5, marginLeft: 4 }}
+                    title="Click to compare duplicate orders with delivery status"
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={(e) => { e.stopPropagation(); onOpenDup(p10); }}
+                  >
+                    {dupCount}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {showHandle && !isEditing && (
+              <div
+                data-fill-handle="1"
+                title="Drag down/up to fill cells"
+                onMouseDown={(e) => onStartFill(e, idx)}
+                style={{
+                  position: "absolute",
+                  right: -2,
+                  bottom: -2,
+                  width: 9,
+                  height: 9,
+                  background: "#2563eb",
+                  border: "1.5px solid #fff",
+                  borderRadius: 1,
+                  cursor: "crosshair",
+                  zIndex: 6,
+                }}
+              />
+            )}
+          </td>
+        );
+      })}
+    </tr>
+  );
+});
+
 export default function OrderSheetClient({
   initialRows,
   skuCatalog,
@@ -125,12 +331,15 @@ export default function OrderSheetClient({
   const [dirtyIds, setDirtyIds] = useState<Set<number>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [filters, setFilters] = useState<Record<string, string>>({});
+  const [pageSize, setPageSize] = useState<number>(100);
+  const [page, setPage] = useState<number>(1);
   const [dupPopupPhone10, setDupPopupPhone10] = useState<string | null>(null);
   const [sel, setSel] = useState<SelRange | null>(null);
+  const [editing, setEditing] = useState<{ r: number; c: number } | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
   const [fillTargetR, setFillTargetR] = useState<number | null>(null);
   const [copyToast, setCopyToast] = useState("");
-  const tableRef = useRef<HTMLTableElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   const skuMap = useMemo(() => {
     const m = new Map<string, SkuCatalogEntry>();
@@ -159,11 +368,18 @@ export default function OrderSheetClient({
     );
   }, [rows, filters]);
 
-  function applyRowFormula(r: OrderSheetRow, key: keyof OrderSheetRow, rawValue: string | number): OrderSheetRow {
+  const totalPages = pageSize <= 0 ? 1 : Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const visibleRows = useMemo(() => {
+    if (pageSize <= 0) return filteredRows;
+    const start = (safePage - 1) * pageSize;
+    return filteredRows.slice(start, start + pageSize);
+  }, [filteredRows, pageSize, safePage]);
+
+  const applyRowFormula = useCallback((r: OrderSheetRow, key: keyof OrderSheetRow, rawValue: string | number): OrderSheetRow => {
     const val = key === "phone" ? normalizePhonePaste(String(rawValue)) : rawValue;
     const next: OrderSheetRow = { ...r, [key]: val };
 
-    // Address / District -> auto-detect all 64 BD Districts & set Delivery Charge (70 Dhaka, 130 outside)
     if (key === "address") {
       const detected = detectDistrict(String(val));
       if (detected) {
@@ -176,7 +392,6 @@ export default function OrderSheetClient({
       if (d) next.deliveryCharge = d.includes("dhaka") ? 70 : 130;
     }
 
-    // SKU / QTY -> auto-fill Product Name List, Size, Subtotal, Discount, COD
     if (key === "productSku" || key === "productQty") {
       const skus = String(next.productSku).split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
       const qtys = String(next.productQty || "1").split(/[,/]+/).map((q) => Math.max(0, Number(q.trim()) || 1));
@@ -230,13 +445,13 @@ export default function OrderSheetClient({
     }
 
     return next;
-  }
+  }, [skuMap]);
 
-  function pushUndo() {
+  const pushUndo = useCallback(() => {
     setUndoStack((prev) => [...prev.slice(-20), { rows, dirty: Array.from(dirtyIds) }]);
-  }
+  }, [rows, dirtyIds]);
 
-  function undo() {
+  const undo = useCallback(() => {
     setUndoStack((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
@@ -244,12 +459,12 @@ export default function OrderSheetClient({
       setDirtyIds(new Set(last.dirty));
       return prev.slice(0, -1);
     });
-  }
+  }, []);
 
-  function updateCell(id: number, key: keyof OrderSheetRow, rawValue: string | number) {
+  const updateCell = useCallback((id: number, key: keyof OrderSheetRow, rawValue: string | number) => {
     setRows((prev) => prev.map((r) => (r.id === id ? applyRowFormula(r, key, rawValue) : r)));
     setDirtyIds((prev) => new Set(prev).add(id));
-  }
+  }, [applyRowFormula]);
 
   function coerceColValue(col: ColDef, raw: string): string | number {
     if (col.type === "number") {
@@ -263,7 +478,7 @@ export default function OrderSheetClient({
     return raw;
   }
 
-  function applyBatchUpdates(updates: { id: number; key: keyof OrderSheetRow; value: string | number }[]) {
+  const applyBatchUpdates = useCallback((updates: { id: number; key: keyof OrderSheetRow; value: string | number }[]) => {
     if (updates.length === 0) return;
     pushUndo();
     const byId = new Map<number, { key: keyof OrderSheetRow; value: string | number }[]>();
@@ -286,9 +501,8 @@ export default function OrderSheetClient({
       for (const id of byId.keys()) next.add(id);
       return next;
     });
-  }
+  }, [applyRowFormula, pushUndo]);
 
-  // Handle global mouseup for drag-select and Excel fill-handle drag
   useEffect(() => {
     function onMouseUp() {
       if (fillTargetR !== null && sel) {
@@ -296,10 +510,10 @@ export default function OrderSheetClient({
         const updates: { id: number; key: keyof OrderSheetRow; value: string | number }[] = [];
         const srcHeight = maxR - minR + 1;
         if (fillTargetR > maxR) {
-          for (let r = maxR + 1; r <= fillTargetR && r < filteredRows.length; r++) {
+          for (let r = maxR + 1; r <= fillTargetR && r < visibleRows.length; r++) {
             const srcR = minR + ((r - minR) % srcHeight);
-            const targetRow = filteredRows[r];
-            const srcRow = filteredRows[srcR];
+            const targetRow = visibleRows[r];
+            const srcRow = visibleRows[srcR];
             for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
               const col = COLUMNS[c];
               if (col.key === "cod") continue;
@@ -310,8 +524,8 @@ export default function OrderSheetClient({
         } else if (fillTargetR < minR) {
           for (let r = fillTargetR; r < minR && r >= 0; r++) {
             const srcR = minR + (((r - minR) % srcHeight + srcHeight) % srcHeight);
-            const targetRow = filteredRows[r];
-            const srcRow = filteredRows[srcR];
+            const targetRow = visibleRows[r];
+            const srcRow = visibleRows[srcR];
             for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
               const col = COLUMNS[c];
               if (col.key === "cod") continue;
@@ -327,26 +541,25 @@ export default function OrderSheetClient({
     }
     window.addEventListener("mouseup", onMouseUp);
     return () => window.removeEventListener("mouseup", onMouseUp);
-  });
+  }, [fillTargetR, sel, visibleRows, applyBatchUpdates]);
 
   async function copySelectionToClipboard() {
     if (!sel) return;
     const { minR, maxR, minC, maxC } = normSel(sel);
     const lines: string[] = [];
-    for (let r = minR; r <= maxR && r < filteredRows.length; r++) {
+    for (let r = minR; r <= maxR && r < visibleRows.length; r++) {
       const cells: string[] = [];
       for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
-        cells.push(String(filteredRows[r][COLUMNS[c].key] ?? ""));
+        cells.push(String(visibleRows[r][COLUMNS[c].key] ?? ""));
       }
       lines.push(cells.join("\t"));
     }
-    const text = lines.join("\n");
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(lines.join("\n"));
       setCopyToast(`Copied ${maxR - minR + 1}×${maxC - minC + 1} cell(s)`);
       setTimeout(() => setCopyToast(""), 1800);
     } catch {
-      // Fallback ignored if clipboard blocked
+      // Clipboard blocked
     }
   }
 
@@ -364,23 +577,23 @@ export default function OrderSheetClient({
 
     if (isSingleVal && (maxR > minR || maxC > minC)) {
       const rawVal = parsedRows[0][0];
-      for (let r = minR; r <= maxR && r < filteredRows.length; r++) {
+      for (let r = minR; r <= maxR && r < visibleRows.length; r++) {
         for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
           const col = COLUMNS[c];
           if (col.key === "cod") continue;
-          updates.push({ id: filteredRows[r].id, key: col.key, value: coerceColValue(col, rawVal) });
+          updates.push({ id: visibleRows[r].id, key: col.key, value: coerceColValue(col, rawVal) });
         }
       }
     } else {
-      for (let rOff = 0; rOff < parsedRows.length && minR + rOff < filteredRows.length; rOff++) {
-        const targetRow = filteredRows[minR + rOff];
+      for (let rOff = 0; rOff < parsedRows.length && minR + rOff < visibleRows.length; rOff++) {
+        const targetRow = visibleRows[minR + rOff];
         for (let cOff = 0; cOff < parsedRows[rOff].length && minC + cOff < COLUMNS.length; cOff++) {
           const col = COLUMNS[minC + cOff];
           if (col.key === "cod") continue;
           updates.push({ id: targetRow.id, key: col.key, value: coerceColValue(col, parsedRows[rOff][cOff]) });
         }
       }
-      const endR = Math.min(filteredRows.length - 1, minR + parsedRows.length - 1);
+      const endR = Math.min(visibleRows.length - 1, minR + parsedRows.length - 1);
       const maxCols = Math.max(...parsedRows.map((p) => p.length));
       const endC = Math.min(COLUMNS.length - 1, minC + maxCols - 1);
       setSel({ r1: minR, c1: minC, r2: endR, c2: endC });
@@ -389,82 +602,116 @@ export default function OrderSheetClient({
   }
 
   function handleGridKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (editing) return;
+    const active = document.activeElement as HTMLElement | null;
+    if (active && (active.tagName === "INPUT" || active.tagName === "SELECT" || active.tagName === "TEXTAREA")) return;
+
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       undo();
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && sel) {
-      const active = document.activeElement as HTMLInputElement | null;
-      const hasInputTextSel = active && active.tagName === "INPUT" && active.selectionStart !== active.selectionEnd;
+      e.preventDefault();
+      void copySelectionToClipboard();
+      return;
+    }
+    if (!sel) return;
+
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+      const baseR = e.shiftKey ? sel.r2 : sel.r1;
+      const baseC = e.shiftKey ? sel.c2 : sel.c1;
+      let nr = baseR, nc = baseC;
+      if (e.key === "ArrowRight") nc = Math.min(COLUMNS.length - 1, baseC + 1);
+      else if (e.key === "ArrowLeft") nc = Math.max(0, baseC - 1);
+      else if (e.key === "ArrowDown") nr = Math.min(visibleRows.length - 1, baseR + 1);
+      else if (e.key === "ArrowUp") nr = Math.max(0, baseR - 1);
+
+      if (e.shiftKey) setSel({ r1: sel.r1, c1: sel.c1, r2: nr, c2: nc });
+      else setSel({ r1: nr, c1: nc, r2: nr, c2: nc });
+      return;
+    }
+
+    if (e.key === "Enter" || e.key === "F2") {
+      e.preventDefault();
+      setEditing({ r: sel.r1, c: sel.c1 });
+      return;
+    }
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
       const { minR, maxR, minC, maxC } = normSel(sel);
-      if (!hasInputTextSel || maxR > minR || maxC > minC) {
-        e.preventDefault();
-        void copySelectionToClipboard();
-        return;
+      const updates: { id: number; key: keyof OrderSheetRow; value: string | number }[] = [];
+      for (let r = minR; r <= maxR && r < visibleRows.length; r++) {
+        for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
+          const col = COLUMNS[c];
+          if (col.key === "cod") continue;
+          updates.push({ id: visibleRows[r].id, key: col.key, value: col.type === "number" ? 0 : "" });
+        }
       }
-    }
-    if (sel && e.shiftKey && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
-      e.preventDefault();
-      let nr = sel.r2, nc = sel.c2;
-      if (e.key === "ArrowRight") nc = Math.min(COLUMNS.length - 1, sel.c2 + 1);
-      else if (e.key === "ArrowLeft") nc = Math.max(0, sel.c2 - 1);
-      else if (e.key === "ArrowDown") nr = Math.min(filteredRows.length - 1, sel.c2 >= 0 ? sel.r2 + 1 : 0);
-      else if (e.key === "ArrowUp") nr = Math.max(0, sel.r2 - 1);
-      setSel({ r1: sel.r1, c1: sel.c1, r2: nr, c2: nc });
-      return;
+      applyBatchUpdates(updates);
     }
   }
 
-  function handleCellKeyDown(e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>, rIdx: number, cIdx: number) {
-    if (e.shiftKey && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
-      e.preventDefault();
-      const anchorR = sel ? sel.r1 : rIdx;
-      const anchorC = sel ? sel.c1 : cIdx;
-      const curR = sel ? sel.r2 : rIdx;
-      const curC = sel ? sel.c2 : cIdx;
-      let nr = curR, nc = curC;
-      if (e.key === "ArrowRight") nc = Math.min(COLUMNS.length - 1, curC + 1);
-      else if (e.key === "ArrowLeft") nc = Math.max(0, curC - 1);
-      else if (e.key === "ArrowDown") nr = Math.min(filteredRows.length - 1, curR + 1);
-      else if (e.key === "ArrowUp") nr = Math.max(0, curR - 1);
-      setSel({ r1: anchorR, c1: anchorC, r2: nr, c2: nc });
-      return;
+  const onCellMouseDown = useCallback((e: React.MouseEvent, idx: number, cIdx: number) => {
+    if ((e.target as HTMLElement).dataset.fillHandle) return;
+    if (editing && editing.r === idx && editing.c === cIdx) return;
+    setEditing(null);
+    gridRef.current?.focus({ preventScroll: true });
+    if (e.shiftKey && sel) {
+      setSel({ r1: sel.r1, c1: sel.c1, r2: idx, c2: cIdx });
+    } else {
+      setSel({ r1: idx, c1: cIdx, r2: idx, c2: cIdx });
+      setIsSelecting(true);
     }
+  }, [editing, sel]);
 
-    let nr = rIdx, nc = cIdx;
-    if (e.key === "Enter" && !e.shiftKey) nr = rIdx + 1;
-    else if (e.key === "Tab") nc = e.shiftKey ? cIdx - 1 : cIdx + 1;
-    else if (e.key === "ArrowDown" && e.currentTarget.tagName === "INPUT") nr = rIdx + 1;
-    else if (e.key === "ArrowUp" && e.currentTarget.tagName === "INPUT") nr = rIdx - 1;
-    else return;
+  const onCellMouseEnter = useCallback((idx: number, cIdx: number) => {
+    if (fillTargetR !== null) setFillTargetR(idx);
+    else if (isSelecting) setSel((prev) => (prev ? { ...prev, r2: idx, c2: cIdx } : prev));
+  }, [fillTargetR, isSelecting]);
 
-    if (nr < 0 || nr >= filteredRows.length || nc < 0 || nc >= COLUMNS.length) return;
+  const onCellDoubleClick = useCallback((idx: number, cIdx: number) => {
+    setSel({ r1: idx, c1: cIdx, r2: idx, c2: cIdx });
+    setEditing({ r: idx, c: cIdx });
+  }, []);
+
+  const onStartFill = useCallback((e: React.MouseEvent, idx: number) => {
+    e.stopPropagation();
     e.preventDefault();
-    setSel({ r1: nr, c1: nc, r2: nr, c2: nc });
-    const target = tableRef.current?.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-cell="${nr}-${nc}"]`);
-    if (target) {
-      target.focus();
-      if ("select" in target && typeof target.select === "function") target.select();
+    setFillTargetR(idx);
+  }, []);
+
+  const onStopEdit = useCallback((moveRowDelta = 0) => {
+    setEditing(null);
+    if (moveRowDelta !== 0) {
+      setSel((prev) => {
+        if (!prev) return prev;
+        const nr = Math.max(0, Math.min(visibleRows.length - 1, prev.r1 + moveRowDelta));
+        return { r1: nr, c1: prev.c1, r2: nr, c2: prev.c1 };
+      });
     }
-  }
+    gridRef.current?.focus({ preventScroll: true });
+  }, [visibleRows.length]);
 
-  const allFilteredChecked = filteredRows.length > 0 && filteredRows.every((r) => selectedIds.includes(r.id));
+  const allVisibleChecked = visibleRows.length > 0 && visibleRows.every((r) => selectedIds.includes(r.id));
 
-  function toggleAll() {
-    if (allFilteredChecked) {
-      const vis = new Set(filteredRows.map((r) => r.id));
+  const toggleAll = useCallback(() => {
+    if (allVisibleChecked) {
+      const vis = new Set(visibleRows.map((r) => r.id));
       setSelectedIds((prev) => prev.filter((id) => !vis.has(id)));
     } else {
-      const next = new Set(selectedIds);
-      for (const r of filteredRows) next.add(r.id);
-      setSelectedIds(Array.from(next));
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const r of visibleRows) next.add(r.id);
+        return Array.from(next);
+      });
     }
-  }
+  }, [allVisibleChecked, visibleRows]);
 
-  function toggleOne(id: number) {
+  const toggleOne = useCallback((id: number) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  }
+  }, []);
 
   function exportCsv() {
     const headers = COLUMNS.map((c) => c.label);
@@ -493,20 +740,17 @@ export default function OrderSheetClient({
 
   return (
     <div
+      ref={gridRef}
       tabIndex={0}
       onKeyDown={handleGridKeyDown}
       onPaste={(e) => {
+        if (editing) return;
+        const active = document.activeElement as HTMLElement | null;
+        if (active && (active.tagName === "INPUT" || active.tagName === "SELECT" || active.tagName === "TEXTAREA")) return;
         const text = e.clipboardData?.getData("text/plain") ?? "";
         if (!sel || !text) return;
-        const multiCell = text.includes("\t") || text.includes("\n");
-        const active = document.activeElement;
-        const inSelect = active && active.tagName === "SELECT";
-        const { minR, maxR, minC, maxC } = normSel(sel);
-        const multiSelected = maxR > minR || maxC > minC;
-        if (multiCell || inSelect || multiSelected) {
-          e.preventDefault();
-          applyPastedText(text);
-        }
+        e.preventDefault();
+        applyPastedText(text);
       }}
       style={{ outline: "none" }}
     >
@@ -538,27 +782,47 @@ export default function OrderSheetClient({
             <button type="button" className="btn secondary" onClick={undo}>Undo (Ctrl+Z)</button>
           )}
           {hasFilters && (
-            <button type="button" className="btn danger" onClick={() => setFilters({})}>
+            <button type="button" className="btn danger" onClick={() => { setFilters({}); setPage(1); }}>
               Clear Filters ({filteredRows.length}/{rows.length})
             </button>
           )}
           {copyToast && <span className="badge ok">{copyToast}</span>}
         </div>
 
-        <span className="badge info">
-          <b>Shift + Arrows</b> or drag to select multiple cells · <b>Ctrl+C / Ctrl+V</b> · Drag <b>■</b> handle to fill down
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <select
+            value={pageSize}
+            onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); setSel(null); setEditing(null); }}
+            style={{ padding: "5px 8px", fontSize: 12 }}
+            title="Rows per page"
+          >
+            <option value={50}>50 rows</option>
+            <option value={100}>100 rows</option>
+            <option value={250}>250 rows</option>
+            <option value={0}>All ({filteredRows.length})</option>
+          </select>
+          {totalPages > 1 && (
+            <>
+              <button type="button" className="btn secondary" style={{ padding: "5px 9px", fontSize: 12 }} disabled={safePage <= 1} onClick={() => { setPage(safePage - 1); setSel(null); setEditing(null); }}>◀</button>
+              <small style={{ color: "var(--muted)", fontWeight: 600 }}>Page {safePage}/{totalPages}</small>
+              <button type="button" className="btn secondary" style={{ padding: "5px 9px", fontSize: 12 }} disabled={safePage >= totalPages} onClick={() => { setPage(safePage + 1); setSel(null); setEditing(null); }}>▶</button>
+            </>
+          )}
+          <span className="badge info">
+            <b>Double-click / Enter</b> to edit · <b>Arrows / Shift+Arrows</b> select · <b>Ctrl+C / Ctrl+V</b> · Drag <b>■</b> to fill
+          </span>
+        </div>
       </div>
 
       <div
         className="card"
         style={{ padding: 0, maxHeight: "74vh", overflow: "auto", position: "relative", border: "1px solid #cbd5e1", borderRadius: 4, userSelect: isSelecting || fillTargetR !== null ? "none" : undefined }}
       >
-        <table ref={tableRef} style={{ fontSize: 12, borderCollapse: "separate", borderSpacing: 0 }}>
+        <table style={{ fontSize: 12, borderCollapse: "separate", borderSpacing: 0 }}>
           <thead>
             <tr>
               <th style={{ position: "sticky", top: 0, left: 0, zIndex: 5, background: "#f1f5f9", minWidth: 36, textAlign: "center", borderRight: "1px solid #cbd5e1", borderBottom: "1px solid #cbd5e1", padding: "6px 4px" }}>
-                <input type="checkbox" checked={allFilteredChecked} onChange={toggleAll} />
+                <input type="checkbox" checked={allVisibleChecked} onChange={toggleAll} />
               </th>
               {COLUMNS.map((c) => (
                 <th
@@ -599,7 +863,7 @@ export default function OrderSheetClient({
                   {c.type === "select" ? (
                     <select
                       value={filters[String(c.key)] ?? ""}
-                      onChange={(e) => setFilters((p) => ({ ...p, [String(c.key)]: e.target.value }))}
+                      onChange={(e) => { setFilters((p) => ({ ...p, [String(c.key)]: e.target.value })); setPage(1); }}
                       style={{ width: "100%", height: 26, padding: "0 4px", fontSize: 11, border: "none", borderRadius: 0, background: "transparent", outline: "none" }}
                     >
                       <option value="">All</option>
@@ -608,7 +872,7 @@ export default function OrderSheetClient({
                   ) : (
                     <input
                       value={filters[String(c.key)] ?? ""}
-                      onChange={(e) => setFilters((p) => ({ ...p, [String(c.key)]: e.target.value }))}
+                      onChange={(e) => { setFilters((p) => ({ ...p, [String(c.key)]: e.target.value })); setPage(1); }}
                       placeholder="Filter..."
                       style={{ width: "100%", height: 26, padding: "0 6px", fontSize: 11, border: "none", borderRadius: 0, background: "transparent", outline: "none" }}
                     />
@@ -618,158 +882,41 @@ export default function OrderSheetClient({
             </tr>
           </thead>
           <tbody>
-            {filteredRows.map((r, idx) => {
-              const dirty = dirtyIds.has(r.id);
+            {visibleRows.map((r, idx) => {
               const p10 = last10Digits(r.phone);
               const dupCount = p10.length === 10 ? Math.max(phoneCounts.get(p10) ?? 0, (dupOrdersByPhone10[p10]?.length ?? 0)) : 0;
-              const isDup = dupCount > 1 && r.status !== "Cancelled";
-              const rowBg = dirty ? "#fffbeb" : "#fff";
+              const inRowSel = norm !== null && idx >= norm.minR && idx <= norm.maxR;
+              const inFillRow = norm !== null && fillTargetR !== null && (
+                (fillTargetR > norm.maxR && idx > norm.maxR && idx <= fillTargetR) ||
+                (fillTargetR < norm.minR && idx < norm.minR && idx >= fillTargetR)
+              );
               return (
-                <tr key={r.id} style={{ background: rowBg }}>
-                  <td style={{ position: "sticky", left: 0, zIndex: 2, background: rowBg, textAlign: "center", padding: 0, height: 30, borderRight: "1px solid #d1d5db", borderBottom: "1px solid #d1d5db" }}>
-                    <input type="checkbox" checked={selectedIds.includes(r.id)} onChange={() => toggleOne(r.id)} />
-                  </td>
-                  {COLUMNS.map((c, cIdx) => {
-                    const stickyStyle = c.stickyLeft !== undefined
-                      ? { position: "sticky" as const, left: c.stickyLeft, zIndex: 2, background: rowBg }
-                      : {};
-                    const isPhoneCol = c.key === "phone";
-                    const inSel = norm ? (idx >= norm.minR && idx <= norm.maxR && cIdx >= norm.minC && cIdx <= norm.maxC) : false;
-                    const inFillPreview = norm && fillTargetR !== null
-                      ? (cIdx >= norm.minC && cIdx <= norm.maxC && ((fillTargetR > norm.maxR && idx > norm.maxR && idx <= fillTargetR) || (fillTargetR < norm.minR && idx < norm.minR && idx >= fillTargetR)))
-                      : false;
-                    const showHandle = norm && idx === norm.maxR && cIdx === norm.maxC;
-
-                    const selBorders = inSel && norm ? {
-                      boxShadow: [
-                        idx === norm.minR ? "inset 0 2px 0 0 #2563eb" : "",
-                        idx === norm.maxR ? "inset 0 -2px 0 0 #2563eb" : "",
-                        cIdx === norm.minC ? "inset 2px 0 0 0 #2563eb" : "",
-                        cIdx === norm.maxC ? "inset -2px 0 0 0 #2563eb" : "",
-                      ].filter(Boolean).join(", ") || undefined,
-                    } : {};
-
-                    return (
-                      <td
-                        key={String(c.key)}
-                        onMouseDown={(e) => {
-                          if ((e.target as HTMLElement).dataset.fillHandle) return;
-                          if (e.shiftKey && sel) {
-                            setSel({ r1: sel.r1, c1: sel.c1, r2: idx, c2: cIdx });
-                          } else {
-                            setSel({ r1: idx, c1: cIdx, r2: idx, c2: cIdx });
-                            setIsSelecting(true);
-                          }
-                        }}
-                        onMouseEnter={() => {
-                          if (fillTargetR !== null) setFillTargetR(idx);
-                          else if (isSelecting && sel) setSel({ ...sel, r2: idx, c2: cIdx });
-                        }}
-                        style={{
-                          padding: 0,
-                          height: 30,
-                          position: "relative",
-                          borderRight: "1px solid #d1d5db",
-                          borderBottom: "1px solid #d1d5db",
-                          ...stickyStyle,
-                          ...(isPhoneCol && isDup ? { background: "#fee2e2" } : {}),
-                          ...(inSel ? { background: "#dbeafe" } : {}),
-                          ...(inFillPreview ? { background: "#eff6ff", outline: "1px dashed #2563eb" } : {}),
-                          ...selBorders,
-                        }}
-                      >
-                        {c.type === "select" ? (
-                          <select
-                            data-cell={`${idx}-${cIdx}`}
-                            value={String(r[c.key] ?? "")}
-                            onChange={(e) => updateCell(r.id, c.key, e.target.value)}
-                            onKeyDown={(e) => handleCellKeyDown(e, idx, cIdx)}
-                            style={{ width: "100%", height: "100%", padding: "0 5px", fontSize: 12, border: "none", borderRadius: 0, background: "transparent", outline: "none" }}
-                          >
-                            {c.options?.map((o) => <option key={o} value={o}>{o || "—"}</option>)}
-                          </select>
-                        ) : isPhoneCol ? (
-                          <div style={{ display: "flex", alignItems: "center", height: "100%", paddingRight: isDup ? 4 : 0 }}>
-                            <input
-                              data-cell={`${idx}-${cIdx}`}
-                              value={String(r.phone ?? "")}
-                              onChange={(e) => updateCell(r.id, "phone", e.target.value)}
-                              onKeyDown={(e) => handleCellKeyDown(e, idx, cIdx)}
-                              style={{
-                                width: "100%",
-                                height: "100%",
-                                padding: "0 6px",
-                                fontSize: 12,
-                                border: "none",
-                                borderRadius: 0,
-                                background: "transparent",
-                                outline: "none",
-                                color: isDup ? "#b91c1c" : undefined,
-                                fontWeight: isDup ? 700 : undefined,
-                              }}
-                            />
-                            {isDup && (
-                              <button
-                                type="button"
-                                className="badge bad"
-                                style={{ border: "none", cursor: "pointer", flexShrink: 0, fontSize: 10.5 }}
-                                title="Click to compare duplicate orders with delivery status"
-                                onClick={() => setDupPopupPhone10(p10)}
-                              >
-                                {dupCount}
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <input
-                            data-cell={`${idx}-${cIdx}`}
-                            type={c.type ?? "text"}
-                            step={c.type === "number" ? "any" : undefined}
-                            readOnly={c.key === "cod"}
-                            value={String(r[c.key] ?? "")}
-                            onChange={(e) => updateCell(r.id, c.key, c.type === "number" ? Number(e.target.value) : e.target.value)}
-                            onKeyDown={(e) => handleCellKeyDown(e, idx, cIdx)}
-                            style={{
-                              width: "100%",
-                              height: "100%",
-                              padding: "0 6px",
-                              fontSize: 12,
-                              border: "none",
-                              borderRadius: 0,
-                              background: c.key === "cod" && !inSel ? "#f8fafc" : "transparent",
-                              outline: "none",
-                              fontWeight: c.key === "cod" ? 700 : undefined,
-                            }}
-                          />
-                        )}
-
-                        {showHandle && (
-                          <div
-                            data-fill-handle="1"
-                            title="Drag down/up to fill cells"
-                            onMouseDown={(e) => {
-                              e.stopPropagation();
-                              e.preventDefault();
-                              setFillTargetR(idx);
-                            }}
-                            style={{
-                              position: "absolute",
-                              right: -2,
-                              bottom: -2,
-                              width: 9,
-                              height: 9,
-                              background: "#2563eb",
-                              border: "1.5px solid #fff",
-                              borderRadius: 1,
-                              cursor: "crosshair",
-                              zIndex: 6,
-                            }}
-                          />
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
+                <OrderSheetRowView
+                  key={r.id}
+                  r={r}
+                  idx={idx}
+                  dirty={dirtyIds.has(r.id)}
+                  checked={selectedIds.includes(r.id)}
+                  dupCount={dupCount}
+                  p10={p10}
+                  selMinC={inRowSel && norm ? norm.minC : -1}
+                  selMaxC={inRowSel && norm ? norm.maxC : -1}
+                  isSelMaxR={norm !== null && idx === norm.maxR}
+                  selMinRFlag={norm !== null && idx === norm.minR}
+                  selMaxRFlag={norm !== null && idx === norm.maxR}
+                  inFillRow={inFillRow}
+                  fillMinC={norm ? norm.minC : -1}
+                  fillMaxC={norm ? norm.maxC : -1}
+                  editingCol={editing && editing.r === idx ? editing.c : null}
+                  onToggleCheck={toggleOne}
+                  onCellMouseDown={onCellMouseDown}
+                  onCellMouseEnter={onCellMouseEnter}
+                  onCellDoubleClick={onCellDoubleClick}
+                  onStartFill={onStartFill}
+                  onOpenDup={setDupPopupPhone10}
+                  onUpdateCell={updateCell}
+                  onStopEdit={onStopEdit}
+                />
               );
             })}
           </tbody>
