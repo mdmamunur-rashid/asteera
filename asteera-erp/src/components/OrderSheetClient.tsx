@@ -401,17 +401,42 @@ export default function OrderSheetClient({
       if (!hasInputTextSel || maxR > minR || maxC > minC) {
         e.preventDefault();
         void copySelectionToClipboard();
+        return;
       }
+    }
+    if (sel && e.shiftKey && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+      let nr = sel.r2, nc = sel.c2;
+      if (e.key === "ArrowRight") nc = Math.min(COLUMNS.length - 1, sel.c2 + 1);
+      else if (e.key === "ArrowLeft") nc = Math.max(0, sel.c2 - 1);
+      else if (e.key === "ArrowDown") nr = Math.min(filteredRows.length - 1, sel.c2 >= 0 ? sel.r2 + 1 : 0);
+      else if (e.key === "ArrowUp") nr = Math.max(0, sel.r2 - 1);
+      setSel({ r1: sel.r1, c1: sel.c1, r2: nr, c2: nc });
+      return;
     }
   }
 
   function handleCellKeyDown(e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>, rIdx: number, cIdx: number) {
+    if (e.shiftKey && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+      const anchorR = sel ? sel.r1 : rIdx;
+      const anchorC = sel ? sel.c1 : cIdx;
+      const curR = sel ? sel.r2 : rIdx;
+      const curC = sel ? sel.c2 : cIdx;
+      let nr = curR, nc = curC;
+      if (e.key === "ArrowRight") nc = Math.min(COLUMNS.length - 1, curC + 1);
+      else if (e.key === "ArrowLeft") nc = Math.max(0, curC - 1);
+      else if (e.key === "ArrowDown") nr = Math.min(filteredRows.length - 1, curR + 1);
+      else if (e.key === "ArrowUp") nr = Math.max(0, curR - 1);
+      setSel({ r1: anchorR, c1: anchorC, r2: nr, c2: nc });
+      return;
+    }
+
     let nr = rIdx, nc = cIdx;
-    if (e.shiftKey && e.key === "ArrowRight") nc = cIdx + 1;
-    else if (e.shiftKey && e.key === "ArrowLeft") nc = cIdx - 1;
-    else if (e.shiftKey && e.key === "ArrowDown") nr = rIdx + 1;
-    else if (e.shiftKey && e.key === "ArrowUp") nr = rIdx - 1;
-    else if (e.key === "Enter" && !e.shiftKey) nr = rIdx + 1;
+    if (e.key === "Enter" && !e.shiftKey) nr = rIdx + 1;
+    else if (e.key === "Tab") nc = e.shiftKey ? cIdx - 1 : cIdx + 1;
+    else if (e.key === "ArrowDown" && e.currentTarget.tagName === "INPUT") nr = rIdx + 1;
+    else if (e.key === "ArrowUp" && e.currentTarget.tagName === "INPUT") nr = rIdx - 1;
     else return;
 
     if (nr < 0 || nr >= filteredRows.length || nc < 0 || nc >= COLUMNS.length) return;
@@ -521,18 +546,18 @@ export default function OrderSheetClient({
         </div>
 
         <span className="badge info">
-          Drag cells or <b>Shift+Click</b> to select · <b>Ctrl+C / Ctrl+V</b> across cells · Drag <b>■</b> handle down to fill · <b>Shift+Arrows</b> move
+          <b>Shift + Arrows</b> or drag to select multiple cells · <b>Ctrl+C / Ctrl+V</b> · Drag <b>■</b> handle to fill down
         </span>
       </div>
 
       <div
         className="card"
-        style={{ padding: 0, maxHeight: "74vh", overflow: "auto", position: "relative", userSelect: isSelecting || fillTargetR !== null ? "none" : undefined }}
+        style={{ padding: 0, maxHeight: "74vh", overflow: "auto", position: "relative", border: "1px solid #cbd5e1", borderRadius: 4, userSelect: isSelecting || fillTargetR !== null ? "none" : undefined }}
       >
         <table ref={tableRef} style={{ fontSize: 12, borderCollapse: "separate", borderSpacing: 0 }}>
           <thead>
             <tr>
-              <th style={{ position: "sticky", top: 0, left: 0, zIndex: 5, background: "#f1f5f9", minWidth: 36, textAlign: "center", borderBottom: "1px solid var(--line)" }}>
+              <th style={{ position: "sticky", top: 0, left: 0, zIndex: 5, background: "#f1f5f9", minWidth: 36, textAlign: "center", borderRight: "1px solid #cbd5e1", borderBottom: "1px solid #cbd5e1", padding: "6px 4px" }}>
                 <input type="checkbox" checked={allFilteredChecked} onChange={toggleAll} />
               </th>
               {COLUMNS.map((c) => (
@@ -545,7 +570,9 @@ export default function OrderSheetClient({
                     zIndex: c.stickyLeft !== undefined ? 5 : 3,
                     background: "#f1f5f9",
                     minWidth: c.width,
-                    borderBottom: "1px solid var(--line)",
+                    borderRight: "1px solid #cbd5e1",
+                    borderBottom: "1px solid #cbd5e1",
+                    padding: "6px 8px",
                     whiteSpace: "nowrap",
                   }}
                 >
@@ -554,25 +581,26 @@ export default function OrderSheetClient({
               ))}
             </tr>
             <tr>
-              <th style={{ position: "sticky", top: 33, left: 0, zIndex: 5, background: "#f8fafc", borderBottom: "2px solid var(--line)" }} />
+              <th style={{ position: "sticky", top: 31, left: 0, zIndex: 5, background: "#f8fafc", borderRight: "1px solid #cbd5e1", borderBottom: "2px solid #94a3b8", padding: 0 }} />
               {COLUMNS.map((c) => (
                 <th
                   key={`f-${String(c.key)}`}
                   style={{
                     position: "sticky",
-                    top: 33,
+                    top: 31,
                     left: c.stickyLeft,
                     zIndex: c.stickyLeft !== undefined ? 5 : 3,
                     background: "#f8fafc",
-                    padding: 3,
-                    borderBottom: "2px solid var(--line)",
+                    padding: 0,
+                    borderRight: "1px solid #cbd5e1",
+                    borderBottom: "2px solid #94a3b8",
                   }}
                 >
                   {c.type === "select" ? (
                     <select
                       value={filters[String(c.key)] ?? ""}
                       onChange={(e) => setFilters((p) => ({ ...p, [String(c.key)]: e.target.value }))}
-                      style={{ width: "100%", padding: "2px 4px", fontSize: 11 }}
+                      style={{ width: "100%", height: 26, padding: "0 4px", fontSize: 11, border: "none", borderRadius: 0, background: "transparent", outline: "none" }}
                     >
                       <option value="">All</option>
                       {c.options?.filter(Boolean).map((o) => <option key={o} value={o}>{o}</option>)}
@@ -582,7 +610,7 @@ export default function OrderSheetClient({
                       value={filters[String(c.key)] ?? ""}
                       onChange={(e) => setFilters((p) => ({ ...p, [String(c.key)]: e.target.value }))}
                       placeholder="Filter..."
-                      style={{ width: "100%", padding: "2px 5px", fontSize: 11 }}
+                      style={{ width: "100%", height: 26, padding: "0 6px", fontSize: 11, border: "none", borderRadius: 0, background: "transparent", outline: "none" }}
                     />
                   )}
                 </th>
@@ -598,7 +626,7 @@ export default function OrderSheetClient({
               const rowBg = dirty ? "#fffbeb" : "#fff";
               return (
                 <tr key={r.id} style={{ background: rowBg }}>
-                  <td style={{ position: "sticky", left: 0, zIndex: 2, background: rowBg, textAlign: "center", padding: 3, borderBottom: "1px solid #f1f5f9" }}>
+                  <td style={{ position: "sticky", left: 0, zIndex: 2, background: rowBg, textAlign: "center", padding: 0, height: 30, borderRight: "1px solid #d1d5db", borderBottom: "1px solid #d1d5db" }}>
                     <input type="checkbox" checked={selectedIds.includes(r.id)} onChange={() => toggleOne(r.id)} />
                   </td>
                   {COLUMNS.map((c, cIdx) => {
@@ -611,6 +639,15 @@ export default function OrderSheetClient({
                       ? (cIdx >= norm.minC && cIdx <= norm.maxC && ((fillTargetR > norm.maxR && idx > norm.maxR && idx <= fillTargetR) || (fillTargetR < norm.minR && idx < norm.minR && idx >= fillTargetR)))
                       : false;
                     const showHandle = norm && idx === norm.maxR && cIdx === norm.maxC;
+
+                    const selBorders = inSel && norm ? {
+                      boxShadow: [
+                        idx === norm.minR ? "inset 0 2px 0 0 #2563eb" : "",
+                        idx === norm.maxR ? "inset 0 -2px 0 0 #2563eb" : "",
+                        cIdx === norm.minC ? "inset 2px 0 0 0 #2563eb" : "",
+                        cIdx === norm.maxC ? "inset -2px 0 0 0 #2563eb" : "",
+                      ].filter(Boolean).join(", ") || undefined,
+                    } : {};
 
                     return (
                       <td
@@ -629,13 +666,16 @@ export default function OrderSheetClient({
                           else if (isSelecting && sel) setSel({ ...sel, r2: idx, c2: cIdx });
                         }}
                         style={{
-                          padding: 3,
+                          padding: 0,
+                          height: 30,
                           position: "relative",
-                          borderBottom: "1px solid #f1f5f9",
+                          borderRight: "1px solid #d1d5db",
+                          borderBottom: "1px solid #d1d5db",
                           ...stickyStyle,
                           ...(isPhoneCol && isDup ? { background: "#fee2e2" } : {}),
-                          ...(inSel ? { background: "#dbeafe", outline: "1px solid #3b82f6" } : {}),
+                          ...(inSel ? { background: "#dbeafe" } : {}),
                           ...(inFillPreview ? { background: "#eff6ff", outline: "1px dashed #2563eb" } : {}),
+                          ...selBorders,
                         }}
                       >
                         {c.type === "select" ? (
@@ -644,12 +684,12 @@ export default function OrderSheetClient({
                             value={String(r[c.key] ?? "")}
                             onChange={(e) => updateCell(r.id, c.key, e.target.value)}
                             onKeyDown={(e) => handleCellKeyDown(e, idx, cIdx)}
-                            style={{ width: "100%", padding: "4px 5px", fontSize: 12, background: inSel ? "#eff6ff" : undefined }}
+                            style={{ width: "100%", height: "100%", padding: "0 5px", fontSize: 12, border: "none", borderRadius: 0, background: "transparent", outline: "none" }}
                           >
                             {c.options?.map((o) => <option key={o} value={o}>{o || "—"}</option>)}
                           </select>
                         ) : isPhoneCol ? (
-                          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                          <div style={{ display: "flex", alignItems: "center", height: "100%", paddingRight: isDup ? 4 : 0 }}>
                             <input
                               data-cell={`${idx}-${cIdx}`}
                               value={String(r.phone ?? "")}
@@ -657,11 +697,15 @@ export default function OrderSheetClient({
                               onKeyDown={(e) => handleCellKeyDown(e, idx, cIdx)}
                               style={{
                                 width: "100%",
-                                padding: "4px 5px",
+                                height: "100%",
+                                padding: "0 6px",
                                 fontSize: 12,
+                                border: "none",
+                                borderRadius: 0,
+                                background: "transparent",
+                                outline: "none",
                                 color: isDup ? "#b91c1c" : undefined,
                                 fontWeight: isDup ? 700 : undefined,
-                                borderColor: isDup ? "#dc2626" : dirty ? "var(--primary)" : "#e5e7eb",
                               }}
                             />
                             {isDup && (
@@ -687,11 +731,14 @@ export default function OrderSheetClient({
                             onKeyDown={(e) => handleCellKeyDown(e, idx, cIdx)}
                             style={{
                               width: "100%",
-                              padding: "4px 5px",
+                              height: "100%",
+                              padding: "0 6px",
                               fontSize: 12,
-                              background: inSel ? "#eff6ff" : c.key === "cod" ? "#f8fafc" : undefined,
+                              border: "none",
+                              borderRadius: 0,
+                              background: c.key === "cod" && !inSel ? "#f8fafc" : "transparent",
+                              outline: "none",
                               fontWeight: c.key === "cod" ? 700 : undefined,
-                              borderColor: dirty ? "var(--primary)" : "#e5e7eb",
                             }}
                           />
                         )}
