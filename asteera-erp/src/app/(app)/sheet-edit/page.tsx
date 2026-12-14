@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import type { DupOrder } from "@/components/DuplicatesModalClient";
 import OrderSheetClient, { type OrderSheetRow, type SkuCatalogEntry } from "@/components/OrderSheetClient";
 import SheetGridClient, { type SheetColumn } from "@/components/SheetGridClient";
+import { detectDistrict } from "@/lib/bd-districts";
 import { last10 } from "@/lib/util";
 import { acceptDuplicate, bulkOrderAction, deleteOrder } from "../sales/actions";
 import { saveSheetChanges } from "./actions";
@@ -75,7 +76,7 @@ export default async function SheetEditPage({
         customerName: o.customerName,
         phone: o.phone,
         address: o.address,
-        district: o.district,
+        district: o.district || detectDistrict(o.address),
         status: o.status,
         courier: o.courier,
         invoiceNo: o.invoiceNo,
