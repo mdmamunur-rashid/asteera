@@ -1,6 +1,21 @@
 const DISTRICT_ALIASES: [string, string[]][] = [
-  ["Dhaka", ["dhaka", "ঢাকা", "dhk", "mirpur", "মিরপুর", "uttara", "uttora", "উত্তরা", "dhanmondi", "ধানমন্ডি", "gulshan", "গুলশান", "banani", "বনানী", "mohammadpur", "মোহাম্মদপুর", "badda", "বাড্ডা", "moghbazar", "মগবাজার", "khilkhet", "খিলক্ষেত", "nikunja", "নিকুঞ্জ", "bashundhara", "boshundhora", "বসুন্ধরা", "motijheel", "মতিঝিল", "jatrabari", "যাত্রাবাড়ী", "rampura", "রামপুরা", "banasree", "বনশ্রী", "aftabnagar", "tejgaon", "তেজগাঁও", "farmgate", "ফার্মগেট", "panthapath", "kalabagan", "lalbagh", "লালবাগ", "wari", "ওয়ারী", "demra", "ডেমরা", "shyamoli", "শ্যামলী", "adabor", "kafrul", "pallabi", "cantonment", "baridhara", "বারিধারা", "savar", "সাভার", "ashulia", "আশুলিয়া", "keraniganj", "কেরানীগঞ্জ", "dohar", "nawabganj", "basabo", "khilgaon", "খিলগাঁও", "mugda", "malibagh", "মালিবাগ", "eskaton", "elephant road", "new market", "azimpur", "hazaribagh", "kamrangirchar", "kollanpur", "kallyanpur", "kalyanpur", "কল্যাণপুর", "mohakhali", "মহাখালী", "kakrail", "shantinagar", "paltan", "পল্টন", "shahbagh", "lalmatia", "gabtoli", "গাবতলী", "bosila", "postogola", "shyampur", "saedabad", "sayedabad", "যাত্রাবাড়ী", "dholpur", "dohs", "gulistan", "চকবাজার", "chawkbazar"]],
-  ["Chattogram", ["chattogram", "chittagong", "চট্টগ্রাম", "ctg", "fatikchhari", "fatikchari", "hathazari", "raozan", "rangunia", "patiya", "satkania", "lohagara", "banskhali", "anwara", "boalkhali", "chandanaish", "mirsharai", "sitakunda", "sandwip", "agrabad", "nasirabad", "halishahar", "pahartali", "patenga", "panchlaish", "kotwali"]],
+  ["Dhaka", [
+    "dhaka", "ঢাকা", "dhk",
+    "mirpur", "মিরপুর", "uttara", "uttora", "উত্তরা", "ajompur", "azampur", "dakshinkhan", "uttarkhan", "turag",
+    "bashundhara", "boshundhora", "basundhara", "badhundhara", "বসুন্ধরা",
+    "fakirapul", "fakirapool", "ফকিরাপুল",
+    "dhanmondi", "ধানমন্ডি", "kalabagan", "kathalbagan", "panthapath", "green road", "elephant road", "c r datta", "cr datta", "hatirpool", "science lab", "new market", "nilkhet", "azimpur",
+    "gulshan", "গুলশান", "banani", "বনানী", "baridhara", "বারিধারা", "niketon", "nikunja", "নিকুঞ্জ", "khilkhet", "খিলক্ষেত", "kuril", "nadda", "vatara", "bhatara", "notun bazar", "natun bazar",
+    "mohammadpur", "মোহাম্মদপুর", "lalmatia", "adabor", "shekhertek", "bosila", "boshila", "shyamoli", "শ্যামলী",
+    "mohakhali", "মহাখালী", "tejgaon", "তেজগাঁও", "farmgate", "ফার্মগেট", "karwan bazar", "kawran bazar", "indira road",
+    "motijheel", "মতিঝিল", "paltan", "polton", "পল্টন", "kakrail", "shantinagar", "shanti nagar", "baily road", "bailey road", "বেইলি রোড", "segunbagicha", "eskaton", "moghbazar", "মগবাজার", "malibagh", "মালিবাগ", "shahbagh", "gulistan",
+    "badda", "বাড্ডা", "rampura", "রামপুরা", "banasree", "বনশ্রী", "aftabnagar", "khilgaon", "খিলগাঁও", "basabo", "mugda", "goran", "meradia",
+    "jatrabari", "যাত্রাবাড়ী", "যাত্রাবাড়ী", "sayedabad", "saedabad", "dholpur", "shonir akhra", "shanir akhra", "demra", "ডেমরা", "matuail", "jurain", "kadamtali", "shyampur", "postogola",
+    "lalbagh", "লালবাগ", "chawkbazar", "চকবাজার", "hazaribagh", "kamrangirchar", "kamrangir chor", "কামরাঙ্গীরচর", "bangshal", "wari", "ওয়ারী", "tikatuli", "gandaria", "narinda", "sutrapur", "sadarghat", "islampur",
+    "kafrul", "pallabi", "cantonment", "dohs", "shewrapara", "kazipara", "agargaon", "monipur", "taltola", "ibrahimpur", "kochukhet", "kollanpur", "kallyanpur", "kalyanpur", "কল্যাণপুর", "gabtoli", "গাবতলী", "darussalam",
+    "savar", "সাভার", "ashulia", "আশুলিয়া", "hemayetpur", "aminbazar", "keraniganj", "কেরানীগঞ্জ", "dohar", "dhamrai",
+  ]],
+  ["Chattogram", ["chattogram", "chittagong", "chottogram", "চট্টগ্রাম", "চট্রগ্রাম", "ctg", "fatikchhari", "fatikchari", "hathazari", "raozan", "rangunia", "patiya", "satkania", "lohagara", "banskhali", "anwara", "boalkhali", "chandanaish", "mirsharai", "sitakunda", "sandwip", "agrabad", "nasirabad", "halishahar", "pahartali", "patenga", "panchlaish"]],
   ["Gazipur", ["gazipur", "গাজীপুর", "tongi", "টঙ্গী", "joydebpur", "kaliakair", "kaliganj", "kapasia", "sreepur", "konabari", "board bazar"]],
   ["Narayanganj", ["narayanganj", "narayangonj", "নারায়ণগঞ্জ", "fatullah", "siddhirganj", "rupganj", "sonargaon", "araihazar", "bandar", "chasara", "chashara"]],
   ["Cumilla", ["cumilla", "comilla", "কুমিল্লা", "daudkandi", "chandina", "debidwar", "muradnagar", "laksam", "laksham", "chauddagram", "burichang", "barura", "homna", "meghna", "titas", "nangalkot"]],
@@ -12,7 +27,7 @@ const DISTRICT_ALIASES: [string, string[]][] = [
   ["Mymensingh", ["mymensingh", "ময়মনসিংহ", "ময়মনসিংহ", "bhaluka", "trishal", "fulbaria", "gaffargaon", "gauripur", "haluaghat", "ishwarganj", "muktagachha", "nandail", "phulpur", "tarakanda"]],
   ["Bogura", ["bogura", "bogra", "বগুড়া", "adamdighi", "dhunat", "dupchanchia", "gabtali", "kahaloo", "nandigram", "sariakandi", "shajahanpur", "sherpur", "shibganj", "sonatala"]],
   ["Jashore", ["jashore", "jessore", "যশোর", "abhaynagar", "bagherpara", "chaugachha", "jhikargachha", "keshabpur", "manirampur", "sharsha", "benapole"]],
-  ["Cox's Bazar", ["cox's bazar", "coxs bazar", "coxsbazar", "cox bazar", "কক্সবাজার", "chakaria", "teknaf", "ukhiya", "ramu", "maheshkhali", "pekua", "kutubdia"]],
+  ["Cox's Bazar", ["cox's bazar", "coxs bazar", "coxsbazar", "cox bazar", "কক্সবাজার", "chakaria", "চকরিয়া", "teknaf", "ukhiya", "ramu", "maheshkhali", "pekua", "kutubdia"]],
   ["Dinajpur", ["dinajpur", "দিনাজপুর", "birampur", "birganj", "biral", "bochaganj", "chirirbandar", "fulbari", "ghoraghat", "hakimpur", "kaharole", "khansama", "parbatipur"]],
   ["Tangail", ["tangail", "টাঙ্গাইল", "basail", "bhuapur", "delduar", "dhanbari", "ghatail", "gopalpur", "kalihati", "madhupur", "mirzapur", "nagarpur", "sakhipur"]],
   ["Narsingdi", ["narsingdi", "নরসিংদী", "belabo", "monohardi", "palash", "raipura", "shibpur", "madhabdi"]],
@@ -20,7 +35,7 @@ const DISTRICT_ALIASES: [string, string[]][] = [
   ["Noakhali", ["noakhali", "নোয়াখালী", "begumganj", "chatkhil", "companiganj", "hatiya", "kabirhat", "senbagh", "sonaimuri", "subarnachar", "maijdee", "chowmuhani"]],
   ["Feni", ["feni", "ফেনী", "chhagalnaiya", "daganbhuiyan", "fulgazi", "parshuram", "sonagazi"]],
   ["Chandpur", ["chandpur", "চাঁদপুর", "faridganj", "haimchar", "hajiganj", "kachua", "matlab", "shahrasti"]],
-  ["Lakshmipur", ["lakshmipur", "laxmipur", "লক্ষ্মীপুর", "kamalnagar", "raipur", "ramganj", "ramgati"]],
+  ["Lakshmipur", ["lakshmipur", "laxmipur", "lokkhipur", "লক্ষ্মীপুর", "kamalnagar", "raipur", "ramganj", "ramgati"]],
   ["Rangamati", ["rangamati", "baghaichhari", "barkal", "kaptai", "juraichhari", "langadu", "naniarchar", "rajasthali"]],
   ["Bandarban", ["bandarban", "alikadam", "lama", "naikhongchhari", "rowangchhari", "ruma", "thanchi"]],
   ["Khagrachhari", ["khagrachhari", "khagrachari", "dighinala", "lakshmichhari", "mahalchhari", "manikchhari", "matiranga", "panchhari", "ramgarh"]],
@@ -29,21 +44,21 @@ const DISTRICT_ALIASES: [string, string[]][] = [
   ["Madaripur", ["madaripur", "kalkini", "rajoir", "shibchar"]],
   ["Shariatpur", ["shariatpur", "bhedarganj", "damudya", "gosairhat", "naria", "zajira"]],
   ["Rajbari", ["rajbari", "baliakandi", "goalanda", "kalukhali", "pangsha"]],
-  ["Kishoreganj", ["kishoreganj", "austagram", "bajitpur", "bhairab", "hossainpur", "itna", "karimganj", "katiadi", "kuliarchar", "mithamain", "nikli", "pakundia", "tarail"]],
+  ["Kishoreganj", ["kishoreganj", "kishorganj", "কিশোরগঞ্জ", "austagram", "bajitpur", "bhairab", "hossainpur", "itna", "karimganj", "katiadi", "kuliarchar", "mithamain", "nikli", "pakundia", "tarail"]],
   ["Manikganj", ["manikganj", "daulatpur", "ghior", "harirampur", "saturia", "shivalaya", "singair"]],
-  ["Munshiganj", ["munshiganj", "gazaria", "lohajang", "sirajdikhan", "sreenagar", "tongibari"]],
+  ["Munshiganj", ["munshiganj", "munshigonj", "মুন্সীগঞ্জ", "gazaria", "lohajang", "sirajdikhan", "sreenagar", "tongibari"]],
   ["Chapainawabganj", ["chapainawabganj", "chapai nawabganj", "chapai", "nawabganj", "bholahat", "gomastapur", "nachole", "shibganj"]],
   ["Naogaon", ["naogaon", "atrai", "badalgachhi", "dhamoirhat", "manda", "mahadebpur", "niamatpur", "patnitala", "porsha", "raninagar", "sapahar"]],
   ["Natore", ["natore", "bagatipara", "baraigram", "gurudaspur", "lalpur", "singra"]],
-  ["Pabna", ["pabna", "atgharia", "bera", "bhangura", "chatmohar", "faridpur", "ishwardi", "santhia", "sujanagar"]],
-  ["Sirajganj", ["sirajganj", "belkuchi", "chauhali", "kamarkhanda", "kazipur", "raiganj", "shahjadpur", "tarash", "ullapara"]],
-  ["Joypurhat", ["joypurhat", "akkelpur", "kalai", "khetlal", "panchbibi"]],
-  ["Kushtia", ["kushtia", "bheramara", "daulatpur", "khoksa", "kumarkhali", "mirpur"]],
-  ["Satkhira", ["satkhira", "assasuni", "debhata", "kalaroa", "kaliganj", "shyamnagar", "tala"]],
+  ["Pabna", ["pabna", "পাবনা", "atgharia", "bera", "bhangura", "chatmohar", "faridpur", "ishwardi", "santhia", "sujanagar"]],
+  ["Sirajganj", ["sirajganj", "সিরাজগঞ্জ", "belkuchi", "chauhali", "kamarkhanda", "kazipur", "raiganj", "shahjadpur", "tarash", "ullapara"]],
+  ["Joypurhat", ["joypurhat", "জয়পুরহাট", "akkelpur", "kalai", "khetlal", "panchbibi"]],
+  ["Kushtia", ["kushtia", "কুষ্টিয়া", "bheramara", "daulatpur", "khoksa", "kumarkhali", "mirpur"]],
+  ["Satkhira", ["satkhira", "সাতক্ষীরা", "assasuni", "debhata", "kalaroa", "kaliganj", "shyamnagar", "tala"]],
   ["Bagerhat", ["bagerhat", "chitalmari", "fakirhat", "kachua", "mollahat", "mongla", "morrelganj", "rampal", "sarankhola"]],
   ["Jhenaidah", ["jhenaidah", "harinakunda", "kaliganj", "kotchandpur", "maheshpur", "shailkupa"]],
   ["Magura", ["magura", "mohammadpur", "shalikha", "sreepur"]],
-  ["Narail", ["narail", "kalia", "lohagara"]],
+  ["Narail", ["narail", "নড়াইল", "kalia", "lohagara"]],
   ["Chuadanga", ["chuadanga", "alamdanga", "damurhuda", "jibannagar"]],
   ["Meherpur", ["meherpur", "gangni", "mujibnagar"]],
   ["Bhola", ["bhola", "burhanuddin", "char fasson", "daulatkhan", "lalmohan", "manpura", "tazumuddin"]],
@@ -66,7 +81,7 @@ const DISTRICT_ALIASES: [string, string[]][] = [
 ];
 
 export function detectDistrict(address: string): string {
-  const lower = address.toLowerCase();
+  const lower = address.normalize("NFC").toLowerCase();
   if (!lower.trim()) return "";
   // Check exact district names first so "Chattogram" beats sub-areas, and "Dhaka" is checked accurately
   for (const [district] of DISTRICT_ALIASES) {
@@ -74,7 +89,7 @@ export function detectDistrict(address: string): string {
   }
   for (const [district, aliases] of DISTRICT_ALIASES) {
     for (const kw of aliases) {
-      if (lower.includes(kw)) return district;
+      if (lower.includes(kw.normalize("NFC"))) return district;
     }
   }
   return "";
