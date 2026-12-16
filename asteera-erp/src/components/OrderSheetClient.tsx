@@ -567,14 +567,15 @@ export default function OrderSheetClient({
       const ptr = lastPointerRef.current;
       if (box && ptr) {
         const rect = box.getBoundingClientRect();
-        const edgeX = 44;
+        const edgeRight = 44;
+        const edgeLeft = box.scrollLeft > 0 ? 225 : 44;
         const edgeTop = 68; // account for sticky header + filter row
         const edgeBottom = 36;
 
         let dx = 0;
         let dy = 0;
-        if (ptr.x < rect.left + edgeX) dx = -Math.min(24, Math.max(6, Math.round((rect.left + edgeX - ptr.x) / 4)));
-        else if (ptr.x > rect.right - edgeX) dx = Math.min(24, Math.max(6, Math.round((ptr.x - (rect.right - edgeX)) / 4)));
+        if (ptr.x < rect.left + edgeLeft) dx = -Math.min(24, Math.max(6, Math.round((rect.left + edgeLeft - ptr.x) / 4)));
+        else if (ptr.x > rect.right - edgeRight) dx = Math.min(24, Math.max(6, Math.round((ptr.x - (rect.right - edgeRight)) / 4)));
 
         if (ptr.y < rect.top + edgeTop) dy = -Math.min(24, Math.max(6, Math.round((rect.top + edgeTop - ptr.y) / 4)));
         else if (ptr.y > rect.bottom - edgeBottom) dy = Math.min(24, Math.max(6, Math.round((ptr.y - (rect.bottom - edgeBottom)) / 4)));
@@ -727,6 +728,7 @@ export default function OrderSheetClient({
     if (e.shiftKey && sel) {
       setSel({ r1: sel.r1, c1: sel.c1, r2: idx, c2: cIdx });
     } else {
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
       setSel({ r1: idx, c1: cIdx, r2: idx, c2: cIdx });
       setIsSelecting(true);
     }
@@ -745,6 +747,7 @@ export default function OrderSheetClient({
   const onStartFill = useCallback((e: React.MouseEvent, idx: number) => {
     e.stopPropagation();
     e.preventDefault();
+    lastPointerRef.current = { x: e.clientX, y: e.clientY };
     setFillTargetR(idx);
   }, []);
 

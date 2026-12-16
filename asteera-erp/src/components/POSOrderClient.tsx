@@ -37,6 +37,8 @@ export default function POSOrderClient({
   createAction: (f: FormData) => Promise<void>;
 }) {
   const [search, setSearch] = useState("");
+  const [quickSkuQuery, setQuickSkuQuery] = useState("");
+  const [quickOpen, setQuickOpen] = useState(false);
   const [category, setCategory] = useState("All");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customerName, setCustomerName] = useState("");
@@ -232,6 +234,59 @@ export default function POSOrderClient({
           <h3 style={{ margin: 0 }}>Order Cart ({cart.reduce((s, c) => s + c.qty, 0)} items)</h3>
           {cart.length > 0 && (
             <button type="button" className="link" onClick={() => setCart([])} style={{ color: "#dc2626" }}>Clear Cart</button>
+          )}
+        </div>
+
+        {/* Quick SKU / Product Auto-Search Dropdown */}
+        <div style={{ position: "relative", marginBottom: 10 }}>
+          <input
+            type="text"
+            value={quickSkuQuery}
+            onFocus={() => setQuickOpen(true)}
+            onBlur={() => setTimeout(() => setQuickOpen(false), 160)}
+            onChange={(e) => { setQuickSkuQuery(e.target.value); setQuickOpen(true); }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                const q = quickSkuQuery.trim().toLowerCase();
+                const list = products.filter((p) => !q || p.sku.toLowerCase().includes(q) || p.name.toLowerCase().includes(q) || p.size.toLowerCase().includes(q));
+                if (list.length > 0) {
+                  addToCart(list[0]);
+                  setQuickSkuQuery("");
+                  setQuickOpen(false);
+                }
+              } else if (e.key === "Escape") {
+                setQuickOpen(false);
+              }
+            }}
+            placeholder="Type SKU or product name to select..."
+            style={{ width: "100%", padding: "8px 10px", fontSize: 13 }}
+          />
+          {quickOpen && (
+            <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 40, maxHeight: 220, overflowY: "auto", background: "#fff", border: "1px solid var(--line)", borderRadius: 6, boxShadow: "0 8px 24px rgba(15,23,42,0.14)" }}>
+              {products
+                .filter((p) => {
+                  const q = quickSkuQuery.trim().toLowerCase();
+                  return !q || p.sku.toLowerCase().includes(q) || p.name.toLowerCase().includes(q) || p.size.toLowerCase().includes(q);
+                })
+                .slice(0, 35)
+                .map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      addToCart(p);
+                      setQuickSkuQuery("");
+                      setQuickOpen(false);
+                    }}
+                    style={{ display: "flex", justifyContent: "space-between", width: "100%", textAlign: "left", padding: "7px 10px", fontSize: 12.5, border: "none", borderBottom: "1px solid #f1f5f9", background: "#fff", cursor: "pointer" }}
+                  >
+                    <span><b>{p.sku}</b> — {p.name} {p.size}</span>
+                    <span style={{ color: "var(--primary)", fontWeight: 600 }}>৳{fmt(p.salePrice)}</span>
+                  </button>
+                ))}
+            </div>
           )}
         </div>
 
