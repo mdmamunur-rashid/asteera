@@ -85,14 +85,16 @@ export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; me
   const clientSecret = s.pathao_client_secret || process.env.PATHAO_CLIENT_SECRET || "";
   const username = s.pathao_username || process.env.PATHAO_USERNAME || "";
   const password = s.pathao_password || process.env.PATHAO_PASSWORD || "";
-  const storeId = Number(s.pathao_store_id || process.env.PATHAO_STORE_ID || 0);
+
+  const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, orderId)).limit(1);
+  if (!o) return { ok: false, message: "Order not found." };
+
+  const brand = await getBrandByName(o.pageName);
+  const storeId = Number(brand.pathaoStoreId || s.pathao_store_id || process.env.PATHAO_STORE_ID || 0);
 
   if (!clientId || !clientSecret || !username || !password || !storeId) {
     return { ok: false, message: "Pathao credentials or Store ID missing in Settings." };
   }
-
-  const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, orderId)).limit(1);
-  if (!o) return { ok: false, message: "Order not found." };
 
   const lines = await db.select().from(schema.orderLines).where(eq(schema.orderLines.orderId, orderId));
   const totalQty = Math.max(1, Math.round(lines.reduce((sum, l) => sum + l.qty, 0)));

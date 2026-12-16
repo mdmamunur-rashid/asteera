@@ -1,7 +1,7 @@
 import { desc, eq, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
-import { getBrandByName, getBrandings, getSettingsMap, normalizeLogoUrl } from "@/lib/settings";
+import { getBrandings, getDefaultBrand, getSettingsMap, normalizeLogoUrl } from "@/lib/settings";
 import { fmt } from "@/lib/util";
 import { markAllUnprinted } from "../actions";
 
@@ -23,7 +23,9 @@ export default async function BulkPrintSales({
     ? await db.select().from(schema.orders).where(inArray(schema.orders.id, selectedIds)).orderBy(desc(schema.orders.id))
     : await db.select().from(schema.orders).where(isNull(schema.orders.printedAt)).orderBy(desc(schema.orders.id)).limit(50);
 
-  const activeBrand = await getBrandByName(forceBrand);
+  const defaultBrand = await getDefaultBrand();
+  const brandMap = new Map(brands.map((b) => [b.name.trim().toLowerCase(), b]));
+  const forcedBrand = forceBrand ? (brandMap.get(forceBrand.trim().toLowerCase()) ?? defaultBrand) : null;
   const sigUrl = cfg.authorized_signature_url || "";
   const ids = orders.map((o) => o.id);
   const allLines = ids.length > 0
@@ -39,7 +41,8 @@ export default async function BulkPrintSales({
         <form action={markAllUnprinted}><button className="btn">Mark all unprinted as printed</button></form>
         <form className="toolbar" style={{ marginBottom: 0 }}>
           {idsParam && <input type="hidden" name="ids" value={idsParam} />}
-          <select name="forceBrand" defaultValue={forceBrand ?? activeBrand.name}>
+          <select name="forceBrand" defaultValue={forceBrand ?? ""}>
+            <option value="">Auto (by Page Name)</option>
             {brands.map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
           </select>
           <button className="btn secondary">Apply Logo</button>
@@ -48,13 +51,15 @@ export default async function BulkPrintSales({
       {ok && <div className="card noprint" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
       {orders.length === 0 ? <div className="card"><p>No invoices to print.</p></div> : orders.map((o) => {
         const lines = allLines.filter((l) => l.orderId === o.id);
+        const orderBrand = forcedBrand ?? brandMap.get((o.pageName || "").trim().toLowerCase()) ?? defaultBrand;
         return (
           <div key={o.id} className="invoice" style={{ marginBottom: 24, pageBreakAfter: "always" }}>
             <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "2px solid var(--primary)", paddingBottom: 12, marginBottom: 14 }}>
               <div>
-                {activeBrand.logoUrl && <img src={activeBrand.logoUrl} alt={activeBrand.name} style={{ maxHeight: 76, maxWidth: 220, objectFit: "contain" }} />}
-                <h3 style={{ margin: "4px 0 0" }}>{activeBrand.name}</h3>
-                {activeBrand.phone && <small>Phone: {activeBrand.phone}</small>}
+                {orderBrand.logoUrl && <img src={orderBrand.logoUrl} alt={orderBrand.name} style={{ maxHeight: 76, maxWidth: 220, objectFit: "contain" }} />}
+                <h3 style={{ margin: "4px 0 0" }}>{orderBrand.name}</h3>
+                {orderBrand.phone && <small>Phone: {orderBrand.phone}</small>}
+                {orderBrand.address && <><br /><small style={{ whiteSpace: "pre-line" }}>{orderBrand.address}</small></>}
               </div>
               <div style={{ textAlign: "right" }}>
                 <h3 style={{ margin: 0 }}>Invoice #{o.invoiceNo}</h3>

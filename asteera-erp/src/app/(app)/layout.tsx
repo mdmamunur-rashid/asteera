@@ -20,7 +20,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     : s;
 
   const moderatorBrands = [
-    { href: "/sales?brand=Website", label: "Website" },
+    { href: "/website-orders", label: "Website" },
     ...(brands.length > 0
       ? brands.filter((b) => b.name.toLowerCase() !== "website").map((b) => ({ href: `/sales?brand=${encodeURIComponent(b.name)}`, label: b.name }))
       : [{ href: "/sales?brand=Asteera", label: "Asteera" }, { href: "/sales?brand=Hayabin", label: "Hayabin" }]),

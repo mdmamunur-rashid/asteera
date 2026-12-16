@@ -184,6 +184,8 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
         return (
           <td
             key={String(c.key)}
+            data-cell-r={idx}
+            data-cell-c={cIdx}
             onMouseDown={(e) => onCellMouseDown(e, idx, cIdx)}
             onMouseEnter={() => onCellMouseEnter(idx, cIdx)}
             onDoubleClick={() => onCellDoubleClick(idx, cIdx)}
@@ -339,7 +341,11 @@ export default function OrderSheetClient({
   const [isSelecting, setIsSelecting] = useState(false);
   const [fillTargetR, setFillTargetR] = useState<number | null>(null);
   const [copyToast, setCopyToast] = useState("");
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const gridRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const savingInFlightRef = useRef(false);
 
   const skuMap = useMemo(() => {
     const m = new Map<string, SkuCatalogEntry>();
@@ -543,6 +549,66 @@ export default function OrderSheetClient({
     return () => window.removeEventListener("mouseup", onMouseUp);
   }, [fillTargetR, sel, visibleRows, applyBatchUpdates]);
 
+  // Auto-scroll left/right/up/down while drag-selecting or fill-dragging near/outside table edges
+  useEffect(() => {
+    if (!isSelecting && fillTargetR === null) {
+      lastPointerRef.current = null;
+      return;
+    }
+
+    function onMouseMove(e: MouseEvent) {
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+    }
+    window.addEventListener("mousemove", onMouseMove);
+
+    let rafId = 0;
+    const step = () => {
+      const box = scrollContainerRef.current;
+      const ptr = lastPointerRef.current;
+      if (box && ptr) {
+        const rect = box.getBoundingClientRect();
+        const edgeX = 44;
+        const edgeTop = 68; // account for sticky header + filter row
+        const edgeBottom = 36;
+
+        let dx = 0;
+        let dy = 0;
+        if (ptr.x < rect.left + edgeX) dx = -Math.min(24, Math.max(6, Math.round((rect.left + edgeX - ptr.x) / 4)));
+        else if (ptr.x > rect.right - edgeX) dx = Math.min(24, Math.max(6, Math.round((ptr.x - (rect.right - edgeX)) / 4)));
+
+        if (ptr.y < rect.top + edgeTop) dy = -Math.min(24, Math.max(6, Math.round((rect.top + edgeTop - ptr.y) / 4)));
+        else if (ptr.y > rect.bottom - edgeBottom) dy = Math.min(24, Math.max(6, Math.round((ptr.y - (rect.bottom - edgeBottom)) / 4)));
+
+        if (dx !== 0 || dy !== 0) {
+          box.scrollLeft += dx;
+          box.scrollTop += dy;
+
+          const probeX = Math.min(rect.right - 8, Math.max(rect.left + 44, ptr.x));
+          const probeY = Math.min(rect.bottom - 8, Math.max(rect.top + 68, ptr.y));
+          const el = document.elementFromPoint(probeX, probeY)?.closest("[data-cell-r]") as HTMLElement | null;
+          if (el) {
+            const rIdx = Number(el.dataset.cellR);
+            const cIdx = Number(el.dataset.cellC);
+            if (!Number.isNaN(rIdx) && !Number.isNaN(cIdx)) {
+              if (fillTargetR !== null) {
+                setFillTargetR(rIdx);
+              } else if (isSelecting) {
+                setSel((prev) => (prev ? { ...prev, r2: rIdx, c2: cIdx } : prev));
+              }
+            }
+          }
+        }
+      }
+      rafId = requestAnimationFrame(step);
+    };
+    rafId = requestAnimationFrame(step);
+
+    return () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      cancelAnimationFrame(rafId);
+    };
+  }, [isSelecting, fillTargetR]);
+
   async function copySelectionToClipboard() {
     if (!sel) return;
     const { minR, maxR, minC, maxC } = normSel(sel);
@@ -732,7 +798,46 @@ export default function OrderSheetClient({
     URL.revokeObjectURL(url);
   }
 
-  const changedRows = rows.filter((r) => dirtyIds.has(r.id));
+  const changedRows = useMemo(() => rows.filter((r) => dirtyIds.has(r.id)), [rows, dirtyIds]);
+  void saveAction;
+
+  const saveNow = useCallback(async (rowsToSave: OrderSheetRow[]) => {
+    if (rowsToSave.length === 0 || savingInFlightRef.current) return;
+    savingInFlightRef.current = true;
+    setSaveStatus("saving");
+    try {
+      const res = await fetch("/api/sheet-edit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ changes: rowsToSave }),
+      });
+      const json = (await res.json()) as { ok?: boolean; savedIds?: number[] };
+      if (!res.ok || !json.ok) {
+        setSaveStatus("error");
+      } else {
+        const savedSet = new Set(json.savedIds ?? rowsToSave.map((r) => r.id));
+        setDirtyIds((prev) => {
+          const next = new Set(prev);
+          for (const id of savedSet) next.delete(id);
+          return next;
+        });
+        setSaveStatus("saved");
+      }
+    } catch {
+      setSaveStatus("error");
+    } finally {
+      savingInFlightRef.current = false;
+    }
+  }, []);
+
+  // Debounced auto-save: saves dirty rows in place without page reload or scroll jump
+  useEffect(() => {
+    if (changedRows.length === 0 || editing !== null) return;
+    const timer = setTimeout(() => {
+      void saveNow(changedRows);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [changedRows, editing, saveNow]);
   const hasFilters = Object.values(filters).some((v) => v.trim() !== "");
   const fmt = (n: number) => new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 }).format(n);
   const popupOrders = dupPopupPhone10 ? (dupOrdersByPhone10[dupPopupPhone10] ?? []) : [];
@@ -756,13 +861,35 @@ export default function OrderSheetClient({
     >
       <div className="toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <form action={saveAction} style={{ display: "inline-flex", alignItems: "center", gap: 8, margin: 0 }}>
-            <input type="hidden" name="tab" value="orders" />
-            <input type="hidden" name="changes" value={JSON.stringify(changedRows)} />
-            <button className="btn" disabled={changedRows.length === 0}>
-              Save All Changes ({changedRows.length} modified)
-            </button>
-          </form>
+          <button
+            type="button"
+            className="btn"
+            disabled={changedRows.length === 0 || saveStatus === "saving"}
+            onClick={() => void saveNow(changedRows)}
+          >
+            {saveStatus === "saving"
+              ? "Saving..."
+              : changedRows.length > 0
+                ? `Save Changes (${changedRows.length})`
+                : saveStatus === "saved"
+                  ? "All Changes Saved ✓"
+                  : "Saved ✓"}
+          </button>
+
+          {saveStatus === "error" && (
+            <span className="badge bad">Auto-save failed — click Save Changes</span>
+          )}
+
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={selectedIds.length === 0}
+            onClick={() => {
+              if (selectedIds.length > 0) window.location.assign(`/sales/bulk-print?ids=${selectedIds.join(",")}`);
+            }}
+          >
+            Bulk Print ({selectedIds.length})
+          </button>
 
           <form action={bulkAction} style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: 0 }}>
             <input type="hidden" name="returnTo" value="/sheet-edit?tab=orders" />
@@ -815,6 +942,7 @@ export default function OrderSheetClient({
       </div>
 
       <div
+        ref={scrollContainerRef}
         className="card"
         style={{ padding: 0, maxHeight: "74vh", overflow: "auto", position: "relative", border: "1px solid #cbd5e1", borderRadius: 4, userSelect: isSelecting || fillTargetR !== null ? "none" : undefined }}
       >

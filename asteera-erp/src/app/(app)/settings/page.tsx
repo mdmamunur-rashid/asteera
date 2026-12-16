@@ -56,15 +56,27 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <label>Logo URL<input name="logoUrl" placeholder="https://..." /></label>
           <label>Phone<input name="phone" placeholder="018..." /></label>
           <label>Address<input name="address" placeholder="Dhaka..." /></label>
+          <label>Pathao Store / Merchant ID<input name="pathaoStoreId" placeholder="e.g. 123456" /></label>
           <button className="btn">+ Add Brand / Logo</button>
         </form>
         <table>
-          <thead><tr><th>Logo</th><th>Name</th><th>Phone &amp; Address</th><th>Active Default</th><th /></tr></thead>
+          <thead><tr><th>Logo</th><th>Name &amp; Pathao Store ID</th><th>Phone &amp; Address</th><th>Active Default</th><th /></tr></thead>
           <tbody>
             {brands.map((b) => (
               <tr key={b.id}>
                 <td>{b.logoUrl ? <img src={b.logoUrl} alt={b.name} style={{ maxHeight: 64, maxWidth: 160, objectFit: "contain" }} /> : "—"}</td>
-                <td><b>{b.name}</b></td>
+                <td>
+                  <b>{b.name}</b>
+                  <form action={saveBranding} style={{ display: "flex", gap: 6, marginTop: 6, alignItems: "center", flexWrap: "wrap" }}>
+                    <input type="hidden" name="id" value={b.id} />
+                    <input type="hidden" name="name" value={b.name} />
+                    <input type="hidden" name="logoUrl" value={b.logoUrl} />
+                    <input type="hidden" name="phone" value={b.phone} />
+                    <input type="hidden" name="address" value={b.address ?? ""} />
+                    <input name="pathaoStoreId" defaultValue={b.pathaoStoreId ?? ""} placeholder="Pathao Store ID" style={{ width: 130, padding: "4px 6px", fontSize: 12 }} />
+                    <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 12 }}>Save Store ID</button>
+                  </form>
+                </td>
                 <td>{b.phone}<br /><small style={{ whiteSpace: "pre-line" }}>{b.address}</small></td>
                 <td>
                   {b.isDefault === 1 ? (
@@ -103,7 +115,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <label>Steadfast API Key<input name="steadfast_api_key" defaultValue={cfg.steadfast_api_key ?? ""} type="password" /></label>
           <label>Steadfast Secret Key<input name="steadfast_secret_key" defaultValue={cfg.steadfast_secret_key ?? ""} type="password" /></label>
           <label>Pathao Base URL<input name="pathao_base_url" defaultValue={cfg.pathao_base_url || "https://api-hermes.pathao.com"} /></label>
-          <label>Pathao Store ID<input name="pathao_store_id" defaultValue={cfg.pathao_store_id ?? ""} /></label>
+          <label>Pathao Store ID (Default Fallback)<input name="pathao_store_id" defaultValue={cfg.pathao_store_id ?? ""} /></label>
           <label>Pathao Client ID<input name="pathao_client_id" defaultValue={cfg.pathao_client_id ?? ""} /></label>
           <label>Pathao Client Secret<input name="pathao_client_secret" defaultValue={cfg.pathao_client_secret ?? ""} type="password" /></label>
           <label>Pathao Username<input name="pathao_username" defaultValue={cfg.pathao_username ?? ""} /></label>
@@ -117,10 +129,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               <option value="false">Disabled</option>
             </select>
           </label>
+          <label>Website Orders API Key<input name="website_api_key" defaultValue={cfg.website_api_key ?? ""} placeholder="Optional secret for /api/orders/website" /></label>
           <button className="btn">Save Integrations</button>
         </form>
         <p style={{ marginTop: 10, fontSize: 12, color: "var(--muted)" }}>
-          Webhook URL for Pathao &amp; Steadfast: <code>https://asteera.erp.innerspinbd.com/api/webhooks/courier</code>
+          Webhook URL for Pathao &amp; Steadfast: <code>https://asteera.erp.innerspinbd.com/api/webhooks/courier</code><br />
+          Website Orders API (POST single or bulk): <code>https://asteera.erp.innerspinbd.com/api/orders/website</code>
         </p>
       </div>
     </>

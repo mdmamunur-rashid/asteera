@@ -21,10 +21,13 @@ export async function createOrder(f: FormData) {
 
   const orderDate = str(f, "date") || today();
   const phone = str(f, "phone");
+  const address = str(f, "address");
   const id = await db.transaction(async (tx) => {
     const [r] = await tx.insert(schema.orders).values({
       invoiceNo: await nextInvoiceNo(), date: orderDate, customerName,
-      phone, address: str(f, "address"), pageName: str(f, "pageName"), status,
+      phone, address, district: str(f, "district"), pageName: str(f, "pageName"),
+      productSku: str(f, "productSku"), productNameList: str(f, "productNameList"),
+      productQty: str(f, "productQty"), size: str(f, "size"), status,
       paymentMode: str(f, "paymentMode") === "Paid" ? "Paid" : "COD",
       deliveryCharge: delivery, discount, total, paid: num(f, "paid"), note: str(f, "note"),
     }).$returningId();

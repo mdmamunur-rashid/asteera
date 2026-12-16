@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ORDER_STATUSES } from "@/lib/util";
 
 export type PhoneMatchItem = {
@@ -46,6 +47,7 @@ export default function SalesTableClient({
   markPrintedAction: (f: FormData) => Promise<void>;
   returnTo?: string;
 }) {
+  const router = useRouter();
   const [selected, setSelected] = useState<number[]>([]);
   const [dupListFor, setDupListFor] = useState<{ phone: string; items: PhoneMatchItem[] } | null>(null);
   const allChecked = rows.length > 0 && selected.length === rows.length;
@@ -63,8 +65,16 @@ export default function SalesTableClient({
       <form action={bulkAction} className="toolbar">
         <input type="hidden" name="returnTo" value={returnTo} />
         {selected.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
+        <button
+          type="button"
+          className="btn"
+          disabled={selected.length === 0}
+          onClick={() => router.push(`/sales/bulk-print?ids=${selected.join(",")}`)}
+        >
+          Bulk Print Selected ({selected.length})
+        </button>
         <select name="bulkAction" defaultValue="">
-          <option value="">Bulk Action ({selected.length} selected)...</option>
+          <option value="">Other Bulk Actions ({selected.length} selected)...</option>
           <option value="print">Bulk Print Selected</option>
           <option value="steadfast">Steadfast Bulk Order</option>
           <option value="pathao">Pathao Bulk Order</option>
@@ -150,7 +160,12 @@ export default function SalesTableClient({
                   </td>
                   <td>
                     {o.printedAt ? (
-                      <span className="badge ok" title={`Printed at ${o.printedAt}`}>Printed</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span className="badge ok" title={`Printed at ${o.printedAt}`}>Printed</span>
+                        <Link href={`/sales/bulk-print?ids=${o.id}`} className="btn secondary" style={{ padding: "3px 8px", fontSize: 11 }}>
+                          Reprint
+                        </Link>
+                      </div>
                     ) : (
                       <form action={markPrintedAction} style={{ margin: 0 }}>
                         <input type="hidden" name="id" value={o.id} />

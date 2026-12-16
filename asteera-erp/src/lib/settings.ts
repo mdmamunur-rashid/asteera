@@ -40,6 +40,7 @@ export async function getDefaultBrand() {
     address: "",
     logoUrl: "",
     phone: "",
+    pathaoStoreId: "",
     isDefault: 1,
   };
 }

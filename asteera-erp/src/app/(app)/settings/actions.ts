@@ -17,13 +17,14 @@ export async function saveBranding(f: FormData) {
   await requireSettingsAccess();
   const id = Number(f.get("id"));
   const name = str(f, "name"), address = str(f, "address"), logoUrl = normalizeLogoUrl(str(f, "logoUrl")), phone = str(f, "phone");
+  const pathaoStoreId = str(f, "pathaoStoreId");
   if (!name) redirect("/settings?error=Brand+name+required");
 
   if (id > 0) {
-    await db.update(schema.brandings).set({ name, address, logoUrl, phone }).where(eq(schema.brandings.id, id));
+    await db.update(schema.brandings).set({ name, address, logoUrl, phone, pathaoStoreId }).where(eq(schema.brandings.id, id));
   } else {
     try {
-      await db.insert(schema.brandings).values({ name, address, logoUrl, phone, isDefault: 0 });
+      await db.insert(schema.brandings).values({ name, address, logoUrl, phone, pathaoStoreId, isDefault: 0 });
     } catch {
       redirect("/settings?error=Brand+name+already+exists");
     }
@@ -89,7 +90,7 @@ export async function saveIntegrations(f: FormData) {
     "steadfast_api_key", "steadfast_secret_key",
     "pathao_client_id", "pathao_client_secret", "pathao_username", "pathao_password",
     "pathao_base_url", "pathao_store_id", "pathao_webhook_secret",
-    "sms_api_key", "sms_sender", "sms_enabled",
+    "sms_api_key", "sms_sender", "sms_enabled", "website_api_key",
   ];
   for (const k of keys) {
     const val = str(f, k);

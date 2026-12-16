@@ -24,6 +24,7 @@ export const brandings = mysqlTable("brandings", {
   address: text("address"),
   logoUrl: varchar("logo_url", { length: 500 }).notNull().default(""),
   phone: varchar("phone", { length: 40 }).notNull().default(""),
+  pathaoStoreId: varchar("pathao_store_id", { length: 60 }).notNull().default(""),
   isDefault: int("is_default").notNull().default(0),
 }, (t) => [uniqueIndex("brandings_name_uq").on(t.name)]);
 
