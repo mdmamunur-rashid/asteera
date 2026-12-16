@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 
 export async function getSettingsMap(): Promise<Record<string, string>> {
@@ -28,7 +28,19 @@ export async function getBrandings() {
     const rows = await db.select().from(schema.brandings).orderBy(desc(schema.brandings.isDefault), schema.brandings.id);
     return rows.map((b) => ({ ...b, logoUrl: normalizeLogoUrl(b.logoUrl) }));
   } catch {
-    return [];
+    try {
+      const rows = await db.select({
+        id: schema.brandings.id,
+        name: schema.brandings.name,
+        address: schema.brandings.address,
+        logoUrl: schema.brandings.logoUrl,
+        phone: schema.brandings.phone,
+        isDefault: schema.brandings.isDefault,
+      }).from(schema.brandings).orderBy(desc(schema.brandings.isDefault), schema.brandings.id);
+      return rows.map((b) => ({ ...b, pathaoStoreId: "", logoUrl: normalizeLogoUrl(b.logoUrl) }));
+    } catch {
+      return [];
+    }
   }
 }
 
@@ -52,6 +64,8 @@ export async function isStandaloneMode(): Promise<boolean> {
 
 export async function getBrandByName(name?: string | null) {
   if (!name) return getDefaultBrand();
-  const [b] = await db.select().from(schema.brandings).where(eq(schema.brandings.name, name)).limit(1);
-  return b ? { ...b, logoUrl: normalizeLogoUrl(b.logoUrl) } : getDefaultBrand();
+  const list = await getBrandings();
+  const target = name.trim().toLowerCase();
+  const found = list.find((b) => b.name.trim().toLowerCase() === target);
+  return found ?? getDefaultBrand();
 }
