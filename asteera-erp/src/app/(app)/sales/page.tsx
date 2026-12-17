@@ -3,7 +3,7 @@ import DuplicatesModalClient from "@/components/DuplicatesModalClient";
 import SalesTableClient from "@/components/SalesTableClient";
 import { loadOrdersView } from "@/lib/sales-list";
 import { ORDER_STATUSES } from "@/lib/util";
-import { acceptDuplicate, bulkOrderAction, deleteOrder, markPrinted, setOrderStatus } from "./actions";
+import { acceptDuplicate, bulkOrderAction, deleteOrder, markPrinted, sendToPathao, setOrderStatus } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,12 @@ export default async function Sales({
 
   return (
     <>
-      <h2>Sales / Orders{brand ? ` — ${brand}` : ""}{courier ? ` — ${courier}` : ""}</h2>
+      <h2>Sales / Orders{brand ? ` — ${brand}` : ""}{courier ? ` — ${courier}` : ""}{status === "Hold" ? " — Pickup Failed (Hold)" : ""}</h2>
+      {status === "Hold" && (
+        <div className="card" style={{ background: "#fef3c7", color: "#92400e", borderLeft: "4px solid #f59e0b" }}>
+          <b>Pickup Failed Orders:</b> Re-assign to Pathao / Steadfast directly using <b>Re-send Pathao</b> on each row or <b>Bulk Actions</b> below once the parcel is ready.
+        </div>
+      )}
       {error && <div className="err">{error}</div>}
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
       {unacceptedDupGroups.length > 0 && (
@@ -85,7 +90,8 @@ export default async function Sales({
         bulkAction={bulkOrderAction}
         inlineStatusAction={setOrderStatus}
         markPrintedAction={markPrinted}
-        returnTo="/sales"
+        resendPathaoAction={sendToPathao}
+        returnTo={status ? `/sales?status=${encodeURIComponent(status)}` : "/sales"}
       />
     </>
   );

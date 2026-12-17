@@ -1,53 +1,193 @@
-import { eq, notInArray } from "drizzle-orm";
+import Link from "next/link";
+import { and, eq, inArray, notInArray, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getStockMap } from "@/lib/queries";
-import { fmt } from "@/lib/util";
+import { getBrandings } from "@/lib/settings";
+import { fmt, ORDER_STATUSES } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
 
-export default async function ProductDemandPage() {
-  const [items, stock, activeLines] = await Promise.all([
+export default async function ProductDemandPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string; brand?: string; view?: string }>;
+}) {
+  const [{ status = "", brand = "", view = "summary" }, items, stock, brands] = await Promise.all([
+    searchParams,
     db.select().from(schema.items),
     getStockMap(),
-    db.select({ itemId: schema.orderLines.itemId, qty: schema.orderLines.qty })
-      .from(schema.orderLines)
-      .innerJoin(schema.orders, eq(schema.orders.id, schema.orderLines.orderId))
-      .where(notInArray(schema.orders.status, ["Delivered", "Cancelled", "Returned"])),
+    getBrandings(),
   ]);
 
-  const demandMap = new Map<number, number>();
+  const brandNames = Array.from(new Set([...brands.map((b) => b.name), "Asteera", "Hayabin", "Website"]));
+
+  const filters: SQL[] = [];
+  if (status && status !== "ALL") {
+    filters.push(eq(schema.orders.status, status));
+  } else if (!status) {
+    filters.push(notInArray(schema.orders.status, ["", "Delivered", "Cancelled", "Returned"]));
+  }
+  if (brand) {
+    filters.push(eq(schema.orders.pageName, brand));
+  }
+
+  const orders = await db
+    .select({
+      id: schema.orders.id,
+      productSku: schema.orders.productSku,
+      productQty: schema.orders.productQty,
+      size: schema.orders.size,
+    })
+    .from(schema.orders)
+    .where(filters.length > 0 ? and(...filters) : undefined);
+
+  const orderIds = orders.map((o) => o.id);
+  const activeLines = orderIds.length > 0
+    ? await db
+        .select({
+          orderId: schema.orderLines.orderId,
+          itemId: schema.orderLines.itemId,
+          qty: schema.orderLines.qty,
+        })
+        .from(schema.orderLines)
+        .where(inArray(schema.orderLines.orderId, orderIds))
+    : [];
+
+  const itemById = new Map(items.map((i) => [i.id, i]));
+  const itemBySku = new Map(items.map((i) => [i.sku.trim().toLowerCase(), i]));
+  const ordersWithLines = new Set(activeLines.map((l) => l.orderId));
+
+  const demandByItemId = new Map<number, number>();
+  const sizeSummaryMap = new Map<string, { sku: string; size: string; qty: number }>();
+
+  const addSummary = (sku: string, size: string, qty: number) => {
+    const k = `${sku.toLowerCase()}||${size.toLowerCase()}`;
+    const cur = sizeSummaryMap.get(k) ?? { sku, size: size || "—", qty: 0 };
+    cur.qty += qty;
+    sizeSummaryMap.set(k, cur);
+  };
+
   for (const l of activeLines) {
-    demandMap.set(l.itemId, (demandMap.get(l.itemId) ?? 0) + Number(l.qty));
+    const q = Number(l.qty) || 0;
+    if (q <= 0) continue;
+    demandByItemId.set(l.itemId, (demandByItemId.get(l.itemId) ?? 0) + q);
+    const it = itemById.get(l.itemId);
+    if (it) addSummary(it.sku, it.size, q);
+  }
+
+  // Fallback for sheet-only orders without order_lines
+  for (const o of orders) {
+    if (ordersWithLines.has(o.id) || !o.productSku.trim()) continue;
+    const skus = o.productSku.split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
+    const qtys = o.productQty.split(/[,/]+/).map((q) => Math.max(0, Number(q.trim()) || 1));
+    const sizes = o.size.split(/[,/]+/).map((s) => s.trim());
+    skus.forEach((sk, idx) => {
+      const q = qtys[idx] ?? qtys[0] ?? 1;
+      const it = itemBySku.get(sk.toLowerCase());
+      const sz = sizes[idx] ?? sizes[0] ?? it?.size ?? "";
+      if (it) demandByItemId.set(it.id, (demandByItemId.get(it.id) ?? 0) + q);
+      addSummary(it?.sku ?? sk, sz, q);
+    });
   }
 
   const rows = items
     .map((i) => {
-      const demand = demandMap.get(i.id) ?? 0;
+      const demand = demandByItemId.get(i.id) ?? 0;
       const remaining = stock.get(i.id)?.remaining ?? 0;
       const shortfall = Math.max(0, demand - remaining);
       return { ...i, demand, remaining, shortfall };
     })
-    .filter((r) => r.demand > 0 || r.shortfall > 0)
+    .filter((r) => r.demand > 0 || (status === "" && !brand && r.shortfall > 0))
     .sort((a, b) => b.shortfall - a.shortfall || b.demand - a.demand);
+
+  const summaryRows = Array.from(sizeSummaryMap.values()).sort(
+    (a, b) => a.sku.localeCompare(b.sku) || a.size.localeCompare(b.size),
+  );
+
+  const buildHref = (nextView: string) => {
+    const p = new URLSearchParams();
+    if (status) p.set("status", status);
+    if (brand) p.set("brand", brand);
+    p.set("view", nextView);
+    return `/p-demand?${p.toString()}`;
+  };
 
   return (
     <>
-      <h2>P. Demand (Product Demand Summary)</h2>
-      <div className="card">
-        <table>
-          <thead><tr><th>SKU</th><th>Product</th><th>Size</th><th>Pending Order Demand</th><th>Stock Remaining</th><th>Production / Purchase Need</th></tr></thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <td><b>{r.sku}</b></td><td>{r.name}</td><td>{r.size}</td>
-                <td>{fmt(r.demand)}</td><td>{fmt(r.remaining)}</td>
-                <td><span className={`badge ${r.shortfall > 0 ? "bad" : "ok"}`}>{r.shortfall > 0 ? `Need ${fmt(r.shortfall)}` : "Covered"}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length === 0 && <p>No pending demand.</p>}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+        <h2 style={{ margin: 0 }}>P. Demand (Product Demand Summary)</h2>
+        <div className="tabs" style={{ marginBottom: 0 }}>
+          <Link href={buildHref("summary")} className={`tab ${view !== "sku-size" ? "active" : ""}`}>Demand vs Stock</Link>
+          <Link href={buildHref("sku-size")} className={`tab ${view === "sku-size" ? "active" : ""}`}>Summary (SKU / Size / Qty)</Link>
+        </div>
       </div>
+
+      <form className="toolbar" style={{ marginTop: 10 }}>
+        <input type="hidden" name="view" value={view} />
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+          Order Status:
+          <select name="status" defaultValue={status}>
+            <option value="">All Pending (excl. Delivered/Cancelled/Returned)</option>
+            <option value="ALL">All Statuses</option>
+            {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </label>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+          Brand / Page:
+          <select name="brand" defaultValue={brand}>
+            <option value="">All Brands / Pages</option>
+            {brandNames.map((b) => <option key={b} value={b}>{b}</option>)}
+          </select>
+        </label>
+        <button className="btn">Filter</button>
+        {(status || brand) && (
+          <Link href={`/p-demand?view=${encodeURIComponent(view)}`} className="btn danger">Reset</Link>
+        )}
+      </form>
+
+      {view === "sku-size" ? (
+        <div className="card">
+          <table>
+            <thead>
+              <tr><th>SKU</th><th>SIZE</th><th>QTY</th></tr>
+            </thead>
+            <tbody>
+              {summaryRows.map((r, i) => (
+                <tr key={i}>
+                  <td><b>{r.sku}</b></td>
+                  <td>{r.size}</td>
+                  <td><b>{fmt(r.qty)}</b></td>
+                </tr>
+              ))}
+            </tbody>
+            {summaryRows.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td colSpan={2} style={{ textAlign: "right" }}><b>Total Qty</b></td>
+                  <td><b>{fmt(summaryRows.reduce((s, r) => s + r.qty, 0))}</b></td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+          {summaryRows.length === 0 && <p>No matching demand for this filter.</p>}
+        </div>
+      ) : (
+        <div className="card">
+          <table>
+            <thead><tr><th>SKU</th><th>Product</th><th>Size</th><th>Order Demand</th><th>Stock Remaining</th><th>Production / Purchase Need</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td><b>{r.sku}</b></td><td>{r.name}</td><td>{r.size}</td>
+                  <td>{fmt(r.demand)}</td><td>{fmt(r.remaining)}</td>
+                  <td><span className={`badge ${r.shortfall > 0 ? "bad" : "ok"}`}>{r.shortfall > 0 ? `Need ${fmt(r.shortfall)}` : "Covered"}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {rows.length === 0 && <p>No pending demand for this filter.</p>}
+        </div>
+      )}
     </>
   );
 }

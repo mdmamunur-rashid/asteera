@@ -133,17 +133,23 @@ export async function markAllUnprinted() {
 export async function sendToSteadfast(f: FormData) {
   await requireSession();
   const id = Number(f.get("id"));
+  const rawReturn = str(f, "returnTo");
+  const backTo = rawReturn.startsWith("/") ? rawReturn : `/sales/${id}`;
   const res = await dispatchSteadfast(id);
+  revalidatePath("/sales");
   revalidatePath(`/sales/${id}`);
-  redirect(`/sales/${id}?${res.ok ? "ok" : "error"}=${encodeURIComponent(res.message)}`);
+  redirect(`${backTo}${backTo.includes("?") ? "&" : "?"}${res.ok ? "ok" : "error"}=${encodeURIComponent(res.message)}`);
 }
 
 export async function sendToPathao(f: FormData) {
   await requireSession();
   const id = Number(f.get("id"));
+  const rawReturn = str(f, "returnTo");
+  const backTo = rawReturn.startsWith("/") ? rawReturn : `/sales/${id}`;
   const res = await dispatchPathao(id);
+  revalidatePath("/sales");
   revalidatePath(`/sales/${id}`);
-  redirect(`/sales/${id}?${res.ok ? "ok" : "error"}=${encodeURIComponent(res.message)}`);
+  redirect(`${backTo}${backTo.includes("?") ? "&" : "?"}${res.ok ? "ok" : "error"}=${encodeURIComponent(res.message)}`);
 }
 
 export async function bulkOrderAction(f: FormData) {

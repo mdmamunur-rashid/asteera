@@ -673,6 +673,15 @@ export default function OrderSheetClient({
     const active = document.activeElement as HTMLElement | null;
     if (active && (active.tagName === "INPUT" || active.tagName === "SELECT" || active.tagName === "TEXTAREA")) return;
 
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      if (visibleRows.length > 0) {
+        setSel({ r1: 0, c1: 0, r2: visibleRows.length - 1, c2: COLUMNS.length - 1 });
+        setCopyToast(`Selected all ${visibleRows.length} visible row(s) — Ctrl+C to copy`);
+        setTimeout(() => setCopyToast(""), 2000);
+      }
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       undo();

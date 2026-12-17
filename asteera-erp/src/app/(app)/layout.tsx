@@ -62,7 +62,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       children: [
         { href: "/sales?courier=Pathao", label: "Pathao Order" },
         { href: "/sales?status=Hold", label: "Pickup Failed" },
-        { href: "/sales?status=Returned", label: "Return order" },
+        { href: "/courier/returns", label: "Return order" },
         { href: "/courier/payment-csv", label: "Courier payment CSV" },
       ],
     },
