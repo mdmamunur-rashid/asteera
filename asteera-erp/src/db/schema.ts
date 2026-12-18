@@ -124,6 +124,8 @@ export const orders = mysqlTable("orders", {
   billDate: varchar("bill_date", { length: 20 }).notNull().default(""),
   courierPaid: money("courier_paid"),
   dupAccepted: int("dup_accepted").notNull().default(0),
+  callCount: int("call_count").notNull().default(0),
+  callStatus: varchar("call_status", { length: 30 }).notNull().default("Not Called"),
   printedAt: timestamp("printed_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("orders_invoice_uq").on(t.invoiceNo), index("orders_status_idx").on(t.status)]);
@@ -265,3 +267,18 @@ export const smsLogs = mysqlTable("sms_logs", {
   createdBy: varchar("created_by", { length: 80 }).notNull().default(""),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [index("sms_log_date_idx").on(t.date)]);
+
+export const courierIssues = mysqlTable("courier_issues", {
+  id: int("id").autoincrement().primaryKey(),
+  orderId: int("order_id").notNull(),
+  invoiceNo: varchar("invoice_no", { length: 40 }).notNull().default(""),
+  customerName: varchar("customer_name", { length: 160 }).notNull().default(""),
+  phone: varchar("phone", { length: 30 }).notNull().default(""),
+  issueType: varchar("issue_type", { length: 60 }).notNull().default("Other"),
+  note: varchar("note", { length: 400 }).notNull().default(""),
+  assignedTo: varchar("assigned_to", { length: 120 }).notNull().default(""),
+  status: varchar("status", { length: 20 }).notNull().default("Open"),
+  savedOrder: int("saved_order").notNull().default(0),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  resolvedAt: timestamp("resolved_at"),
+}, (t) => [index("ci_status_idx").on(t.status), index("ci_order_idx").on(t.orderId)]);

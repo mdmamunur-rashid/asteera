@@ -16,7 +16,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const reportDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : bdToday();
   const month = reportDate.slice(0, 7);
 
-  const [brand, items, stock, salesRow, poRow, poPaid, expRow, ledgerRow, statusRows, todayLines, todayExpRow, todayReturns] = await Promise.all([
+  const [brand, items, stock, salesRow, poRow, poPaid, expRow, ledgerRow, statusRows, brandRows, todayLines, todayExpRow, todayReturns] = await Promise.all([
     getDefaultBrand(),
     db.select().from(schema.items),
     getStockMap(),
@@ -27,6 +27,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     db.select({ t: sql<number>`COALESCE(SUM(${schema.expenses.amount}),0)` }).from(schema.expenses).where(sql`${schema.expenses.date} LIKE ${month + "%"}`),
     db.select({ due: sql<number>`COALESCE(SUM(${schema.ledgerEntries.totalDue}-${schema.ledgerEntries.amountPaid}),0)` }).from(schema.ledgerEntries),
     db.select({ s: schema.orders.status, c: sql<number>`COUNT(*)` }).from(schema.orders).groupBy(schema.orders.status),
+    db.select({ p: schema.orders.pageName, c: sql<number>`COUNT(*)`, t: sql<number>`COALESCE(SUM(${schema.orders.total}),0)` })
+      .from(schema.orders).where(sql`${schema.orders.date} LIKE ${month + "%"} AND ${schema.orders.status} NOT IN ('Cancelled')`)
+      .groupBy(schema.orders.pageName),
     db.select({
       itemId: schema.orderLines.itemId,
       qty: schema.orderLines.qty,
@@ -219,7 +222,26 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
       <div className="card noprint">
         <h3>Orders by status</h3>
-        {statusRows.length === 0 ? <p>No orders yet.</p> : statusRows.map((r) => <span key={r.s} className="badge" style={{ marginRight: 8 }}>{r.s}: {r.c}</span>)}
+        {statusRows.length === 0 ? <p>No orders yet.</p> : statusRows.map((r) => (
+          <span key={r.s || "blank"} className="badge" style={{ marginRight: 8 }}>{r.s || "Website Pending"}: {r.c}</span>
+        ))}
+      </div>
+      <div className="card noprint">
+        <h3>Orders by Page / Brand ({month})</h3>
+        {brandRows.length === 0 ? <p>No orders this month.</p> : (
+          <table>
+            <thead><tr><th>Page / Brand</th><th>Orders</th><th>Sales Value (৳)</th></tr></thead>
+            <tbody>
+              {brandRows.map((r) => (
+                <tr key={r.p || "none"}>
+                  <td><b>{r.p || "Unassigned"}</b></td>
+                  <td>{r.c}</td>
+                  <td>৳ {fmt(Number(r.t))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
       <div className="card noprint">
         <h3>Reorder needed ({low.length})</h3>

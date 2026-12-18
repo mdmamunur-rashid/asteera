@@ -144,6 +144,10 @@ export async function loadOrdersView(params: {
       : [];
     const sameDayDups = list.length > 1 && list.filter((x) => x.dupAccepted === 0).length > 1 && o.dupAccepted === 0;
     const matches = p10.length === 10 ? (phoneHistoryMap.get(p10) ?? []) : [];
+    const deliveredCount = matches.filter((m) => m.status === "Delivered" || m.status === "Partial Delivery").length;
+    const returnedCount = matches.filter((m) => m.status === "Returned" || m.status === "Cancelled").length;
+    const settledCount = deliveredCount + returnedCount;
+    const successRate = settledCount > 0 ? Math.round((deliveredCount / settledCount) * 100) : null;
     return {
       id: o.id,
       invoiceNo: o.invoiceNo,
@@ -161,6 +165,11 @@ export async function loadOrdersView(params: {
       orderCountLabel: ordinal(matches.length || 1),
       sameDayDup: sameDayDups,
       phoneMatches: matches,
+      successRate,
+      settledCount,
+      deliveredCount,
+      callCount: o.callCount,
+      callStatus: o.callStatus,
     };
   });
 

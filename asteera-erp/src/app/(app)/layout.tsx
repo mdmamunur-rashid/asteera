@@ -63,6 +63,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         { href: "/sales?courier=Pathao", label: "Pathao Order" },
         { href: "/sales?status=Hold", label: "Pickup Failed" },
         { href: "/courier/returns", label: "Return order" },
+        { href: "/courier/issues", label: "Courier Issues" },
         { href: "/courier/payment-csv", label: "Courier payment CSV" },
       ],
     },
@@ -91,6 +92,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       children: [
         { href: "/reports/profit-loss", label: "Loss & Profit" },
         { href: "/reports/business-analysis", label: "Business analysis" },
+        { href: "/reports/breakeven", label: "Break-even Calculator" },
       ],
     },
     { href: "/profile", label: "My Profile", mod: "profile" },

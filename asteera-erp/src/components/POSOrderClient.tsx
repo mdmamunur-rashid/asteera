@@ -54,6 +54,40 @@ export default function POSOrderClient({
   const [paid, setPaid] = useState<number>(0);
   const [note, setNote] = useState("");
   const [orderDate, setOrderDate] = useState(defaultDate);
+  const [smartPaste, setSmartPaste] = useState("");
+
+  function applySmartPaste(raw: string) {
+    setSmartPaste(raw);
+    if (!raw.trim()) return;
+    const phoneMatch = raw.match(/(?:\+?88[-\s]?)?(01[3-9]\d[\d\s-]{7,10})/);
+    if (phoneMatch) {
+      const cleanPhone = phoneMatch[1].replace(/\D/g, "");
+      if (cleanPhone.length >= 11) setPhone(cleanPhone.slice(0, 11));
+    }
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    let parsedName = "";
+    let parsedAddr = "";
+    let parsedNote = "";
+    for (const line of lines) {
+      const lower = line.toLowerCase();
+      if (/^(name|customer|নাম)\s*[:\-–]/i.test(lower)) {
+        parsedName = line.replace(/^(name|customer|নাম)\s*[:\-–]\s*/i, "").trim();
+      } else if (/^(address|location|ঠিকানা|এলাকা)\s*[:\-–]/i.test(lower)) {
+        parsedAddr = line.replace(/^(address|location|ঠিকানা|এলাকা)\s*[:\-–]\s*/i, "").trim();
+      } else if (/^(note|notes|নোট)\s*[:\-–]/i.test(lower)) {
+        parsedNote = line.replace(/^(note|notes|নোট)\s*[:\-–]\s*/i, "").trim();
+      } else if (!/(?:\+?88)?01[3-9]\d{8}/.test(line.replace(/[\s-]/g, ""))) {
+        if (!parsedName && line.length <= 40 && !detectDistrict(line)) {
+          parsedName = line;
+        } else if (!parsedAddr) {
+          parsedAddr = line;
+        }
+      }
+    }
+    if (parsedName) setCustomerName(parsedName);
+    if (parsedAddr) handleAddressChange(parsedAddr);
+    if (parsedNote) setNote(parsedNote);
+  }
 
   const fmt = (n: number) => new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 }).format(n);
 
@@ -345,6 +379,17 @@ export default function POSOrderClient({
               </tbody>
             </table>
           )}
+        </div>
+
+        {/* Smart Paste Parser */}
+        <div style={{ marginBottom: 10 }}>
+          <textarea
+            rows={2}
+            value={smartPaste}
+            onChange={(e) => applySmartPaste(e.target.value)}
+            placeholder="Smart Paste: Paste WhatsApp / Messenger order text (Name, Phone, Address) to auto-fill..."
+            style={{ width: "100%", fontSize: 12, padding: "6px 8px", borderRadius: 6, border: "1px dashed #94a3b8", background: "#f8fafc" }}
+          />
         </div>
 
         {/* Customer & Delivery Fields */}

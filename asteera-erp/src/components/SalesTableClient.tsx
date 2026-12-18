@@ -32,6 +32,11 @@ export type SaleRow = {
   orderCountLabel: string;
   sameDayDup: boolean;
   phoneMatches: PhoneMatchItem[];
+  successRate: number | null;
+  settledCount: number;
+  deliveredCount: number;
+  callCount: number;
+  callStatus: string;
 };
 
 export default function SalesTableClient({
@@ -52,8 +57,32 @@ export default function SalesTableClient({
   const router = useRouter();
   const [selected, setSelected] = useState<number[]>([]);
   const [dupListFor, setDupListFor] = useState<{ phone: string; items: PhoneMatchItem[] } | null>(null);
+  const [callStateMap, setCallStateMap] = useState<Record<number, { count: number; status: string }>>({});
   const allChecked = rows.length > 0 && selected.length === rows.length;
   const fmt = (n: number) => new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 }).format(n);
+
+  function waPhone(raw: string): string {
+    const d = raw.replace(/\D/g, "");
+    if (d.startsWith("880")) return d;
+    if (d.startsWith("0")) return `88${d}`;
+    return d.length === 10 ? `880${d}` : d;
+  }
+
+  async function logCall(id: number, callStatus?: string, increment = false) {
+    try {
+      const res = await fetch("/api/orders/call", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, callStatus, increment }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { callCount: number; callStatus: string };
+        setCallStateMap((prev) => ({ ...prev, [id]: { count: json.callCount, status: json.callStatus } }));
+      }
+    } catch {
+      // ignore
+    }
+  }
 
   function toggleAll() {
     setSelected(allChecked ? [] : rows.map((r) => r.id));
@@ -138,22 +167,64 @@ export default function SalesTableClient({
                     )}
                   </td>
                   <td>
-                    <b>{o.customerName}</b><br />
-                    {o.phone && (
-                      hasMatches ? (
-                        <button
-                          type="button"
-                          className="link"
-                          style={{ padding: 0, color: o.sameDayDup ? "#dc2626" : undefined, fontWeight: 600 }}
-                          onClick={() => setDupListFor({ phone: o.phone, items: o.phoneMatches })}
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <b>{o.customerName}</b>
+                      {o.successRate !== null ? (
+                        <span
+                          className={`badge ${o.successRate >= 80 ? "ok" : o.successRate >= 50 ? "warn" : "bad"}`}
+                          title={`${o.deliveredCount}/${o.settledCount} delivered vs returned/cancelled`}
                         >
-                          {o.phone}
-                        </button>
+                          {o.successRate}% ({o.deliveredCount}/{o.settledCount})
+                        </span>
                       ) : (
-                        <a href={`tel:${o.phone}`}>{o.phone}</a>
-                      )
+                        <span className="badge info">New</span>
+                      )}
+                    </div>
+                    {o.phone && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
+                        {hasMatches ? (
+                          <button
+                            type="button"
+                            className="link"
+                            style={{ padding: 0, color: o.sameDayDup ? "#dc2626" : undefined, fontWeight: 600 }}
+                            onClick={() => setDupListFor({ phone: o.phone, items: o.phoneMatches })}
+                          >
+                            {o.phone}
+                          </button>
+                        ) : (
+                          <a href={`tel:${o.phone}`}>{o.phone}</a>
+                        )}
+                        <a
+                          href={`tel:${o.phone}`}
+                          className="btn secondary"
+                          style={{ padding: "1px 6px", fontSize: 11 }}
+                          onClick={() => void logCall(o.id, undefined, true)}
+                        >
+                          Call
+                        </a>
+                        <a
+                          href={`https://wa.me/${waPhone(o.phone)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn secondary"
+                          style={{ padding: "1px 6px", fontSize: 11 }}
+                          onClick={() => void logCall(o.id, undefined, true)}
+                        >
+                          WA
+                        </a>
+                        <select
+                          value={callStateMap[o.id]?.status ?? o.callStatus}
+                          onChange={(e) => void logCall(o.id, e.target.value, false)}
+                          style={{ padding: "1px 4px", fontSize: 11 }}
+                          title={`Calls logged: ${callStateMap[o.id]?.count ?? o.callCount}`}
+                        >
+                          {["Not Called", "Tried 1x", "Tried 2x", "Tried 3x+", "Talked", "No Response"].map((cs) => (
+                            <option key={cs} value={cs}>{cs}</option>
+                          ))}
+                        </select>
+                      </div>
                     )}
-                    {o.address && <><br /><small style={{ color: "var(--muted)" }}>{o.address}</small></>}
+                    {o.address && <small style={{ color: "var(--muted)", display: "block", marginTop: 2 }}>{o.address}</small>}
                   </td>
                   <td>
                     <b>৳ {fmt(o.total)}</b><br />
