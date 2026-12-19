@@ -3,7 +3,7 @@ import { canAccess, requireSession } from "@/lib/auth";
 import { getBrandings, getSettingsMap } from "@/lib/settings";
 import SignatureInput from "@/components/SignatureInput";
 import {
-  deleteBranding, makeStandalone, reconnectSheets, runSheetSync,
+  deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, runSheetSync,
   saveBranding, saveIntegrations, saveSheetConfig, saveSignature, setDefaultBrand,
 } from "./actions";
 
@@ -46,6 +46,20 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </div>
           </>
         )}
+      </div>
+
+      <div className="card" style={{ borderLeft: "4px solid #dc2626" }}>
+        <h3 style={{ color: "#b91c1c" }}>Danger Zone — Delete All Order Data</h3>
+        <p style={{ fontSize: 13 }}>
+          Permanently deletes <b>every order</b>, order line, return record and courier issue, and disconnects Google Sheets
+          (clears the Sheet IDs). Products, stock purchases, expenses and settings are kept. <b>This cannot be undone.</b>
+        </p>
+        <form action={deleteAllOrderData} className="form">
+          <label>Type <code>DELETE ALL ORDERS</code> to confirm
+            <input name="confirm" autoComplete="off" placeholder="DELETE ALL ORDERS" />
+          </label>
+          <button className="btn danger">Delete All Orders &amp; Disconnect Sheets</button>
+        </form>
       </div>
 
       {/* 2. Brandings & Logo Selection */}

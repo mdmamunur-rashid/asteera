@@ -77,6 +77,26 @@ export async function makeStandalone() {
   redirect("/settings?ok=System+is+now+Standalone.+Google+Sheets+disconnected.");
 }
 
+/** Irreversible: removes every order and its dependent rows. Requires typing DELETE ALL ORDERS. */
+export async function deleteAllOrderData(f: FormData) {
+  await requireSettingsAccess();
+  if (str(f, "confirm") !== "DELETE ALL ORDERS") {
+    redirect("/settings?error=Confirmation+text+did+not+match.+No+data+was+deleted.");
+  }
+  await db.transaction(async (tx) => {
+    await tx.delete(schema.orderLines);
+    await tx.delete(schema.orderReturns);
+    await tx.delete(schema.courierIssues);
+    await tx.delete(schema.orders);
+  });
+  await setSetting("standalone_mode", "true");
+  await setSetting("inv_sheet_id", "");
+  await setSetting("order_sheet_id", "");
+  await setSetting("prod_sheet_id", "");
+  revalidatePath("/", "layout");
+  redirect("/settings?ok=All+order+data+deleted+and+Google+Sheets+disconnected.");
+}
+
 export async function reconnectSheets() {
   await requireSettingsAccess();
   await setSetting("standalone_mode", "false");
