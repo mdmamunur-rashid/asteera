@@ -18,13 +18,19 @@ export async function saveBranding(f: FormData) {
   const id = Number(f.get("id"));
   const name = str(f, "name"), address = str(f, "address"), logoUrl = normalizeLogoUrl(str(f, "logoUrl")), phone = str(f, "phone");
   const pathaoStoreId = str(f, "pathaoStoreId");
+  // Credentials: blank means "keep what is already stored".
+  const creds: Partial<typeof schema.brandings.$inferInsert> = {};
+  for (const k of ["pathaoClientId", "pathaoClientSecret", "pathaoUsername", "pathaoPassword"] as const) {
+    const v = str(f, k);
+    if (v) creds[k] = v;
+  }
   if (!name) redirect("/settings?error=Brand+name+required");
 
   if (id > 0) {
-    await db.update(schema.brandings).set({ name, address, logoUrl, phone, pathaoStoreId }).where(eq(schema.brandings.id, id));
+    await db.update(schema.brandings).set({ name, address, logoUrl, phone, pathaoStoreId, ...creds }).where(eq(schema.brandings.id, id));
   } else {
     try {
-      await db.insert(schema.brandings).values({ name, address, logoUrl, phone, pathaoStoreId, isDefault: 0 });
+      await db.insert(schema.brandings).values({ name, address, logoUrl, phone, pathaoStoreId, ...creds, isDefault: 0 });
     } catch {
       redirect("/settings?error=Brand+name+already+exists");
     }

@@ -88,7 +88,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                     <input type="hidden" name="phone" value={b.phone} />
                     <input type="hidden" name="address" value={b.address ?? ""} />
                     <input name="pathaoStoreId" defaultValue={b.pathaoStoreId ?? ""} placeholder="Pathao Store ID" style={{ width: 130, padding: "4px 6px", fontSize: 12 }} />
-                    <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 12 }}>Save Store ID</button>
+                    <input name="pathaoClientId" defaultValue={b.pathaoClientId ?? ""} placeholder="Client ID" style={{ width: 150, padding: "4px 6px", fontSize: 12 }} />
+                    <input name="pathaoClientSecret" type="password" placeholder={b.pathaoClientSecret ? "Client Secret (saved)" : "Client Secret"} style={{ width: 150, padding: "4px 6px", fontSize: 12 }} autoComplete="new-password" />
+                    <input name="pathaoUsername" defaultValue={b.pathaoUsername ?? ""} placeholder="Pathao login email" style={{ width: 170, padding: "4px 6px", fontSize: 12 }} />
+                    <input name="pathaoPassword" type="password" placeholder={b.pathaoPassword ? "Password (saved)" : "Pathao password"} style={{ width: 150, padding: "4px 6px", fontSize: 12 }} autoComplete="new-password" />
+                    <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 12 }}>Save Pathao Merchant</button>
                   </form>
                 </td>
                 <td>{b.phone}<br /><small style={{ whiteSpace: "pre-line" }}>{b.address}</small></td>

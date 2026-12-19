@@ -37,7 +37,7 @@ export async function getBrandings() {
         phone: schema.brandings.phone,
         isDefault: schema.brandings.isDefault,
       }).from(schema.brandings).orderBy(desc(schema.brandings.isDefault), schema.brandings.id);
-      return rows.map((b) => ({ ...b, pathaoStoreId: "", logoUrl: normalizeLogoUrl(b.logoUrl) }));
+      return rows.map((b) => ({ ...b, pathaoStoreId: "", pathaoClientId: "", pathaoClientSecret: "", pathaoUsername: "", pathaoPassword: "", logoUrl: normalizeLogoUrl(b.logoUrl) }));
     } catch {
       return [];
     }
@@ -53,6 +53,10 @@ export async function getDefaultBrand() {
     logoUrl: "",
     phone: "",
     pathaoStoreId: "",
+    pathaoClientId: "",
+    pathaoClientSecret: "",
+    pathaoUsername: "",
+    pathaoPassword: "",
     isDefault: 1,
   };
 }

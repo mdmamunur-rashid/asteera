@@ -25,6 +25,10 @@ export const brandings = mysqlTable("brandings", {
   logoUrl: varchar("logo_url", { length: 500 }).notNull().default(""),
   phone: varchar("phone", { length: 40 }).notNull().default(""),
   pathaoStoreId: varchar("pathao_store_id", { length: 60 }).notNull().default(""),
+  pathaoClientId: varchar("pathao_client_id", { length: 120 }).notNull().default(""),
+  pathaoClientSecret: varchar("pathao_client_secret", { length: 160 }).notNull().default(""),
+  pathaoUsername: varchar("pathao_username", { length: 160 }).notNull().default(""),
+  pathaoPassword: varchar("pathao_password", { length: 160 }).notNull().default(""),
   isDefault: int("is_default").notNull().default(0),
 }, (t) => [uniqueIndex("brandings_name_uq").on(t.name)]);
 

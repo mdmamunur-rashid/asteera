@@ -81,15 +81,16 @@ export async function dispatchSteadfast(orderId: number): Promise<{ ok: boolean;
 export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; message: string }> {
   const s = await getSettingsMap();
   const baseUrl = (s.pathao_base_url || "https://api-hermes.pathao.com").replace(/\/+$/, "");
-  const clientId = s.pathao_client_id || process.env.PATHAO_CLIENT_ID || "";
-  const clientSecret = s.pathao_client_secret || process.env.PATHAO_CLIENT_SECRET || "";
-  const username = s.pathao_username || process.env.PATHAO_USERNAME || "";
-  const password = s.pathao_password || process.env.PATHAO_PASSWORD || "";
 
   const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, orderId)).limit(1);
   if (!o) return { ok: false, message: "Order not found." };
 
   const brand = await getBrandByName(o.pageName);
+  // Per-brand (merchant) credentials win; fall back to the global Settings values.
+  const clientId = brand.pathaoClientId || s.pathao_client_id || process.env.PATHAO_CLIENT_ID || "";
+  const clientSecret = brand.pathaoClientSecret || s.pathao_client_secret || process.env.PATHAO_CLIENT_SECRET || "";
+  const username = brand.pathaoUsername || s.pathao_username || process.env.PATHAO_USERNAME || "";
+  const password = brand.pathaoPassword || s.pathao_password || process.env.PATHAO_PASSWORD || "";
   const storeId = Number(brand.pathaoStoreId || s.pathao_store_id || process.env.PATHAO_STORE_ID || 0);
 
   if (!clientId || !clientSecret || !username || !password || !storeId) {
