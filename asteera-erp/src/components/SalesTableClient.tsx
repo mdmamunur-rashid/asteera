@@ -45,6 +45,7 @@ export default function SalesTableClient({
   inlineStatusAction,
   markPrintedAction,
   resendPathaoAction,
+  deleteAction,
   targetPageName = "",
   returnTo = "/sales",
 }: {
@@ -53,6 +54,7 @@ export default function SalesTableClient({
   inlineStatusAction: (f: FormData) => Promise<void>;
   markPrintedAction: (f: FormData) => Promise<void>;
   resendPathaoAction?: (f: FormData) => Promise<void>;
+  deleteAction?: (f: FormData) => Promise<void>;
   targetPageName?: string;
   returnTo?: string;
 }) {
@@ -277,8 +279,17 @@ export default function SalesTableClient({
                   <td>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                       <Link href={`/sales/${o.id}`} className="btn secondary" style={{ padding: "5px 10px", fontSize: 12 }}>
-                        View / Invoice
+                        Edit / Invoice
                       </Link>
+                      {deleteAction && (
+                        <form action={deleteAction} style={{ margin: 0 }}>
+                          <input type="hidden" name="id" value={o.id} />
+                          <input type="hidden" name="returnTo" value={returnTo} />
+                          <button className="link" style={{ padding: "4px 6px", fontSize: 12 }}>
+                            Delete
+                          </button>
+                        </form>
+                      )}
                       {o.status === "Hold" && resendPathaoAction && (
                         <form action={resendPathaoAction} style={{ margin: 0 }}>
                           <input type="hidden" name="id" value={o.id} />

@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
+import { deleteOrder } from "../sales/actions";
 import { receiveWholesalePayment } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -119,7 +120,7 @@ export default async function WholesaleLedgerPage({
           </div>
 
           <table className="invoice-table">
-            <thead><tr><th>Invoice #</th><th>Date</th><th>Status</th><th>Billed (৳)</th><th>Paid (৳)</th><th>Due (৳)</th></tr></thead>
+            <thead><tr><th>Invoice #</th><th>Date</th><th>Status</th><th>Billed (৳)</th><th>Paid (৳)</th><th>Due (৳)</th><th className="noprint">Actions</th></tr></thead>
             <tbody>
               {buyerOrders.map((o) => (
                 <tr key={o.id}>
@@ -129,6 +130,14 @@ export default async function WholesaleLedgerPage({
                   <td>৳ {fmt(o.total)}</td>
                   <td>৳ {fmt(o.paid)}</td>
                   <td><b>৳ {fmt(Math.max(0, o.total - o.paid))}</b></td>
+                  <td className="noprint" style={{ whiteSpace: "nowrap" }}>
+                    <Link href={`/sales/${o.id}`} className="btn secondary" style={{ padding: "4px 8px", fontSize: 12, marginRight: 6 }}>Edit</Link>
+                    <form action={deleteOrder} style={{ display: "inline", margin: 0 }}>
+                      <input type="hidden" name="id" value={o.id} />
+                      <input type="hidden" name="returnTo" value={`/wholesale-ledger?buyer=${encodeURIComponent(buyer)}&phone=${encodeURIComponent(phone)}`} />
+                      <button className="link">Delete</button>
+                    </form>
+                  </td>
                 </tr>
               ))}
             </tbody>

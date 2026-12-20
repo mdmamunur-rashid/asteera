@@ -3,7 +3,7 @@ import { asc, desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import ProductionBatchFormClient from "@/components/ProductionBatchFormClient";
 import { fmt, STAGE_STATUSES, today } from "@/lib/util";
-import { createBatch, updateStage } from "./actions";
+import { createBatch, deleteBatch, updateStage } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -58,12 +58,18 @@ export default async function Production({ searchParams }: { searchParams: Promi
       </details>
       <div className="card">
         <table>
-          <thead><tr><th>#</th><th>Date</th><th>SKU</th><th>Qty</th><th>Fabric used</th><th>Printing</th><th>Sewing</th></tr></thead>
+          <thead><tr><th>#</th><th>Date</th><th>SKU</th><th>Qty</th><th>Fabric used</th><th>Printing</th><th>Sewing</th><th>Actions</th></tr></thead>
           <tbody>{batches.map((b) => (
             <tr key={b.id}>
               <td>{b.id}</td><td>{b.date}</td><td>{b.sku}<br /><small>{b.itemName}</small></td><td>{fmt(b.qty)}</td><td>{fmt(b.qty * b.fabricPerUnit)}</td>
               <td><span className={`badge ${b.printStatus === "Done" ? "ok" : ""}`}>{b.printStatus}</span> <small>{supName(b.printSupplierId)}</small><StageForm id={b.id} stage="print" status={b.printStatus} /></td>
               <td><span className={`badge ${b.sewStatus === "Done" ? "ok" : ""}`}>{b.sewStatus}</span> <small>{supName(b.sewSupplierId)}</small><StageForm id={b.id} stage="sew" status={b.sewStatus} /></td>
+              <td>
+                <form action={deleteBatch} style={{ margin: 0 }}>
+                  <input type="hidden" name="id" value={b.id} />
+                  <button className="link">Delete</button>
+                </form>
+              </td>
             </tr>
           ))}</tbody>
         </table>

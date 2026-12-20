@@ -174,6 +174,7 @@ export default async function Sales({
         inlineStatusAction={setOrderStatus}
         markPrintedAction={markPrinted}
         resendPathaoAction={sendToPathao}
+        deleteAction={deleteOrder}
         targetPageName={brand ?? ""}
         returnTo={returnToHref}
       />

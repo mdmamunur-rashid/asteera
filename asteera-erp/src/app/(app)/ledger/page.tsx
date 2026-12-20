@@ -4,16 +4,16 @@ import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt, today } from "@/lib/util";
-import { payLedger, paySupplierLumpSum } from "../production/actions";
+import { deleteLedgerEntry, deleteSupplierPayment, payLedger, paySupplierLumpSum, updateLedgerEntry } from "../production/actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function Ledger({
   searchParams,
 }: {
-  searchParams: Promise<{ supplierId?: string; from?: string; to?: string; ok?: string; error?: string }>;
+  searchParams: Promise<{ supplierId?: string; from?: string; to?: string; editBill?: string; ok?: string; error?: string }>;
 }) {
-  const [{ supplierId = "", from = "", to = "", ok, error }, sups, allEntries, brand] = await Promise.all([
+  const [{ supplierId = "", from = "", to = "", editBill = "", ok, error }, sups, allEntries, brand] = await Promise.all([
     searchParams,
     db.select().from(schema.suppliers),
     db.select().from(schema.ledgerEntries).orderBy(desc(schema.ledgerEntries.date), desc(schema.ledgerEntries.id)),
@@ -52,6 +52,9 @@ export default async function Ledger({
     return true;
   });
 
+  const editBillId = Number(editBill) || 0;
+  const editingBill = editBillId > 0 ? allEntries.find((e) => e.id === editBillId) : undefined;
+
   const totalDue = visibleEntries.reduce((s, e) => s + Number(e.totalDue), 0);
   const totalPaid = visibleEntries.reduce((s, e) => s + Number(e.amountPaid), 0);
   const totalBal = Math.max(0, totalDue - totalPaid);
@@ -65,6 +68,26 @@ export default async function Ledger({
 
       {error && <div className="err noprint">{error}</div>}
       {ok && <div className="card noprint" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
+
+      {editingBill && (
+        <div className="card noprint" style={{ borderLeft: "4px solid var(--primary)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+            <b>Edit Ledger Bill ({editingBill.ref})</b>
+            <Link href="/ledger" className="btn secondary" style={{ padding: "4px 10px", fontSize: 12 }}>Cancel</Link>
+          </div>
+          <form action={updateLedgerEntry} className="form">
+            <input type="hidden" name="id" value={editingBill.id} />
+            <label>Date<input type="date" name="date" defaultValue={editingBill.date} /></label>
+            <label>SKU<input name="sku" defaultValue={editingBill.sku} /></label>
+            <label>Description<input name="description" defaultValue={editingBill.description} /></label>
+            <label>Qty<input type="number" step="any" name="qty" defaultValue={editingBill.qty} /></label>
+            <label>Unit Cost (৳)<input type="number" step="any" name="unitCost" defaultValue={editingBill.unitCost} /></label>
+            <label>Total Due (৳)<input type="number" step="any" name="totalDue" defaultValue={editingBill.totalDue} /></label>
+            <label>Amount Paid (৳)<input type="number" step="any" name="amountPaid" defaultValue={editingBill.amountPaid} /></label>
+            <button className="btn">Save Changes</button>
+          </form>
+        </div>
+      )}
 
       {/* 1. Make Partial / Lump-Sum Payment */}
       <div className="card noprint">
@@ -159,7 +182,7 @@ export default async function Ledger({
           <div style={{ marginBottom: 18 }}>
             <h4 style={{ margin: "0 0 8px" }}>Payment History</h4>
             <table className="invoice-table">
-              <thead><tr><th>Date</th><th>Supplier</th><th>Method</th><th>Note / Voucher</th><th>Amount Paid (৳)</th></tr></thead>
+              <thead><tr><th>Date</th><th>Supplier</th><th>Method</th><th>Note / Voucher</th><th>Amount Paid (৳)</th><th className="noprint">Actions</th></tr></thead>
               <tbody>
                 {payments.map((p) => (
                   <tr key={p.id}>
@@ -168,6 +191,12 @@ export default async function Ledger({
                     <td>{p.method}</td>
                     <td>{p.note || "—"}</td>
                     <td><b>৳ {fmt(p.amount)}</b></td>
+                    <td className="noprint">
+                      <form action={deleteSupplierPayment} style={{ display: "inline", margin: 0 }}>
+                        <input type="hidden" name="id" value={p.id} />
+                        <button className="link">Delete</button>
+                      </form>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -194,14 +223,21 @@ export default async function Ledger({
                   <td>৳ {fmt(e.amountPaid)}</td>
                   <td><b>৳ {fmt(bal)}</b></td>
                   <td><span className={`badge ${st === "Paid" ? "ok" : st === "Unpaid" ? "bad" : "warn"}`}>{st}</span></td>
-                  <td className="noprint">
-                    {bal > 0 && (
-                      <form action={payLedger} className="toolbar" style={{ marginBottom: 0 }}>
+                  <td className="noprint" style={{ whiteSpace: "nowrap" }}>
+                    <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                      {bal > 0 && (
+                        <form action={payLedger} style={{ display: "inline-flex", gap: 4, margin: 0 }}>
+                          <input type="hidden" name="id" value={e.id} />
+                          <input name="amount" type="number" step="any" placeholder="Pay" style={{ width: 70, padding: "4px 6px", fontSize: 12 }} />
+                          <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 12 }}>Pay</button>
+                        </form>
+                      )}
+                      <Link href={`/ledger?editBill=${e.id}`} className="btn secondary" style={{ padding: "4px 8px", fontSize: 12 }}>Edit</Link>
+                      <form action={deleteLedgerEntry} style={{ display: "inline", margin: 0 }}>
                         <input type="hidden" name="id" value={e.id} />
-                        <input name="amount" type="number" step="any" placeholder="Pay" style={{ width: 80, padding: "4px 6px", fontSize: 12 }} />
-                        <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 12 }}>Pay</button>
+                        <button className="link">Delete</button>
                       </form>
-                    )}
+                    </div>
                   </td>
                 </tr>
               );

@@ -80,6 +80,7 @@ export default async function WholesalePage({
         bulkAction={bulkOrderAction}
         inlineStatusAction={setOrderStatus}
         markPrintedAction={markPrinted}
+        deleteAction={deleteOrder}
         returnTo="/wholesale"
       />
     </>

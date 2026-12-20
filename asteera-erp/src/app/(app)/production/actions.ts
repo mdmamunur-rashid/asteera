@@ -212,3 +212,84 @@ export async function paySupplierLumpSum(f: FormData) {
   revalidatePath("/ledger");
   redirect(`/ledger?supplierId=${supplierId}&ok=${encodeURIComponent(`Recorded payment of ৳${amount}`)}`);
 }
+
+export async function updateFabric(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  const name = str(f, "name"), unit = str(f, "unit") || "goj";
+  if (!id || !name) redirect("/fabric-stock?error=Fabric+name+required");
+  try {
+    await db.update(schema.fabrics).set({ name, unit }).where(eq(schema.fabrics.id, id));
+  } catch {
+    redirect("/fabric-stock?error=Fabric+name+already+exists");
+  }
+  revalidatePath("/fabric-stock");
+  revalidatePath("/fabrics");
+  redirect("/fabric-stock?ok=Fabric+updated");
+}
+
+export async function deleteFabric(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  if (!id) redirect("/fabric-stock");
+  const [fp, pb] = await Promise.all([
+    db.select({ id: schema.fabricPurchases.id }).from(schema.fabricPurchases).where(eq(schema.fabricPurchases.fabricId, id)).limit(1),
+    db.select({ id: schema.productionBatches.id }).from(schema.productionBatches).where(eq(schema.productionBatches.fabricId, id)).limit(1),
+  ]);
+  if (fp.length > 0 || pb.length > 0) {
+    redirect("/fabric-stock?error=Cannot+delete+fabric+that+has+purchase+or+production+history");
+  }
+  await db.delete(schema.fabrics).where(eq(schema.fabrics.id, id));
+  revalidatePath("/fabric-stock");
+  revalidatePath("/fabrics");
+  redirect("/fabric-stock?ok=Fabric+deleted");
+}
+
+export async function deleteBatch(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  if (id > 0) {
+    await db.delete(schema.productionBatches).where(eq(schema.productionBatches.id, id));
+    await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, `PRD-P-${id}`));
+    await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, `PRD-S-${id}`));
+  }
+  revalidatePath("/production");
+  revalidatePath("/production/daily-sewing");
+  revalidatePath("/fabric-stock");
+  revalidatePath("/ledger");
+  redirect("/production?ok=Production+batch+deleted");
+}
+
+export async function updateLedgerEntry(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  if (!id) redirect("/ledger?error=Invalid+ledger+entry");
+  const date = str(f, "date") || today();
+  const sku = str(f, "sku");
+  const description = str(f, "description");
+  const qty = num(f, "qty");
+  const unitCost = num(f, "unitCost");
+  const totalDue = num(f, "totalDue");
+  const amountPaid = num(f, "amountPaid");
+  await db.update(schema.ledgerEntries).set({
+    date, sku, description, qty, unitCost, totalDue, amountPaid,
+  }).where(eq(schema.ledgerEntries.id, id));
+  revalidatePath("/ledger");
+  redirect("/ledger?ok=Ledger+entry+updated");
+}
+
+export async function deleteLedgerEntry(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  if (id > 0) await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.id, id));
+  revalidatePath("/ledger");
+  redirect("/ledger?ok=Ledger+entry+deleted");
+}
+
+export async function deleteSupplierPayment(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  if (id > 0) await db.delete(schema.supplierPayments).where(eq(schema.supplierPayments.id, id));
+  revalidatePath("/ledger");
+  redirect("/ledger?ok=Payment+history+record+deleted");
+}
