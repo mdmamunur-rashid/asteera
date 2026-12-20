@@ -3,7 +3,7 @@ import { canAccess, requireSession } from "@/lib/auth";
 import { getBrandings, getSettingsMap } from "@/lib/settings";
 import SignatureInput from "@/components/SignatureInput";
 import {
-  deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, runSheetSync,
+  deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, resetStockLedgerSuppliers, runSheetSync,
   saveBranding, saveIntegrations, saveSheetConfig, saveSignature, setDefaultBrand,
 } from "./actions";
 
@@ -59,6 +59,20 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <input name="confirm" autoComplete="off" placeholder="DELETE ALL ORDERS" />
           </label>
           <button className="btn danger">Delete All Orders &amp; Disconnect Sheets</button>
+        </form>
+
+        <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "16px 0" }} />
+
+        <h4 style={{ color: "#b91c1c", margin: "0 0 6px" }}>Reset Stock, Production, Ledger &amp; Suppliers (Fresh Start)</h4>
+        <p style={{ fontSize: 13 }}>
+          Permanently deletes all <b>purchase orders, stock purchase lines, fabrics &amp; fabric purchases, production batches, supplier ledgers, supplier payments, and suppliers</b>.
+          Product SKUs/images, brands, Pathao credentials, users, and settings are kept. <b>This cannot be undone.</b>
+        </p>
+        <form action={resetStockLedgerSuppliers} className="form">
+          <label>Type <code>RESET STOCK AND LEDGER</code> to confirm
+            <input name="confirm" autoComplete="off" placeholder="RESET STOCK AND LEDGER" />
+          </label>
+          <button className="btn danger">Delete All Stock, Ledger &amp; Suppliers</button>
         </form>
       </div>
 

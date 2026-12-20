@@ -103,6 +103,26 @@ export async function deleteAllOrderData(f: FormData) {
   redirect("/settings?ok=All+order+data+deleted+and+Google+Sheets+disconnected.");
 }
 
+/** Irreversible: deletes all stock purchases, fabrics, production batches, supplier ledgers, supplier payments, and suppliers (keeps product SKU catalog, brands, users & settings). */
+export async function resetStockLedgerSuppliers(f: FormData) {
+  await requireSettingsAccess();
+  if (str(f, "confirm") !== "RESET STOCK AND LEDGER") {
+    redirect("/settings?error=Confirmation+text+did+not+match.+No+data+was+deleted.");
+  }
+  await db.transaction(async (tx) => {
+    await tx.delete(schema.purchaseLines);
+    await tx.delete(schema.purchaseOrders);
+    await tx.delete(schema.fabricPurchases);
+    await tx.delete(schema.productionBatches);
+    await tx.delete(schema.fabrics);
+    await tx.delete(schema.supplierPayments);
+    await tx.delete(schema.ledgerEntries);
+    await tx.delete(schema.suppliers);
+  });
+  revalidatePath("/", "layout");
+  redirect("/settings?ok=All+stock,+production,+ledger+and+supplier+data+deleted+for+a+fresh+start.");
+}
+
 export async function reconnectSheets() {
   await requireSettingsAccess();
   await setSetting("standalone_mode", "false");
