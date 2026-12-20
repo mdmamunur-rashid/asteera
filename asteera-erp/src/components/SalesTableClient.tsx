@@ -45,6 +45,7 @@ export default function SalesTableClient({
   inlineStatusAction,
   markPrintedAction,
   resendPathaoAction,
+  targetPageName = "",
   returnTo = "/sales",
 }: {
   rows: SaleRow[];
@@ -52,6 +53,7 @@ export default function SalesTableClient({
   inlineStatusAction: (f: FormData) => Promise<void>;
   markPrintedAction: (f: FormData) => Promise<void>;
   resendPathaoAction?: (f: FormData) => Promise<void>;
+  targetPageName?: string;
   returnTo?: string;
 }) {
   const router = useRouter();
@@ -93,26 +95,40 @@ export default function SalesTableClient({
 
   return (
     <>
-      <form action={bulkAction} className="toolbar">
-        <input type="hidden" name="returnTo" value={returnTo} />
-        {selected.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
-        <button
-          type="button"
-          className="btn"
-          disabled={selected.length === 0}
-          onClick={() => router.push(`/sales/bulk-print?ids=${selected.join(",")}`)}
-        >
-          Bulk Print Selected ({selected.length})
-        </button>
-        <select name="bulkAction" defaultValue="">
-          <option value="">Other Bulk Actions ({selected.length} selected)...</option>
-          <option value="print">Bulk Print Selected</option>
-          <option value="steadfast">Steadfast Bulk Order</option>
-          <option value="pathao">Pathao Bulk Order</option>
-          {ORDER_STATUSES.map((s) => <option key={s} value={s}>Set Status: {s}</option>)}
-        </select>
-        <button className="btn secondary" disabled={selected.length === 0}>Apply</button>
-      </form>
+      <div className="toolbar" style={{ alignItems: "center", gap: 8 }}>
+        <form action={bulkAction} style={{ display: "inline-flex", margin: 0 }}>
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <input type="hidden" name="bulkAction" value="send_to_sheet" />
+          {targetPageName && <input type="hidden" name="targetPageName" value={targetPageName} />}
+          {selected.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
+          <button className="btn secondary" disabled={selected.length === 0}>
+            Send Selected to Order Sheet ({selected.length})
+          </button>
+        </form>
+
+        <form action={bulkAction} className="toolbar" style={{ marginBottom: 0 }}>
+          <input type="hidden" name="returnTo" value={returnTo} />
+          {targetPageName && <input type="hidden" name="targetPageName" value={targetPageName} />}
+          {selected.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
+          <button
+            type="button"
+            className="btn"
+            disabled={selected.length === 0}
+            onClick={() => router.push(`/sales/bulk-print?ids=${selected.join(",")}`)}
+          >
+            Bulk Print Selected ({selected.length})
+          </button>
+          <select name="bulkAction" defaultValue="">
+            <option value="">Other Bulk Actions ({selected.length} selected)...</option>
+            <option value="send_to_sheet">Send to Order Sheet (Confirmed)</option>
+            <option value="print">Bulk Print Selected</option>
+            <option value="steadfast">Steadfast Bulk Order</option>
+            <option value="pathao">Pathao Bulk Order</option>
+            {ORDER_STATUSES.map((s) => <option key={s} value={s}>Set Status: {s}</option>)}
+          </select>
+          <button className="btn secondary" disabled={selected.length === 0}>Apply</button>
+        </form>
+      </div>
 
       <div className="card">
         <table>
@@ -253,6 +269,7 @@ export default function SalesTableClient({
                       <input type="hidden" name="id" value={o.id} />
                       <input type="hidden" name="returnTo" value={returnTo} />
                       <select name="status" defaultValue={o.status} onChange={(e) => e.currentTarget.form?.requestSubmit()}>
+                        {o.status === "" && <option value="">(Blank — Pending)</option>}
                         {ORDER_STATUSES.map((s) => <option key={s}>{s}</option>)}
                       </select>
                     </form>

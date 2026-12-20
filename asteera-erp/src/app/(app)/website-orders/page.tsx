@@ -3,35 +3,76 @@ import { desc, eq, or } from "drizzle-orm";
 import { db, schema } from "@/db";
 import WebsiteOrdersClient from "@/components/WebsiteOrdersClient";
 import { getBrandings } from "@/lib/settings";
-import { deleteWebsiteOrder, sendToOrderSheet, updateWebsiteOrder } from "./actions";
+import { createManualWebsiteOrder, deleteWebsiteOrder, sendToOrderSheet, updateWebsiteOrder } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function WebsiteOrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; ok?: string; error?: string }>;
+  searchParams: Promise<{ view?: string; site?: string; ok?: string; error?: string }>;
 }) {
-  const [{ view, ok, error }, brands] = await Promise.all([searchParams, getBrandings()]);
+  const [{ view, site = "", ok, error }, brands] = await Promise.all([searchParams, getBrandings()]);
   const showAll = view === "all";
 
-  const rows = await db
+  const allRows = await db
     .select()
     .from(schema.orders)
     .where(showAll ? or(eq(schema.orders.status, ""), eq(schema.orders.initiateBy, "Website")) : eq(schema.orders.status, ""))
     .orderBy(desc(schema.orders.id))
     .limit(300);
 
-  const brandNames = Array.from(new Set([...brands.map((b) => b.name), "Asteera", "Hayabin", "Website"]));
+  const brandNames = Array.from(
+    new Set([
+      ...brands.map((b) => b.name),
+      ...allRows.map((r) => r.pageName).filter(Boolean),
+      "Asteera",
+      "Hayabin",
+    ]),
+  ).filter((b) => b.toLowerCase() !== "website");
+
+  const countBySite = new Map<string, number>();
+  for (const r of allRows) {
+    const key = (r.pageName || "Website").trim().toLowerCase();
+    countBySite.set(key, (countBySite.get(key) ?? 0) + 1);
+  }
+
+  const rows = site
+    ? allRows.filter((r) => (r.pageName || "").trim().toLowerCase() === site.trim().toLowerCase())
+    : allRows;
+
+  const buildSiteHref = (nextSite: string, nextView = showAll ? "all" : "") => {
+    const p = new URLSearchParams();
+    if (nextSite) p.set("site", nextSite);
+    if (nextView) p.set("view", nextView);
+    const qs = p.toString();
+    return qs ? `/website-orders?${qs}` : "/website-orders";
+  };
 
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-        <h2 style={{ margin: 0 }}>Website Orders Queue</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+        <h2 style={{ margin: 0 }}>Website Orders Queue{site ? ` — ${site}` : ""}</h2>
         <div className="tabs" style={{ marginBottom: 0 }}>
-          <Link href="/website-orders" className={`tab ${!showAll ? "active" : ""}`}>Pending (Blank Status)</Link>
-          <Link href="/website-orders?view=all" className={`tab ${showAll ? "active" : ""}`}>All Website Orders</Link>
+          <Link href={buildSiteHref(site, "")} className={`tab ${!showAll ? "active" : ""}`}>Pending (Blank Status)</Link>
+          <Link href={buildSiteHref(site, "all")} className={`tab ${showAll ? "active" : ""}`}>All Website Orders</Link>
         </div>
+      </div>
+
+      {/* Visual Website Filter Tabs */}
+      <div className="tabs">
+        <Link href={buildSiteHref("")} className={`tab ${!site ? "active" : ""}`}>
+          All Websites ({allRows.length})
+        </Link>
+        {brandNames.map((b) => {
+          const isSelected = site.toLowerCase() === b.toLowerCase();
+          const cnt = countBySite.get(b.toLowerCase()) ?? 0;
+          return (
+            <Link key={b} href={buildSiteHref(b)} className={`tab ${isSelected ? "active" : ""}`}>
+              {b} ({cnt})
+            </Link>
+          );
+        })}
       </div>
 
       {error && <div className="err">{error}</div>}
@@ -61,32 +102,17 @@ export default async function WebsiteOrdersPage({
           status: r.status,
         }))}
         brandNames={brandNames}
+        activeSite={site}
         sendAction={sendToOrderSheet}
         updateAction={updateWebsiteOrder}
         deleteAction={deleteWebsiteOrder}
+        createAction={createManualWebsiteOrder}
       />
 
       <div className="card" style={{ fontSize: 12, color: "var(--muted)" }}>
         <b>Website API Endpoint (Single or Bulk):</b>{" "}
         <code>POST https://asteera.erp.innerspinbd.com/api/orders/website</code>{" "}
         (Header: <code>x-api-key</code> from Settings)
-        <pre style={{ margin: "8px 0 0", padding: 10, background: "#f8fafc", borderRadius: 6, overflowX: "auto", color: "#1e293b" }}>
-{`{
-  "orders": [
-    {
-      "websiteOrderNo": "WEB-1001",
-      "pageName": "Asteera",
-      "customerName": "Rahim",
-      "phone": "01711000000",
-      "address": "Uttara Sector 7, Dhaka",
-      "items": [{ "sku": "AST-01", "name": "Abaya", "size": "54", "qty": 1, "price": 1850 }],
-      "deliveryCharge": 70,
-      "discount": 0,
-      "paid": 0
-    }
-  ]
-}`}
-        </pre>
       </div>
     </>
   );

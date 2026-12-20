@@ -163,6 +163,17 @@ export async function bulkOrderAction(f: FormData) {
   if (action === "print") {
     redirect(`/sales/bulk-print?ids=${ids.join(",")}`);
   }
+  if (action === "send_to_sheet") {
+    const targetPage = str(f, "targetPageName");
+    await db.update(schema.orders).set({
+      status: "Confirmed",
+      ...(targetPage ? { pageName: targetPage } : {}),
+    }).where(inArray(schema.orders.id, ids));
+    revalidatePath("/sales");
+    revalidatePath("/website-orders");
+    revalidatePath("/sheet-edit");
+    redirect(`${backTo}${backTo.includes("?") ? "&" : "?"}ok=${encodeURIComponent(`Sent ${ids.length} order(s) to Order Sheet as Confirmed`)}`);
+  }
   if (action === "steadfast") {
     let okCount = 0;
     for (const id of ids) { if ((await dispatchSteadfast(id)).ok) okCount++; }

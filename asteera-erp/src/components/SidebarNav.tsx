@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useState, type ReactNode } from "react";
 
 export type NavChild = { href: string; label: string };
 export type NavItem = { href?: string; label: string; mod: string; children?: NavChild[] };
@@ -28,14 +28,32 @@ const ICONS: Record<string, ReactNode> = {
   "wholesale-ledger": <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="16" y2="17" /></>,
   users: <><circle cx="9" cy="7" r="4" /><path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2" /><path d="M19 8v6M22 11h-6" /></>,
   stock: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M9 3v18" /></>,
-  settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></>,
+  settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></>,
   report: <><path d="M3 3v18h18" /><path d="M18 9l-5 5-4-4-3 3" /></>,
   profile: <><circle cx="12" cy="8" r="4" /><path d="M4 20a8 8 0 0 1 16 0" /></>,
 };
 
-export default function SidebarNav({ items }: { items: NavItem[] }) {
+function SidebarNavInner({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+
+  function isHrefActive(href: string, isTopLevel = false): boolean {
+    const [base, qs] = href.split("?");
+    if (base === "/") return pathname === "/";
+    if (pathname !== base) return false;
+    if (qs) {
+      const targetParams = new URLSearchParams(qs);
+      for (const [k, v] of targetParams.entries()) {
+        if ((searchParams.get(k) ?? "") !== v) return false;
+      }
+      return true;
+    }
+    if (isTopLevel && base === "/sales") {
+      return !searchParams.get("brand") && !searchParams.get("courier") && searchParams.get("status") !== "Hold";
+    }
+    return true;
+  }
 
   function toggle(label: string) {
     setOpenGroups((prev) => ({ ...prev, [label]: !prev[label] }));
@@ -45,7 +63,7 @@ export default function SidebarNav({ items }: { items: NavItem[] }) {
     <div className="nav-menu">
       {items.map((item) => {
         if (item.children && item.children.length > 0) {
-          const childActive = item.children.some((c) => pathname === c.href.split("?")[0]);
+          const childActive = item.children.some((c) => isHrefActive(c.href));
           const isOpen = openGroups[item.label] ?? childActive;
           return (
             <div key={item.label}>
@@ -59,7 +77,7 @@ export default function SidebarNav({ items }: { items: NavItem[] }) {
               {isOpen && (
                 <div className="nav-sub">
                   {item.children.map((c) => (
-                    <Link key={c.href + c.label} href={c.href} className={`nav-item${pathname === c.href ? " active" : ""}`}>
+                    <Link key={c.href + c.label} href={c.href} className={`nav-item${isHrefActive(c.href) ? " active" : ""}`}>
                       <span>{c.label}</span>
                     </Link>
                   ))}
@@ -70,14 +88,13 @@ export default function SidebarNav({ items }: { items: NavItem[] }) {
         }
 
         const href = item.href ?? "/";
-        const base = href.split("?")[0];
-        const active = base === "/" ? pathname === "/" : pathname === base;
+        const active = isHrefActive(href, true);
         return (
           <Link key={href + item.label} href={href} className={`nav-item${active ? " active" : ""}`}>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
               {ICONS[item.mod]}
             </svg>
-            <span>{labelOrFallback(item.label)}</span>
+            <span>{item.label}</span>
           </Link>
         );
       })}
@@ -85,6 +102,10 @@ export default function SidebarNav({ items }: { items: NavItem[] }) {
   );
 }
 
-function labelOrFallback(s: string) {
-  return s;
+export default function SidebarNav({ items }: { items: NavItem[] }) {
+  return (
+    <Suspense fallback={<div className="nav-menu" />}>
+      <SidebarNavInner items={items} />
+    </Suspense>
+  );
 }

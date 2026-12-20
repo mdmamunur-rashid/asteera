@@ -28,7 +28,8 @@ export async function loadOrdersView(params: {
   const term = params.q ? `%${params.q}%` : null;
 
   const filters: SQL[] = [];
-  if (params.status) filters.push(eq(schema.orders.status, params.status));
+  if (params.status === "BLANK") filters.push(eq(schema.orders.status, ""));
+  else if (params.status) filters.push(eq(schema.orders.status, params.status));
   if (from) filters.push(gte(schema.orders.date, from));
   if (to) filters.push(lte(schema.orders.date, to));
   if (params.printStatus === "printed") filters.push(isNotNull(schema.orders.printedAt));
