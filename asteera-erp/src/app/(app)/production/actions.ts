@@ -1,7 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { num, STAGE_STATUSES, str, today } from "@/lib/util";
@@ -18,7 +18,9 @@ export async function createBatch(f: FormData) {
     sewSupplierId: Number(f.get("sewSupplierId")) || null, sewUnitCost: num(f, "sewUnitCost"),
   });
   revalidatePath("/production");
-  redirect("/production");
+  revalidatePath("/production/daily-sewing");
+  revalidatePath("/fabric-stock");
+  redirect("/production?ok=Batch+created");
 }
 
 /** Update one stage; on "Done" the supplier ledger entry is created/updated idempotently (amount paid preserved). */
@@ -37,49 +39,176 @@ export async function updateStage(f: FormData) {
     }).where(eq(schema.productionBatches.id, id));
     if (status === "Done" && b.printSupplierId) {
       const totalFabric = b.qty * b.fabricPerUnit, due = totalFabric * b.printRate;
-      await upsertLedger(`PRD-P-${id}`, b.printSupplierId, b.sku, `Printing batch #${id}`, totalFabric, b.printRate, due);
+      await upsertLedger(`PRD-P-${id}`, b.date || today(), b.printSupplierId, b.sku, `Printing batch #${id}`, totalFabric, b.printRate, due);
     }
   } else {
     await db.update(schema.productionBatches).set({
       sewStatus: status, sewReceivedQty: status === "Done" ? received : 0, sewReceivedDate: status === "Done" ? today() : null,
     }).where(eq(schema.productionBatches.id, id));
     if (status === "Done" && b.sewSupplierId) {
-      await upsertLedger(`PRD-S-${id}`, b.sewSupplierId, b.sku, `Sewing batch #${id}`, received, b.sewUnitCost, received * b.sewUnitCost);
+      await upsertLedger(`PRD-S-${id}`, b.date || today(), b.sewSupplierId, b.sku, `Sewing batch #${id}`, received, b.sewUnitCost, received * b.sewUnitCost);
     }
   }
   revalidatePath("/production");
+  revalidatePath("/production/daily-sewing");
+  revalidatePath("/ledger");
   redirect("/production");
 }
 
-async function upsertLedger(ref: string, supplierId: number, sku: string, description: string, qty: number, unitCost: number, totalDue: number) {
-  await db.insert(schema.ledgerEntries).values({ ref, date: today(), supplierId, sku, description, qty, unitCost, totalDue })
-    .onDuplicateKeyUpdate({ set: { qty, unitCost, totalDue, supplierId } }); // amountPaid untouched
+async function upsertLedger(ref: string, date: string, supplierId: number, sku: string, description: string, qty: number, unitCost: number, totalDue: number) {
+  await db.insert(schema.ledgerEntries).values({ ref, date, supplierId, sku, description, qty, unitCost, totalDue })
+    .onDuplicateKeyUpdate({ set: { date, qty, unitCost, totalDue, supplierId, description } }); // amountPaid untouched
 }
 
 export async function createFabric(f: FormData) {
   await requireSession();
   const name = str(f, "name");
-  if (!name) redirect("/fabrics?error=Fabric+name+required");
+  const returnTo = str(f, "returnTo").startsWith("/") ? str(f, "returnTo") : "/fabrics";
+  if (!name) redirect(`${returnTo}?error=Fabric+name+required`);
   try { await db.insert(schema.fabrics).values({ name, unit: str(f, "unit") || "goj" }); }
-  catch { redirect("/fabrics?error=Fabric+already+exists"); }
+  catch { redirect(`${returnTo}?error=Fabric+already+exists`); }
   revalidatePath("/fabrics");
-  redirect("/fabrics");
+  revalidatePath("/fabric-stock");
+  redirect(`${returnTo}?ok=Fabric+added`);
 }
 
 export async function buyFabric(f: FormData) {
   await requireSession();
   const fabricId = Number(f.get("fabricId")), qty = num(f, "qty");
+  const supplierId = Number(f.get("supplierId")) || null;
+  const unitPrice = num(f, "unitPrice");
+  const date = str(f, "date") || today();
+  const note = str(f, "note");
   if (!fabricId || qty <= 0) redirect("/fabrics?error=Choose+fabric+and+quantity");
-  await db.insert(schema.fabricPurchases).values({ date: str(f, "date") || today(), fabricId, qty, unitPrice: num(f, "unitPrice") });
+
+  const [fab] = await db.select().from(schema.fabrics).where(eq(schema.fabrics.id, fabricId)).limit(1);
+  const [inserted] = await db.insert(schema.fabricPurchases).values({
+    date, fabricId, supplierId, qty, unitPrice, note,
+  }).$returningId();
+
+  if (supplierId && unitPrice > 0) {
+    await upsertLedger(`FAB-${inserted.id}`, date, supplierId, fab?.name ?? "Fabric", `Fabric purchase: ${fab?.name ?? ""}`, qty, unitPrice, qty * unitPrice);
+  }
   revalidatePath("/fabrics");
-  redirect("/fabrics");
+  revalidatePath("/fabric-stock");
+  revalidatePath("/ledger");
+  redirect("/fabrics?ok=Fabric+purchase+recorded");
+}
+
+export async function updateFabricPurchase(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  const fabricId = Number(f.get("fabricId")), qty = num(f, "qty");
+  const supplierId = Number(f.get("supplierId")) || null;
+  const unitPrice = num(f, "unitPrice");
+  const date = str(f, "date") || today();
+  const note = str(f, "note");
+  if (!id || !fabricId || qty <= 0) redirect("/fabrics?error=Invalid+fabric+purchase");
+
+  const [fab] = await db.select().from(schema.fabrics).where(eq(schema.fabrics.id, fabricId)).limit(1);
+  await db.update(schema.fabricPurchases).set({ date, fabricId, supplierId, qty, unitPrice, note }).where(eq(schema.fabricPurchases.id, id));
+  if (supplierId && unitPrice > 0) {
+    await upsertLedger(`FAB-${id}`, date, supplierId, fab?.name ?? "Fabric", `Fabric purchase: ${fab?.name ?? ""}`, qty, unitPrice, qty * unitPrice);
+  }
+  revalidatePath("/fabrics");
+  revalidatePath("/fabric-stock");
+  revalidatePath("/ledger");
+  redirect("/fabrics?ok=Fabric+purchase+updated");
+}
+
+export async function deleteFabricPurchase(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  if (id > 0) {
+    await db.delete(schema.fabricPurchases).where(eq(schema.fabricPurchases.id, id));
+    await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, `FAB-${id}`));
+  }
+  revalidatePath("/fabrics");
+  revalidatePath("/fabric-stock");
+  revalidatePath("/ledger");
+  redirect("/fabrics?ok=Fabric+purchase+deleted");
+}
+
+export async function saveSkuProdRef(f: FormData) {
+  await requireSession();
+  const sku = str(f, "sku");
+  if (!sku) redirect("/production/fabric-need?error=SKU+is+required");
+  const fabricId = Number(f.get("fabricId")) || null;
+  const fabricPerUnit = num(f, "fabricPerUnit");
+  const printRate = num(f, "printRate");
+  const sewUnitCost = num(f, "sewUnitCost");
+  const notes = str(f, "notes");
+
+  await db.insert(schema.skuProductionRefs).values({
+    sku, fabricId, fabricPerUnit, printRate, sewUnitCost, notes,
+  }).onDuplicateKeyUpdate({
+    set: { fabricId, fabricPerUnit, printRate, sewUnitCost, notes },
+  });
+
+  revalidatePath("/production/fabric-need");
+  revalidatePath("/production");
+  redirect("/production/fabric-need?ok=SKU+production+setup+saved");
+}
+
+export async function deleteSkuProdRef(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  if (id > 0) await db.delete(schema.skuProductionRefs).where(eq(schema.skuProductionRefs.id, id));
+  revalidatePath("/production/fabric-need");
+  revalidatePath("/production");
+  redirect("/production/fabric-need?ok=Removed");
 }
 
 export async function payLedger(f: FormData) {
   await requireSession();
   const id = Number(f.get("id")), amount = num(f, "amount");
   const [e] = await db.select().from(schema.ledgerEntries).where(eq(schema.ledgerEntries.id, id)).limit(1);
-  if (e && amount > 0) await db.update(schema.ledgerEntries).set({ amountPaid: Math.min(e.totalDue, e.amountPaid + amount) }).where(eq(schema.ledgerEntries.id, id));
+  if (e && amount > 0) {
+    const applied = Math.min(Math.max(0, e.totalDue - e.amountPaid), amount);
+    if (applied > 0) {
+      await db.update(schema.ledgerEntries).set({ amountPaid: e.amountPaid + applied }).where(eq(schema.ledgerEntries.id, id));
+      await db.insert(schema.supplierPayments).values({
+        date: today(),
+        supplierId: e.supplierId,
+        amount: applied,
+        method: "Cash",
+        note: `Bill ${e.ref}`,
+      });
+    }
+  }
   revalidatePath("/ledger");
-  redirect("/ledger");
+  redirect("/ledger?ok=Payment+recorded");
+}
+
+/** Lump-sum partial payment against a supplier's total balance (allocated oldest-bill-first). */
+export async function paySupplierLumpSum(f: FormData) {
+  await requireSession();
+  const supplierId = Number(f.get("supplierId"));
+  const amount = num(f, "amount");
+  const date = str(f, "date") || today();
+  const method = str(f, "method") || "Cash";
+  const note = str(f, "note");
+  if (!supplierId || amount <= 0) redirect("/ledger?error=Select+supplier+and+enter+valid+amount");
+
+  const entries = await db.select().from(schema.ledgerEntries)
+    .where(eq(schema.ledgerEntries.supplierId, supplierId))
+    .orderBy(asc(schema.ledgerEntries.date), asc(schema.ledgerEntries.id));
+
+  let remaining = amount;
+  await db.transaction(async (tx) => {
+    for (const e of entries) {
+      if (remaining <= 0) break;
+      const due = Math.max(0, e.totalDue - e.amountPaid);
+      if (due <= 0) continue;
+      const apply = Math.min(due, remaining);
+      await tx.update(schema.ledgerEntries).set({ amountPaid: e.amountPaid + apply }).where(eq(schema.ledgerEntries.id, e.id));
+      remaining -= apply;
+    }
+    await tx.insert(schema.supplierPayments).values({
+      date, supplierId, amount, method, note,
+    });
+  });
+
+  revalidatePath("/ledger");
+  redirect(`/ledger?supplierId=${supplierId}&ok=${encodeURIComponent(`Recorded payment of ৳${amount}`)}`);
 }

@@ -1,5 +1,5 @@
 "use server";
-import { eq, or } from "drizzle-orm";
+import { eq, inArray, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
@@ -63,4 +63,34 @@ export async function deleteSupplier(f: FormData) {
   await db.delete(schema.suppliers).where(eq(schema.suppliers.id, id));
   revalidatePath("/suppliers");
   redirect("/suppliers?ok=Supplier+deleted");
+}
+
+export async function cleanInvalidSuppliers() {
+  await requireSession();
+  const all = await db.select().from(schema.suppliers);
+  const numericOnly = all.filter((s) => /^[\d,.\s-]+$/.test(s.name.trim()));
+  if (numericOnly.length === 0) redirect("/suppliers?ok=No+invalid+numeric+rows+found");
+
+  const [pos, leds, prods, fabs] = await Promise.all([
+    db.select({ sid: schema.purchaseOrders.supplierId }).from(schema.purchaseOrders),
+    db.select({ sid: schema.ledgerEntries.supplierId }).from(schema.ledgerEntries),
+    db.select({ p: schema.productionBatches.printSupplierId, s: schema.productionBatches.sewSupplierId }).from(schema.productionBatches),
+    db.select({ sid: schema.fabricPurchases.supplierId }).from(schema.fabricPurchases),
+  ]);
+
+  const usedIds = new Set<number>();
+  for (const r of pos) usedIds.add(r.sid);
+  for (const r of leds) usedIds.add(r.sid);
+  for (const r of prods) {
+    if (r.p) usedIds.add(r.p);
+    if (r.s) usedIds.add(r.s);
+  }
+  for (const r of fabs) if (r.sid) usedIds.add(r.sid);
+
+  const deletableIds = numericOnly.map((s) => s.id).filter((id) => !usedIds.has(id));
+  if (deletableIds.length > 0) {
+    await db.delete(schema.suppliers).where(inArray(schema.suppliers.id, deletableIds));
+  }
+  revalidatePath("/suppliers");
+  redirect(`/suppliers?ok=${encodeURIComponent(`Cleaned ${deletableIds.length} invalid numeric supplier row(s)`)}`);
 }

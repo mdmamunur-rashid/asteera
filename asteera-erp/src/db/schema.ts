@@ -164,8 +164,10 @@ export const fabricPurchases = mysqlTable("fabric_purchases", {
   id: int("id").autoincrement().primaryKey(),
   date: date("date", { mode: "string" }).notNull(),
   fabricId: int("fabric_id").notNull(),
+  supplierId: int("supplier_id"),
   qty: qty("qty"),
   unitPrice: money("unit_price"),
+  note: varchar("note", { length: 200 }).notNull().default(""),
 }, (t) => [index("fp_fabric_idx").on(t.fabricId)]);
 
 /** Print stage then sewing stage per batch. *Status: Not Started | In Progress | Done | On Hold */
@@ -286,3 +288,24 @@ export const courierIssues = mysqlTable("courier_issues", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   resolvedAt: timestamp("resolved_at"),
 }, (t) => [index("ci_status_idx").on(t.status), index("ci_order_idx").on(t.orderId)]);
+
+export const skuProductionRefs = mysqlTable("sku_production_refs", {
+  id: int("id").autoincrement().primaryKey(),
+  sku: varchar("sku", { length: 60 }).notNull(),
+  fabricId: int("fabric_id"),
+  fabricPerUnit: qty("fabric_per_unit"),
+  printRate: money("print_rate"),
+  sewUnitCost: money("sew_unit_cost"),
+  notes: varchar("notes", { length: 200 }).notNull().default(""),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("sku_prod_ref_uq").on(t.sku)]);
+
+export const supplierPayments = mysqlTable("supplier_payments", {
+  id: int("id").autoincrement().primaryKey(),
+  date: date("date", { mode: "string" }).notNull(),
+  supplierId: int("supplier_id").notNull(),
+  amount: money("amount"),
+  method: varchar("method", { length: 40 }).notNull().default("Cash"),
+  note: varchar("note", { length: 250 }).notNull().default(""),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [index("sup_pay_sup_idx").on(t.supplierId), index("sup_pay_date_idx").on(t.date)]);

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { desc } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { createSupplier, deleteSupplier, updateSupplier } from "./actions";
+import { cleanInvalidSuppliers, createSupplier, deleteSupplier, updateSupplier } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -14,10 +14,18 @@ export default async function Suppliers({
   const rows = await db.select().from(schema.suppliers).orderBy(desc(schema.suppliers.id));
   const editId = Number(edit) || 0;
   const editing = editId > 0 ? rows.find((r) => r.id === editId) : undefined;
+  const invalidCount = rows.filter((s) => /^[\d,.\s-]+$/.test(s.name.trim())).length;
 
   return (
     <>
-      <h2>Suppliers</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+        <h2 style={{ margin: 0 }}>Suppliers</h2>
+        {invalidCount > 0 && (
+          <form action={cleanInvalidSuppliers} style={{ margin: 0 }}>
+            <button className="btn danger">Clean Invalid Numeric Rows ({invalidCount})</button>
+          </form>
+        )}
+      </div>
       {error && <div className="err">{error}</div>}
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
 

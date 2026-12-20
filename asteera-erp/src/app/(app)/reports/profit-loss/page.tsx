@@ -1,4 +1,4 @@
-import { and, eq, gte, lte, ne, sql } from "drizzle-orm";
+import { and, eq, gte, lte, ne, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
 import { getDefaultBrand } from "@/lib/settings";
@@ -16,24 +16,35 @@ export default async function ProfitLossReportPage({
   const from = rawFrom && /^\d{4}-\d{2}-\d{2}$/.test(rawFrom) ? rawFrom : `${now.slice(0, 7)}-01`;
   const to = rawTo && /^\d{4}-\d{2}-\d{2}$/.test(rawTo) ? rawTo : now;
 
-  const [brand, items, lines, expRow, retRow] = await Promise.all([
+  const [brand, items, lines, orderTotals, expRow, retRow] = await Promise.all([
     getDefaultBrand(),
     db.select().from(schema.items),
     db.select({ itemId: schema.orderLines.itemId, qty: schema.orderLines.qty, price: schema.orderLines.price })
       .from(schema.orderLines)
       .innerJoin(schema.orders, eq(schema.orders.id, schema.orderLines.orderId))
-      .where(and(gte(schema.orders.date, from), lte(schema.orders.date, to), ne(schema.orders.status, "Cancelled"), ne(schema.orders.status, "New"))),
+      .where(and(gte(schema.orders.date, from), lte(schema.orders.date, to), notInArray(schema.orders.status, ["", "Cancelled", "New"]))),
+    db.select({
+      billed: sql<number>`COALESCE(SUM(${schema.orders.total}),0)`,
+      cashCollected: sql<number>`COALESCE(SUM(CASE WHEN ${schema.orders.status} = 'Delivered' THEN ${schema.orders.total} ELSE ${schema.orders.paid} END),0)`,
+    })
+      .from(schema.orders)
+      .where(and(gte(schema.orders.date, from), lte(schema.orders.date, to), notInArray(schema.orders.status, ["", "Cancelled", "New"]))),
     db.select({ t: sql<number>`COALESCE(SUM(${schema.expenses.amount}),0)` }).from(schema.expenses).where(and(gte(schema.expenses.date, from), lte(schema.expenses.date, to))),
     db.select({ c: sql<number>`COUNT(*)`, cost: sql<number>`COALESCE(SUM(${schema.orders.returnCost}),0)` }).from(schema.orders).where(and(gte(schema.orders.date, from), lte(schema.orders.date, to), eq(schema.orders.status, "Returned"))),
   ]);
+  void ne;
 
   const itemCost = new Map(items.map((i) => [i.id, i.purchasePrice]));
-  const sales = lines.reduce((s, l) => s + Number(l.qty) * Number(l.price), 0);
+  const lineSales = lines.reduce((s, l) => s + Number(l.qty) * Number(l.price), 0);
+  const billedSales = Math.max(lineSales, Number(orderTotals[0]?.billed ?? 0));
+  const cashCollected = Number(orderTotals[0]?.cashCollected ?? 0);
+  const receivableDue = Math.max(0, billedSales - cashCollected);
   const cogs = lines.reduce((s, l) => s + Number(l.qty) * Number(itemCost.get(l.itemId) ?? 0), 0);
   const expenses = Number(expRow[0].t);
   const retCount = Number(retRow[0].c);
   const retCost = Number(retRow[0].cost);
-  const net = sales - cogs - expenses - retCost;
+  const accrualNet = billedSales - cogs - expenses - retCost;
+  const cashNet = cashCollected - cogs - expenses - retCost;
 
   return (
     <>
@@ -52,13 +63,19 @@ export default async function ProfitLossReportPage({
       <p style={{ color: "var(--muted)" }}>Period: <b>{from}</b> to <b>{to}</b></p>
 
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
-        <div className="stat c-green"><b>৳ {fmt(sales)}</b><span>Total Sales</span></div>
+        <div className="stat c-blue"><b>৳ {fmt(billedSales)}</b><span>Total Billed Sales</span></div>
+        <div className="stat c-green"><b>৳ {fmt(cashCollected)}</b><span>Cash Collected (Paid + Delivered)</span></div>
+        <div className="stat c-indigo"><b>৳ {fmt(receivableDue)}</b><span>Receivable / Uncollected Due</span></div>
         <div className="stat c-teal"><b>৳ {fmt(cogs)}</b><span>Cost of Goods (COGS)</span></div>
         <div className="stat c-rose"><b>৳ {fmt(expenses)}</b><span>Expenses</span></div>
         <div className="stat c-amber"><b>{retCount} (৳ {fmt(retCost)})</b><span>Returns Count &amp; Cost</span></div>
-        <div className={`stat ${net >= 0 ? "c-green" : "c-rose"}`}>
-          <b>{net >= 0 ? "+" : "-"}৳ {fmt(Math.abs(net))}</b>
-          <span>Net {net >= 0 ? "Profit" : "Loss"}</span>
+        <div className={`stat ${accrualNet >= 0 ? "c-green" : "c-rose"}`}>
+          <b>{accrualNet >= 0 ? "+" : "-"}৳ {fmt(Math.abs(accrualNet))}</b>
+          <span>Accrual Net {accrualNet >= 0 ? "Profit" : "Loss"} (Billed Basis)</span>
+        </div>
+        <div className={`stat ${cashNet >= 0 ? "c-green" : "c-rose"}`}>
+          <b>{cashNet >= 0 ? "+" : "-"}৳ {fmt(Math.abs(cashNet))}</b>
+          <span>Cash-Basis Net {cashNet >= 0 ? "Profit" : "Loss"} (Collected)</span>
         </div>
       </div>
     </>

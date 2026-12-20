@@ -25,11 +25,12 @@ export default function AppShellClient({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const pathname = usePathname();
+  const [collapsed, setCollapsed] = useState(() => pathname.startsWith("/sheet-edit"));
   const [searchQ, setSearchQ] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchResults, setSearchResults] = useState<QuickSearchItem[]>([]);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const pathname = usePathname();
   const router = useRouter();
 
   function goBack() {
@@ -42,6 +43,9 @@ export default function AppShellClient({
 
   useEffect(() => {
     setOpen(false);
+    if (pathname.startsWith("/sheet-edit")) {
+      setCollapsed(true);
+    }
   }, [pathname]);
 
   useEffect(() => {
@@ -90,7 +94,7 @@ export default function AppShellClient({
     <div className="shell">
       <div className={`side-backdrop ${open ? "open" : ""}`} onClick={() => setOpen(false)} />
       <nav
-        className={`side ${open ? "open" : ""}`}
+        className={`side ${open ? "open" : ""} ${collapsed ? "collapsed" : ""}`}
         onClick={(e) => {
           const target = e.target as HTMLElement;
           if (target.closest("a")) setOpen(false);
@@ -116,6 +120,14 @@ export default function AppShellClient({
               onClick={() => setOpen(true)}
             >
               ☰
+            </button>
+            <button
+              type="button"
+              className="desktop-side-btn"
+              onClick={() => setCollapsed((c) => !c)}
+              title={collapsed ? "Show Sidebar" : "Full Screen (Hide Sidebar)"}
+            >
+              {collapsed ? "☰ Menu" : "⛶ Full Screen"}
             </button>
             {pathname !== "/" && (
               <button

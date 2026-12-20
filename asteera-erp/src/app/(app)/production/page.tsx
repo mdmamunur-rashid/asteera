@@ -1,5 +1,7 @@
-import { desc } from "drizzle-orm";
+import Link from "next/link";
+import { asc, desc } from "drizzle-orm";
 import { db, schema } from "@/db";
+import ProductionBatchFormClient from "@/components/ProductionBatchFormClient";
 import { fmt, STAGE_STATUSES, today } from "@/lib/util";
 import { createBatch, updateStage } from "./actions";
 
@@ -15,34 +17,44 @@ function StageForm({ id, stage, status }: { id: number; stage: "print" | "sew"; 
   );
 }
 
-export default async function Production({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const { error } = await searchParams;
-  const [batches, sups, fabrics] = await Promise.all([
+export default async function Production({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
+  const { error, ok } = await searchParams;
+  const [batches, sups, fabrics, items, refs] = await Promise.all([
     db.select().from(schema.productionBatches).orderBy(desc(schema.productionBatches.id)).limit(200),
     db.select().from(schema.suppliers),
     db.select().from(schema.fabrics),
+    db.select({ sku: schema.items.sku, name: schema.items.name, size: schema.items.size }).from(schema.items).orderBy(asc(schema.items.sku)),
+    db.select().from(schema.skuProductionRefs),
   ]);
   const supName = (id: number | null) => sups.find((s) => s.id === id)?.name ?? "—";
-  const printers = sups.filter((s) => s.type === "Printing"), sewers = sups.filter((s) => s.type === "Sewing");
+  const printers = sups.filter((s) => s.type === "Printing");
+  const sewers = sups.filter((s) => s.type === "Sewing");
 
   return (
     <>
-      <h2>Production</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+        <h2 style={{ margin: 0 }}>Production Log</h2>
+        <Link href="/production/fabric-need" className="btn secondary">SKU Fabric Reference Setup →</Link>
+      </div>
       {error && <div className="err">{error}</div>}
-      <details className="card">
-        <summary><b>+ New batch</b></summary>
-        <form action={createBatch} className="form" style={{ marginTop: 12 }}>
-          <label>Date<input type="date" name="date" defaultValue={today()} /></label>
-          <label>SKU<input name="sku" required /></label>
-          <label>Qty<input type="number" step="any" name="qty" required /></label>
-          <label>Fabric<select name="fabricId"><option value="">—</option>{fabrics.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-          <label>Fabric per unit<input type="number" step="any" name="fabricPerUnit" defaultValue={0} /></label>
-          <label>Print supplier<select name="printSupplierId"><option value="">—</option>{printers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-          <label>Print rate / fabric unit<input type="number" step="any" name="printRate" defaultValue={35} /></label>
-          <label>Sewing supplier<select name="sewSupplierId"><option value="">—</option>{sewers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-          <label>Sewing cost / unit<input type="number" step="any" name="sewUnitCost" defaultValue={100} /></label>
-          <button className="btn">Create batch</button>
-        </form>
+      {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
+      <details className="card" open>
+        <summary><b>+ New Batch (Auto-fills from SKU Fabric Reference)</b></summary>
+        <ProductionBatchFormClient
+          defaultDate={today()}
+          items={items}
+          refs={refs.map((r) => ({
+            sku: r.sku,
+            fabricId: r.fabricId,
+            fabricPerUnit: r.fabricPerUnit,
+            printRate: r.printRate,
+            sewUnitCost: r.sewUnitCost,
+          }))}
+          fabrics={fabrics.map((f) => ({ id: f.id, name: `${f.name} (${f.unit})` }))}
+          printers={(printers.length > 0 ? printers : sups).map((s) => ({ id: s.id, name: s.name }))}
+          sewers={(sewers.length > 0 ? sewers : sups).map((s) => ({ id: s.id, name: s.name }))}
+          createAction={createBatch}
+        />
       </details>
       <div className="card">
         <table>

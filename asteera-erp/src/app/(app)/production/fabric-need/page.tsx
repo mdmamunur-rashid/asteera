@@ -1,21 +1,117 @@
-import { desc } from "drizzle-orm";
+import { asc, desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { fmt } from "@/lib/util";
+import { deleteSkuProdRef, saveSkuProdRef } from "../actions";
 
 export const dynamic = "force-dynamic";
 
-export default async function SkuFabricNeedPage() {
-  const [batches, fabrics] = await Promise.all([
-    db.select().from(schema.productionBatches).orderBy(desc(schema.productionBatches.id)).limit(300),
-    db.select().from(schema.fabrics),
+export default async function SkuFabricNeedPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ ok?: string; error?: string }>;
+}) {
+  const [{ ok, error }, items, refs, fabrics, batches] = await Promise.all([
+    searchParams,
+    db.select().from(schema.items).orderBy(asc(schema.items.sku)),
+    db.select().from(schema.skuProductionRefs).orderBy(asc(schema.skuProductionRefs.sku)),
+    db.select().from(schema.fabrics).orderBy(asc(schema.fabrics.name)),
+    db.select().from(schema.productionBatches).orderBy(desc(schema.productionBatches.id)).limit(150),
   ]);
+
+  const itemBySku = new Map(items.map((i) => [i.sku.trim().toLowerCase(), i]));
   const fabName = new Map(fabrics.map((f) => [f.id, f.name]));
 
   return (
     <>
-      <h2>SKU Fabric Need</h2>
+      <h2>SKU Fabric Need &amp; Production Reference Setup</h2>
+      <p style={{ fontSize: 13, color: "var(--muted)", marginTop: -8 }}>
+        Configure master fabric requirement (goj/unit), print rate, and sewing/embroidery cost per SKU. Creating a new batch in <b>Production Log</b> will auto-fill from this setup.
+      </p>
+
+      {error && <div className="err">{error}</div>}
+      {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
+
       <div className="card">
+        <h3 style={{ marginTop: 0 }}>+ Add / Update SKU Reference</h3>
+        <form action={saveSkuProdRef} className="form">
+          <label>SKU *
+            <input name="sku" list="all-skus-list" required placeholder="Type SKU..." />
+            <datalist id="all-skus-list">
+              {items.map((i) => <option key={i.id} value={i.sku}>{i.name} {i.size}</option>)}
+            </datalist>
+          </label>
+          <label>Default Fabric
+            <select name="fabricId" defaultValue="">
+              <option value="">— Select Fabric —</option>
+              {fabrics.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.unit})</option>)}
+            </select>
+          </label>
+          <label>Fabric / Unit (Goj)<input type="number" step="any" name="fabricPerUnit" defaultValue={3.5} required /></label>
+          <label>Print Rate (৳)<input type="number" step="any" name="printRate" defaultValue={35} /></label>
+          <label>Sewing / Emb. Cost (৳)<input type="number" step="any" name="sewUnitCost" defaultValue={100} /></label>
+          <label>Notes<input name="notes" placeholder="Optional..." /></label>
+          <button className="btn">Save Reference</button>
+        </form>
+      </div>
+
+      <div className="card" style={{ overflowX: "auto" }}>
+        <h3 style={{ marginTop: 0 }}>Master SKU Production Reference ({refs.length})</h3>
         <table>
+          <thead>
+            <tr>
+              <th>SKU</th>
+              <th>Product</th>
+              <th>Fabric</th>
+              <th>Fabric / Unit</th>
+              <th>Print Rate (৳)</th>
+              <th>Sewing Cost (৳)</th>
+              <th>Notes</th>
+              <th>Save / Delete</th>
+            </tr>
+          </thead>
+          <tbody>
+            {refs.map((r) => {
+              const it = itemBySku.get(r.sku.trim().toLowerCase());
+              const formId = `ref-form-${r.id}`;
+              return (
+                <tr key={r.id}>
+                  <td>
+                    <b>{r.sku}</b>
+                    <form id={formId} action={saveSkuProdRef} style={{ display: "none" }}>
+                      <input type="hidden" name="sku" value={r.sku} />
+                    </form>
+                  </td>
+                  <td>{it ? `${it.name} ${it.size}` : "—"}</td>
+                  <td>
+                    <select form={formId} name="fabricId" defaultValue={r.fabricId ?? ""} style={{ padding: "4px 6px", fontSize: 12 }}>
+                      <option value="">—</option>
+                      {fabrics.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                    </select>
+                  </td>
+                  <td><input form={formId} type="number" step="any" name="fabricPerUnit" defaultValue={r.fabricPerUnit} style={{ width: 85, padding: "4px 6px", fontSize: 12 }} /></td>
+                  <td><input form={formId} type="number" step="any" name="printRate" defaultValue={r.printRate} style={{ width: 85, padding: "4px 6px", fontSize: 12 }} /></td>
+                  <td><input form={formId} type="number" step="any" name="sewUnitCost" defaultValue={r.sewUnitCost} style={{ width: 85, padding: "4px 6px", fontSize: 12 }} /></td>
+                  <td><input form={formId} name="notes" defaultValue={r.notes} style={{ width: 130, padding: "4px 6px", fontSize: 12 }} /></td>
+                  <td style={{ whiteSpace: "nowrap" }}>
+                    <button form={formId} className="btn secondary" style={{ padding: "4px 10px", fontSize: 12, marginRight: 6 }}>Save</button>
+                    <form action={deleteSkuProdRef} style={{ display: "inline", margin: 0 }}>
+                      <input type="hidden" name="id" value={r.id} />
+                      <button className="link">Delete</button>
+                    </form>
+                  </td>
+                </tr>
+              );
+            })}
+            {refs.length === 0 && (
+              <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>No SKU references saved yet. Add one above to auto-fill new production batches.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <details className="card">
+        <summary style={{ cursor: "pointer", fontWeight: 700 }}>Recent Batch Fabric Usage History ({batches.length})</summary>
+        <table style={{ marginTop: 12 }}>
           <thead><tr><th>Date</th><th>SKU</th><th>Item Name</th><th>Fabric</th><th>Batch Qty</th><th>Fabric / Unit</th><th>Total Fabric</th><th>Print Rate</th></tr></thead>
           <tbody>
             {batches.map((b) => (
@@ -27,8 +123,7 @@ export default async function SkuFabricNeedPage() {
             ))}
           </tbody>
         </table>
-        {batches.length === 0 && <p>No production batches recorded yet.</p>}
-      </div>
+      </details>
     </>
   );
 }
