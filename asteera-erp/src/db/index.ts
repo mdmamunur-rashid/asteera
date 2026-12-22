@@ -1,20 +1,17 @@
-import { drizzle } from "drizzle-orm/mysql2";
-import mysql from "mysql2/promise";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
 import * as schema from "./schema";
 
-const g = globalThis as unknown as { __pool?: mysql.Pool };
+const g = globalThis as unknown as { __pgClient?: ReturnType<typeof postgres> };
 
-// createPool is lazy: no connection is opened until the first query,
-// so `next build` works without a database.
-const pool =
-  g.__pool ??
-  mysql.createPool({
-    uri: process.env.DATABASE_URL ?? "mysql://user:pass@localhost:3306/db",
-    connectionLimit: 5,
-    dateStrings: true,
-    charset: "utf8mb4",
+// Lazy client: no connection is opened until the first query, so `next build` works without a DB.
+const client =
+  g.__pgClient ??
+  postgres(process.env.DATABASE_URL ?? "postgresql://user:pass@localhost:5432/db", {
+    max: 10,
+    prepare: false,
   });
-if (process.env.NODE_ENV !== "production") g.__pool = pool;
+if (process.env.NODE_ENV !== "production") g.__pgClient = client;
 
-export const db = drizzle(pool, { schema, mode: "default" });
+export const db = drizzle(client, { schema });
 export { schema };

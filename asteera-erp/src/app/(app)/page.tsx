@@ -21,14 +21,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     db.select().from(schema.items),
     getStockMap(),
     db.select({ t: sql<number>`COALESCE(SUM(${schema.orders.total}),0)`, c: sql<number>`COUNT(*)`, paid: sql<number>`COALESCE(SUM(${schema.orders.paid}),0)` })
-      .from(schema.orders).where(sql`${schema.orders.date} LIKE ${month + "%"} AND ${schema.orders.status} NOT IN ('Cancelled','New')`),
+      .from(schema.orders).where(sql`TO_CHAR(${schema.orders.date}, 'YYYY-MM') = ${month} AND ${schema.orders.status} NOT IN ('Cancelled','New')`),
     db.select({ cost: sql<number>`COALESCE(SUM(${schema.purchaseLines.qty}*${schema.purchaseLines.unitCost}),0)` }).from(schema.purchaseLines),
     db.select({ p: sql<number>`COALESCE(SUM(${schema.purchaseOrders.paid}),0)` }).from(schema.purchaseOrders),
-    db.select({ t: sql<number>`COALESCE(SUM(${schema.expenses.amount}),0)` }).from(schema.expenses).where(sql`${schema.expenses.date} LIKE ${month + "%"}`),
+    db.select({ t: sql<number>`COALESCE(SUM(${schema.expenses.amount}),0)` }).from(schema.expenses).where(sql`TO_CHAR(${schema.expenses.date}, 'YYYY-MM') = ${month}`),
     db.select({ due: sql<number>`COALESCE(SUM(${schema.ledgerEntries.totalDue}-${schema.ledgerEntries.amountPaid}),0)` }).from(schema.ledgerEntries),
     db.select({ s: schema.orders.status, c: sql<number>`COUNT(*)` }).from(schema.orders).groupBy(schema.orders.status),
     db.select({ p: schema.orders.pageName, c: sql<number>`COUNT(*)`, t: sql<number>`COALESCE(SUM(${schema.orders.total}),0)` })
-      .from(schema.orders).where(sql`${schema.orders.date} LIKE ${month + "%"} AND ${schema.orders.status} NOT IN ('Cancelled')`)
+      .from(schema.orders).where(sql`TO_CHAR(${schema.orders.date}, 'YYYY-MM') = ${month} AND ${schema.orders.status} NOT IN ('Cancelled')`)
       .groupBy(schema.orders.pageName),
     db.select({
       itemId: schema.orderLines.itemId,
@@ -41,7 +41,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       .innerJoin(schema.orders, eq(schema.orders.id, schema.orderLines.orderId))
       .where(and(eq(schema.orders.date, reportDate), ne(schema.orders.status, "Cancelled"), ne(schema.orders.status, "New"))),
     db.select({ t: sql<number>`COALESCE(SUM(${schema.expenses.amount}),0)` }).from(schema.expenses).where(eq(schema.expenses.date, reportDate)),
-    db.select().from(schema.orderReturns).where(sql`DATE(${schema.orderReturns.createdAt}) = ${reportDate}`),
+    db.select().from(schema.orderReturns).where(sql`TO_CHAR(${schema.orderReturns.createdAt}, 'YYYY-MM-DD') = ${reportDate}`),
   ]);
 
   const itemMap = new Map(items.map((i) => [i.id, i]));

@@ -83,7 +83,7 @@ export async function syncFromGoogleSheets(): Promise<SyncResult> {
       if (!name) continue;
       const logoUrl = normalizeLogoUrl(rawLogo);
       await db.insert(schema.brandings).values({ name, address: address || "", logoUrl, phone: phone || "" })
-        .onDuplicateKeyUpdate({ set: { address: address || "", logoUrl, phone: phone || "" } });
+        .onConflictDoUpdate({ target: schema.brandings.name, set: { address: address || "", logoUrl, phone: phone || "" } });
       counts.brandings++;
     }
 
@@ -97,7 +97,8 @@ export async function syncFromGoogleSheets(): Promise<SyncResult> {
       await db.insert(schema.items).values({
         sku, size: r[1] || "", name: r[2] || sku,
         purchasePrice: numVal(r[3]), salePrice: numVal(r[4]), imageUrl: img,
-      }).onDuplicateKeyUpdate({
+      }).onConflictDoUpdate({
+        target: schema.items.sku,
         set: {
           size: r[1] || "", name: r[2] || sku, purchasePrice: numVal(r[3]), salePrice: numVal(r[4]),
           ...(img ? { imageUrl: img } : {}),
@@ -113,7 +114,7 @@ export async function syncFromGoogleSheets(): Promise<SyncResult> {
       const code = r[1], name = r[2];
       if (!code || !name) continue;
       await db.insert(schema.suppliers).values({ code, name, address: r[3] || "", phone: r[4] || "" })
-        .onDuplicateKeyUpdate({ set: { name, address: r[3] || "", phone: r[4] || "" } });
+        .onConflictDoUpdate({ target: schema.suppliers.code, set: { name, address: r[3] || "", phone: r[4] || "" } });
       counts.suppliers++;
     }
 
@@ -207,14 +208,14 @@ export async function syncFromGoogleSheets(): Promise<SyncResult> {
         let supplierId = supByCode.get((r[2] || "").trim().toLowerCase());
         if (!supplierId && r[3]) {
           const code = (r[2] || r[3]).trim();
-          const [insSup] = await db.insert(schema.suppliers).values({ code, name: r[3].trim() }).$returningId();
+          const [insSup] = await db.insert(schema.suppliers).values({ code, name: r[3].trim() }).returning({ id: schema.suppliers.id });
           supplierId = insSup.id;
           supByCode.set(code.toLowerCase(), supplierId);
         }
         if (!supplierId) continue;
         const [insPo] = await db.insert(schema.purchaseOrders).values({
           poNo, date: normDate(r[0]), supplierId, paid: numVal(r[5]),
-        }).$returningId();
+        }).returning({ id: schema.purchaseOrders.id });
         const lines = pdByPo.get(poNo) ?? [];
         if (lines.length > 0) {
           await db.insert(schema.purchaseLines).values(lines.map((l) => ({ poId: insPo.id, ...l })));
@@ -267,7 +268,7 @@ export async function syncFromGoogleSheets(): Promise<SyncResult> {
       const [ins] = await db.insert(schema.orders).values({
         invoiceNo, date: g.date, customerName: g.name, phone: g.phone, address: g.address,
         status: "Billed", deliveryCharge: g.delivery, discount: g.discount, total: g.total, note: g.note,
-      }).$returningId();
+      }).returning({ id: schema.orders.id });
       if (g.lines.length > 0) {
         await db.insert(schema.orderLines).values(g.lines.map((l) => ({ orderId: ins.id, ...l })));
       }
@@ -286,7 +287,7 @@ export async function syncFromGoogleSheets(): Promise<SyncResult> {
       if (!clean) return null;
       const hit = fabricMap.get(clean.toLowerCase());
       if (hit) return hit;
-      const [ins] = await db.insert(schema.fabrics).values({ name: clean, unit: unit || "goj" }).$returningId();
+      const [ins] = await db.insert(schema.fabrics).values({ name: clean, unit: unit || "goj" }).returning({ id: schema.fabrics.id });
       fabricMap.set(clean.toLowerCase(), ins.id);
       counts.fabrics++;
       return ins.id;
@@ -323,7 +324,7 @@ export async function syncFromGoogleSheets(): Promise<SyncResult> {
       if (!code) return null;
       const hit = supByCode.get(code.toLowerCase());
       if (hit) return hit;
-      const [ins] = await db.insert(schema.suppliers).values({ code, name, type }).$returningId();
+      const [ins] = await db.insert(schema.suppliers).values({ code, name, type }).returning({ id: schema.suppliers.id });
       supByCode.set(code.toLowerCase(), ins.id);
       return ins.id;
     };
@@ -382,7 +383,7 @@ export async function syncFromGoogleSheets(): Promise<SyncResult> {
         unitCost: numVal(r[7]),
         totalDue: numVal(r[9]),
         amountPaid: numVal(r[10]),
-      }).onDuplicateKeyUpdate({ set: { totalDue: numVal(r[9]), amountPaid: numVal(r[10]) } });
+      }).onConflictDoUpdate({ target: schema.ledgerEntries.ref, set: { totalDue: numVal(r[9]), amountPaid: numVal(r[10]) } });
       counts.ledger++;
     }
   }

@@ -77,12 +77,12 @@ export default async function Expenses({
     }).from(schema.expenses).where(catWhere).groupBy(schema.expenses.category).orderBy(desc(sql`SUM(${schema.expenses.amount})`)),
     db.selectDistinct({ c: schema.expenses.category }).from(schema.expenses).orderBy(asc(schema.expenses.category)),
     db.select({
-      ym: sql<string>`DATE_FORMAT(${schema.expenses.date}, '%Y-%m')`,
+      ym: sql<string>`TO_CHAR(${schema.expenses.date}, 'YYYY-MM')`,
       total: sql<number>`COALESCE(SUM(${schema.expenses.amount}), 0)`,
       paid: sql<number>`COALESCE(SUM(CASE WHEN ${schema.expenses.paymentStatus} = 'Paid' THEN ${schema.expenses.amount} ELSE 0 END), 0)`,
       unpaid: sql<number>`COALESCE(SUM(CASE WHEN ${schema.expenses.paymentStatus} <> 'Paid' THEN ${schema.expenses.amount} ELSE 0 END), 0)`,
       cnt: sql<number>`COUNT(*)`,
-    }).from(schema.expenses).groupBy(sql`DATE_FORMAT(${schema.expenses.date}, '%Y-%m')`).orderBy(desc(sql`DATE_FORMAT(${schema.expenses.date}, '%Y-%m')`)).limit(12),
+    }).from(schema.expenses).groupBy(sql`TO_CHAR(${schema.expenses.date}, 'YYYY-MM')`).orderBy(desc(sql`TO_CHAR(${schema.expenses.date}, 'YYYY-MM')`)).limit(12),
   ]);
 
   const totalAmount = rows.reduce((s, r) => s + Number(r.amount || 0), 0);

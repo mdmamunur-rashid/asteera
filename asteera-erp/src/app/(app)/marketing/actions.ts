@@ -15,7 +15,7 @@ export async function saveTemplate(f: FormData) {
   const channel = str(f, "channel") === "WhatsApp" ? "WhatsApp" : "SMS";
   if (!name || !body) redirect("/marketing/templates?error=Template+name+and+body+are+required");
   await db.insert(schema.messageTemplates).values({ name, channel, body, isActive: 1 })
-    .onDuplicateKeyUpdate({ set: { channel, body, isActive: 1 } });
+    .onConflictDoUpdate({ target: schema.messageTemplates.name, set: { channel, body, isActive: 1 } });
   revalidatePath("/marketing/templates");
   revalidatePath("/marketing/sms");
   revalidatePath("/marketing/automation");

@@ -57,7 +57,7 @@ export async function updateStage(f: FormData) {
 
 async function upsertLedger(ref: string, date: string, supplierId: number, sku: string, description: string, qty: number, unitCost: number, totalDue: number) {
   await db.insert(schema.ledgerEntries).values({ ref, date, supplierId, sku, description, qty, unitCost, totalDue })
-    .onDuplicateKeyUpdate({ set: { date, qty, unitCost, totalDue, supplierId, description } }); // amountPaid untouched
+    .onConflictDoUpdate({ target: schema.ledgerEntries.ref, set: { date, qty, unitCost, totalDue, supplierId, description } }); // amountPaid untouched
 }
 
 export async function createFabric(f: FormData) {
@@ -84,7 +84,7 @@ export async function buyFabric(f: FormData) {
   const [fab] = await db.select().from(schema.fabrics).where(eq(schema.fabrics.id, fabricId)).limit(1);
   const [inserted] = await db.insert(schema.fabricPurchases).values({
     date, fabricId, supplierId, qty, unitPrice, note,
-  }).$returningId();
+  }).returning({ id: schema.fabricPurchases.id });
 
   if (supplierId && unitPrice > 0) {
     await upsertLedger(`FAB-${inserted.id}`, date, supplierId, fab?.name ?? "Fabric", `Fabric purchase: ${fab?.name ?? ""}`, qty, unitPrice, qty * unitPrice);
@@ -141,7 +141,8 @@ export async function saveSkuProdRef(f: FormData) {
 
   await db.insert(schema.skuProductionRefs).values({
     sku, fabricId, fabricPerUnit, printRate, sewUnitCost, notes,
-  }).onDuplicateKeyUpdate({
+  }).onConflictDoUpdate({
+    target: schema.skuProductionRefs.sku,
     set: { fabricId, fabricPerUnit, printRate, sewUnitCost, notes },
   });
 

@@ -13,7 +13,7 @@ export async function getSettingsMap(): Promise<Record<string, string>> {
 }
 
 export async function setSetting(k: string, v: string) {
-  await db.insert(schema.settings).values({ k, v }).onDuplicateKeyUpdate({ set: { v } });
+  await db.insert(schema.settings).values({ k, v }).onConflictDoUpdate({ target: schema.settings.k, set: { v } });
 }
 
 export function normalizeLogoUrl(raw?: string | null): string {

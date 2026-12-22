@@ -18,7 +18,7 @@ export async function createCashAccount(f: FormData) {
       description: str(f, "description"),
       balance: opening,
       status: str(f, "status") === "Inactive" ? "Inactive" : "Active",
-    }).$returningId();
+    }).returning({ id: schema.cashAccounts.id });
     if (opening > 0) {
       await db.insert(schema.cashTransactions).values({
         date: today(),

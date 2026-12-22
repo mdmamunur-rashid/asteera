@@ -30,7 +30,7 @@ export async function createOrder(f: FormData) {
       productQty: str(f, "productQty"), size: str(f, "size"), status,
       paymentMode: str(f, "paymentMode") === "Paid" ? "Paid" : "COD",
       deliveryCharge: delivery, discount, total, paid: num(f, "paid"), note: str(f, "note"),
-    }).$returningId();
+    }).returning({ id: schema.orders.id });
     await tx.insert(schema.orderLines).values(lines.map((l) => ({ orderId: r.id, itemId: l.itemId, qty: l.qty, price: l.price })));
     return r.id;
   });

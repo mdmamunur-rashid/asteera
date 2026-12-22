@@ -17,7 +17,7 @@ export async function createPurchase(f: FormData) {
   const id = await db.transaction(async (tx) => {
     const [r] = await tx.insert(schema.purchaseOrders).values({
       poNo, supplierId, date: str(f, "date") || today(), paid: num(f, "paid"), note: str(f, "note"),
-    }).$returningId();
+    }).returning({ id: schema.purchaseOrders.id });
     await tx.insert(schema.purchaseLines).values(lines.map((l) => ({ poId: r.id, itemId: l.itemId, qty: l.qty, unitCost: l.price })));
     return r.id;
   });

@@ -189,7 +189,7 @@ export async function POST(req: NextRequest) {
         total,
         paid,
         note,
-      }).$returningId();
+      }).returning({ id: schema.orders.id });
 
       if (matchedLines.length > 0) {
         await tx.insert(schema.orderLines).values(
