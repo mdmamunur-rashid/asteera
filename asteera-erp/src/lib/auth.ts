@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 const COOKIE = "asteera_session";
 const key = () => new TextEncoder().encode(process.env.AUTH_SECRET ?? "dev-only-secret-change-me");
@@ -40,10 +40,12 @@ export async function createSession(s: Session) {
     .setProtectedHeader({ alg: "HS256" })
     .setExpirationTime("7d")
     .sign(key());
+  const h = await headers();
+  const isHttps = h.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https";
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttps,
     path: "/",
     maxAge: 60 * 60 * 24 * 7,
   });
