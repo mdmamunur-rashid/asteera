@@ -14,7 +14,10 @@ export async function middleware(req: NextRequest) {
       /* fall through to redirect */
     }
   }
-  return NextResponse.redirect(new URL("/login", req.url));
+  const fwdHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const fwdProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "http";
+  const baseUrl = fwdHost ? `${fwdProto}://${fwdHost}` : req.url;
+  return NextResponse.redirect(new URL("/login", baseUrl));
 }
 
 export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };
