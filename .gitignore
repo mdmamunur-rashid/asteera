@@ -7,3 +7,4 @@ node_modules/
 
 # Vendor API docs saved with real account credentials / webhook secrets (kept locally only)
 order management/*.txt
+DEVELOPER_ACCESS_CREDENTIALS.txt
