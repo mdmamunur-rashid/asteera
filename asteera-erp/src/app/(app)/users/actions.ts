@@ -18,8 +18,8 @@ export async function createUser(f: FormData) {
   const name = str(f, "name"), email = str(f, "email") || null, phone = str(f, "phone") || null;
   const password = String(f.get("password") ?? "");
   const role = str(f, "role") || "employee";
-  if (!name || (!email && !phone) || password.length < 8) {
-    redirect("/users?error=Name,+email+or+phone,+and+8%2B+char+password+required");
+  if (!name || (!email && !phone) || password.length < 4) {
+    redirect("/users?error=Name,+email+or+phone,+and+4%2B+char+password+required");
   }
   const perms = f.getAll("perms").map(String).filter((p) => (ALL_MODULES as readonly string[]).includes(p));
   const finalPerms = perms.length > 0 ? perms : resolvePermissions(role, null);
@@ -41,22 +41,47 @@ export async function createUser(f: FormData) {
 export async function updateUserAccess(f: FormData) {
   const s = await requireAdmin();
   const id = Number(f.get("id"));
+  const name = str(f, "name");
+  const email = str(f, "email") || null;
+  const phone = str(f, "phone") || null;
   const role = str(f, "role") || "employee";
   const status = str(f, "status") === "Inactive" ? "Inactive" : "Active";
   const perms = f.getAll("perms").map(String).filter((p) => (ALL_MODULES as readonly string[]).includes(p));
 
+  if (!id || !name || (!email && !phone)) {
+    redirect("/users?error=Name+and+at+least+email+or+phone+are+required");
+  }
   if (id === s.uid && status === "Inactive") redirect("/users?error=Cannot+deactivate+yourself");
 
-  await db.update(schema.users).set({
-    role,
-    status,
-    permissions: JSON.stringify(perms.length > 0 ? perms : resolvePermissions(role, null)),
-  }).where(eq(schema.users.id, id));
-
-  const newPass = String(f.get("newPassword") ?? "");
-  if (newPass.length >= 8) {
-    await db.update(schema.users).set({ passwordHash: await bcrypt.hash(newPass, 12) }).where(eq(schema.users.id, id));
+  const newPass = String(f.get("newPassword") ?? "").trim();
+  if (newPass.length > 0 && newPass.length < 4) {
+    redirect("/users?error=New+password+must+be+at+least+4+characters");
   }
+
+  try {
+    await db.update(schema.users).set({
+      name,
+      email,
+      phone,
+      role,
+      status,
+      permissions: JSON.stringify(perms.length > 0 ? perms : resolvePermissions(role, null)),
+      ...(newPass.length >= 4 ? { passwordHash: await bcrypt.hash(newPass, 12) } : {}),
+    }).where(eq(schema.users.id, id));
+  } catch {
+    redirect("/users?error=Email+or+phone+already+used+by+another+account");
+  }
+
   revalidatePath("/users");
-  redirect("/users?ok=User+updated");
+  redirect("/users?ok=User+info+%26+access+updated");
+}
+
+export async function deleteUser(f: FormData) {
+  const s = await requireAdmin();
+  const id = Number(f.get("id"));
+  if (!id) redirect("/users");
+  if (id === s.uid) redirect("/users?error=Cannot+delete+your+own+account");
+  await db.delete(schema.users).where(eq(schema.users.id, id));
+  revalidatePath("/users");
+  redirect("/users?ok=User+deleted");
 }

@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { ALL_MODULES, canAccess, requireSession, resolvePermissions } from "@/lib/auth";
-import { createUser, updateUserAccess } from "./actions";
+import { createUser, deleteUser, updateUserAccess } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -19,12 +19,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
 
       <details className="card">
-        <summary><b>+ Add User</b></summary>
-        <form action={createUser} className="form" style={{ marginTop: 12 }}>
+        <summary style={{ cursor: "pointer" }}><b>+ Add User</b></summary>
+        <form action={createUser} className="form" style={{ marginTop: 10 }}>
           <label>Name<input name="name" required /></label>
           <label>Email<input name="email" type="email" /></label>
           <label>Phone<input name="phone" /></label>
-          <label>Password (8+ chars)<input name="password" type="password" minLength={8} required /></label>
+          <label>Password (4+ chars)<input name="password" type="password" minLength={4} required /></label>
           <label>Role
             <select name="role" defaultValue="employee">
               <option value="admin">Admin</option>
@@ -47,49 +47,68 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         </form>
       </details>
 
-      <div className="card">
-        <table>
-          <thead><tr><th>Name</th><th>Email / Phone</th><th>Role</th><th>Status</th><th>Permissions &amp; Access</th></tr></thead>
-          <tbody>
-            {users.map((u) => {
-              const perms = resolvePermissions(u.role, u.permissions);
-              return (
-                <tr key={u.id}>
-                  <td><b>{u.name}</b></td>
-                  <td>{u.email}<br /><small>{u.phone}</small></td>
-                  <td><span className="badge">{u.role}</span></td>
-                  <td><span className={`badge ${u.status === "Active" ? "ok" : "bad"}`}>{u.status}</span></td>
-                  <td>
-                    <form action={updateUserAccess} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                      <input type="hidden" name="id" value={u.id} />
-                      <div className="toolbar" style={{ marginBottom: 0 }}>
-                        <select name="role" defaultValue={u.role}>
-                          <option value="admin">Admin</option>
-                          <option value="employee">Employee</option>
-                          <option value="moderator">Moderator</option>
-                          <option value="user">User</option>
-                        </select>
-                        <select name="status" defaultValue={u.status}>
-                          <option value="Active">Active</option>
-                          <option value="Inactive">Inactive</option>
-                        </select>
-                        <input name="newPassword" type="password" placeholder="Reset pass (8+)" style={{ width: 140 }} />
-                        <button className="btn secondary">Save</button>
-                      </div>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 12 }}>
-                        {ALL_MODULES.map((m) => (
-                          <label key={m} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                            <input type="checkbox" name="perms" value={m} defaultChecked={perms.includes(m)} /> {m}
-                          </label>
-                        ))}
-                      </div>
-                    </form>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {users.map((u) => {
+          const perms = resolvePermissions(u.role, u.permissions);
+          const isSelf = u.id === s.uid;
+          return (
+            <div key={u.id} className="card" style={{ marginBottom: 0 }}>
+              <form action={updateUserAccess} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <input type="hidden" name="id" value={u.id} />
+                <div className="form" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 8 }}>
+                  <label>
+                    Name {isSelf && <span className="badge info" style={{ marginLeft: 4 }}>You</span>}
+                    <input name="name" defaultValue={u.name} required />
+                  </label>
+                  <label>
+                    Email
+                    <input name="email" type="email" defaultValue={u.email ?? ""} placeholder="email@domain.com" />
+                  </label>
+                  <label>
+                    Phone
+                    <input name="phone" defaultValue={u.phone ?? ""} placeholder="01XXXXXXXXX" />
+                  </label>
+                  <label>
+                    Role
+                    <select name="role" defaultValue={u.role}>
+                      <option value="admin">Admin</option>
+                      <option value="employee">Employee</option>
+                      <option value="moderator">Moderator</option>
+                      <option value="user">User</option>
+                    </select>
+                  </label>
+                  <label>
+                    Status
+                    <select name="status" defaultValue={u.status}>
+                      <option value="Active">Active</option>
+                      <option value="Inactive">Inactive</option>
+                    </select>
+                  </label>
+                  <label>
+                    New Password
+                    <input name="newPassword" type="password" placeholder="Leave blank to keep" />
+                  </label>
+                  <div style={{ display: "flex", gap: 6, alignItems: "flex-end" }}>
+                    <button className="btn">Save Changes</button>
+                  </div>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 12, paddingTop: 4, borderTop: "1px solid var(--line)" }}>
+                  {ALL_MODULES.map((m) => (
+                    <label key={m} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                      <input type="checkbox" name="perms" value={m} defaultChecked={perms.includes(m)} /> {m}
+                    </label>
+                  ))}
+                </div>
+              </form>
+              {!isSelf && (
+                <form action={deleteUser} style={{ marginTop: 6, textAlign: "right" }}>
+                  <input type="hidden" name="id" value={u.id} />
+                  <button className="link" type="submit">Delete user</button>
+                </form>
+              )}
+            </div>
+          );
+        })}
       </div>
     </>
   );
