@@ -1,3 +1,4 @@
+import PwaInstallClient from "@/components/PwaInstallClient";
 import { getDefaultBrand } from "@/lib/settings";
 import { login } from "./actions";
 
@@ -25,6 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <input name="password" type="password" autoComplete="current-password" placeholder="Enter your password" required />
         </label>
         <button className="btn" style={{ width: "100%", minHeight: 42, fontSize: 14, marginTop: 4 }}>Sign in</button>
+        <PwaInstallClient />
       </form>
     </div>
   );

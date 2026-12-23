@@ -55,10 +55,9 @@ export default async function Sales({
       <h2>Sales / Orders{brand ? ` — ${brand}` : ""}{courier ? ` — ${courier}` : ""}{status === "Hold" ? " — Pickup Failed (Hold)" : ""}</h2>
 
       {brand && (
-        <>
-          {/* Visual Website / Page Switcher Pills */}
-          <div className="tabs" style={{ marginBottom: 10 }}>
-            <Link href="/website-orders" className="tab">All Website Queue</Link>
+        <div className="royal-bar">
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <Link href="/website-orders" className="tab">All Web Queue</Link>
             {brandNames.map((b) => (
               <Link
                 key={b}
@@ -69,44 +68,24 @@ export default async function Sales({
               </Link>
             ))}
           </div>
-
-          {/* Top Button to Send Brand/Website Orders to Order Sheet as Confirmed */}
-          <div
-            className="card"
-            style={{
-              borderLeft: "4px solid var(--primary)",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: 10,
-            }}
-          >
-            <div>
-              <b>Selected Page / Website: <span className="badge info" style={{ fontSize: 13 }}>{brand}</span></b>
-              <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
-                Review or edit orders below, then send pending orders to the Order Sheet as <b>Confirmed</b> under <b>{brand}</b>.
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <form action={sendToOrderSheet} style={{ margin: 0 }}>
-                <input type="hidden" name="mode" value="selected" />
-                <input type="hidden" name="targetPageName" value={brand} />
-                <input type="hidden" name="returnTo" value={returnToHref} />
-                {pendingBrandIds.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
-                <button className="btn" disabled={pendingBrandIds.length === 0}>
-                  Send All Pending ({pendingBrandIds.length}) to Order Sheet as {brand}
-                </button>
-              </form>
-              <Link href={`/website-orders?site=${encodeURIComponent(brand)}`} className="btn secondary">
-                Website Queue ({brand})
-              </Link>
-              <Link href="/sheet-edit?tab=orders" className="btn secondary">
-                Open Order Sheet →
-              </Link>
-            </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <form action={sendToOrderSheet} style={{ margin: 0 }}>
+              <input type="hidden" name="mode" value="selected" />
+              <input type="hidden" name="targetPageName" value={brand} />
+              <input type="hidden" name="returnTo" value={returnToHref} />
+              {pendingBrandIds.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
+              <button className="btn" disabled={pendingBrandIds.length === 0}>
+                Send Pending ({pendingBrandIds.length}) → Sheet
+              </button>
+            </form>
+            <Link href={`/website-orders?site=${encodeURIComponent(brand)}`} className="btn secondary">
+              Queue ({brand})
+            </Link>
+            <Link href="/sheet-edit?tab=orders" className="btn secondary">
+              Order Sheet →
+            </Link>
           </div>
-        </>
+        </div>
       )}
 
       {status === "Hold" && (

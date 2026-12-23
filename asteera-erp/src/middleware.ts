@@ -20,4 +20,6 @@ export async function middleware(req: NextRequest) {
   return NextResponse.redirect(new URL("/login", baseUrl));
 }
 
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest\\.webmanifest|sw\\.js|icon-192\\.png|icon-512\\.png|apple-touch-icon\\.png|products/).*)"],
+};

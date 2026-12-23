@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import PwaInstallClient from "./PwaInstallClient";
 
 type QuickSearchItem = {
   id: number;
@@ -272,7 +273,8 @@ export default function AppShellClient({
                 </svg>
               </button>
 
-              <Link href="/sales/new" className="btn desktop-only-btn" style={{ padding: "6px 13px", fontSize: 12.5 }}>+ New Order</Link>
+              <PwaInstallClient compact />
+              <Link href="/sales/new" className="btn desktop-only-btn" style={{ padding: "5px 12px", fontSize: 12 }}>+ New Order</Link>
               <Link href="/sales/bulk-print" className="btn secondary desktop-only-btn" style={{ padding: "6px 13px", fontSize: 12.5 }}>Bulk Print</Link>
             </div>
           </div>
