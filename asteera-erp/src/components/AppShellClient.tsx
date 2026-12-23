@@ -62,17 +62,25 @@ function getPageTitle(pathname: string): string {
   return "";
 }
 
+type SystemStats = {
+  ram: { totalGb: number; usedGb: number; availGb: number; pct: number };
+  disk: { totalGb: number; usedGb: number; freeGb: number; pct: number };
+};
+
 export default function AppShellClient({
   brandName,
+  isAdmin = false,
   sidebar,
   children,
 }: {
   brandName: string;
+  isAdmin?: boolean;
   sidebar: ReactNode;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [sysStats, setSysStats] = useState<SystemStats | null>(null);
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(() => pathname.startsWith("/sheet-edit"));
   const [searchQ, setSearchQ] = useState("");
@@ -137,6 +145,27 @@ export default function AppShellClient({
     }, 200);
     return () => clearTimeout(timer);
   }, [searchQ]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/system-stats", { cache: "no-store" });
+        if (res.ok && active) {
+          const data = (await res.json()) as { ok?: boolean; ram?: SystemStats["ram"]; disk?: SystemStats["disk"] };
+          if (data.ok && data.ram && data.disk) {
+            setSysStats({ ram: data.ram, disk: data.disk });
+          }
+        }
+      } catch {
+        // ignore transient errors
+      }
+    };
+    load();
+    const timer = setInterval(load, 30000);
+    return () => { active = false; clearInterval(timer); };
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!open) return;
@@ -237,6 +266,18 @@ export default function AppShellClient({
             </div>
 
             <div className="topbar-actions">
+              {isAdmin && sysStats && (
+                <div
+                  className="sys-stats-pill"
+                  title={`Server RAM: ${sysStats.ram.usedGb} / ${sysStats.ram.totalGb} GB (${sysStats.ram.availGb} GB free) | Disk: ${sysStats.disk.usedGb} / ${sysStats.disk.totalGb} GB (${sysStats.disk.freeGb} GB free)`}
+                >
+                  <span className={`sys-dot ${sysStats.ram.pct >= 85 ? "bad" : sysStats.ram.pct >= 70 ? "warn" : "ok"}`} />
+                  <span>RAM <b>{sysStats.ram.usedGb}/{sysStats.ram.totalGb}G</b></span>
+                  <span className="sys-sep">·</span>
+                  <span className={`sys-dot ${sysStats.disk.pct >= 85 ? "bad" : sysStats.disk.pct >= 70 ? "warn" : "ok"}`} />
+                  <span>Disk <b>{sysStats.disk.freeGb}G</b> free</span>
+                </div>
+              )}
               <div className="desktop-search-wrap" style={{ position: "relative" }}>
                 <input
                   ref={searchInputRef}

@@ -151,7 +151,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   );
 
   return (
-    <AppShellClient brandName={brand.name} sidebar={sidebar}>
+    <AppShellClient brandName={brand.name} isAdmin={liveSession?.role?.toLowerCase() === "admin"} sidebar={sidebar}>
       {children}
     </AppShellClient>
   );
