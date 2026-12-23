@@ -37,6 +37,7 @@ function SidebarNavInner({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState("");
 
   function isHrefActive(href: string, isTopLevel = false): boolean {
     const [base, qs] = href.split("?");
@@ -59,46 +60,77 @@ function SidebarNavInner({ items }: { items: NavItem[] }) {
     setOpenGroups((prev) => ({ ...prev, [label]: !prev[label] }));
   }
 
-  return (
-    <div className="nav-menu">
-      {items.map((item) => {
-        if (item.children && item.children.length > 0) {
-          const childActive = item.children.some((c) => isHrefActive(c.href));
-          const isOpen = openGroups[item.label] ?? childActive;
-          return (
-            <div key={item.label}>
-              <button type="button" className="nav-item" onClick={() => toggle(item.label)}>
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-                  {ICONS[item.mod]}
-                </svg>
-                <span style={{ flex: 1 }}>{item.label}</span>
-                <span style={{ fontSize: 11 }}>{isOpen ? "▾" : "▸"}</span>
-              </button>
-              {isOpen && (
-                <div className="nav-sub">
-                  {item.children.map((c) => (
-                    <Link key={c.href + c.label} href={c.href} className={`nav-item${isHrefActive(c.href) ? " active" : ""}`}>
-                      <span>{c.label}</span>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        }
+  const q = filter.trim().toLowerCase();
+  const filteredItems = q
+    ? items
+        .map((item) => {
+          if (item.label.toLowerCase().includes(q)) return item;
+          if (item.children) {
+            const matchedChildren = item.children.filter((c) => c.label.toLowerCase().includes(q));
+            if (matchedChildren.length > 0) return { ...item, children: matchedChildren };
+          }
+          return null;
+        })
+        .filter((x): x is NavItem => x !== null)
+    : items;
 
-        const href = item.href ?? "/";
-        const active = isHrefActive(href, true);
-        return (
-          <Link key={href + item.label} href={href} className={`nav-item${active ? " active" : ""}`}>
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-              {ICONS[item.mod]}
-            </svg>
-            <span>{item.label}</span>
-          </Link>
-        );
-      })}
-    </div>
+  return (
+    <>
+      <div className="side-filter-wrap">
+        <input
+          type="search"
+          className="side-filter-input"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="Quick find module..."
+          aria-label="Filter navigation modules"
+        />
+      </div>
+      <div className="nav-menu">
+        {filteredItems.map((item) => {
+          if (item.children && item.children.length > 0) {
+            const childActive = item.children.some((c) => isHrefActive(c.href));
+            const isOpen = Boolean(q) || (openGroups[item.label] ?? childActive);
+            return (
+              <div key={item.label}>
+                <button type="button" className="nav-item" onClick={() => toggle(item.label)}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                    {ICONS[item.mod]}
+                  </svg>
+                  <span style={{ flex: 1 }}>{item.label}</span>
+                  <span className={`nav-chevron${isOpen ? " open" : ""}`}>▸</span>
+                </button>
+                {isOpen && (
+                  <div className="nav-sub">
+                    {item.children.map((c) => (
+                      <Link key={c.href + c.label} href={c.href} className={`nav-item${isHrefActive(c.href) ? " active" : ""}`}>
+                        <span>{c.label}</span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          const href = item.href ?? "/";
+          const active = isHrefActive(href, true);
+          return (
+            <Link key={href + item.label} href={href} className={`nav-item${active ? " active" : ""}`}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                {ICONS[item.mod]}
+              </svg>
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+        {filteredItems.length === 0 && (
+          <div style={{ padding: "12px", fontSize: 12.5, color: "rgba(203,213,225,0.7)", textAlign: "center" }}>
+            No matching modules
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

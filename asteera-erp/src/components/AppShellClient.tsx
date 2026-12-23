@@ -15,6 +15,52 @@ type QuickSearchItem = {
   pageName: string;
 };
 
+const ROUTE_TITLES: Record<string, string> = {
+  "/": "Dashboard",
+  "/product-check": "Product Check",
+  "/inventory": "Inventory",
+  "/suppliers": "Suppliers",
+  "/fabrics": "Fabric Purchase",
+  "/fabric-stock": "Fabric Stock",
+  "/purchases": "Product Purchases",
+  "/wholesale": "Wholesale",
+  "/sales": "Sales & Orders",
+  "/sales/new": "New Order (POS)",
+  "/sales/bulk-print": "Bulk Print",
+  "/website-orders": "Website Orders",
+  "/sheet-edit": "Order Sheet",
+  "/tasks": "Tasks & Follow Up",
+  "/expenses": "Expenses",
+  "/cash-flow": "Cash Flow",
+  "/p-demand": "Production Demand",
+  "/production": "Production Log",
+  "/production/fabric-need": "SKU Fabric Need",
+  "/production/daily-sewing": "Daily Sewing",
+  "/courier/returns": "Courier Returns",
+  "/courier/issues": "Courier Issues",
+  "/courier/payment-csv": "Courier Payment CSV",
+  "/marketing/automation": "Marketing Automation",
+  "/marketing/sms": "SMS Marketing",
+  "/marketing/templates": "Message Templates",
+  "/campaigns": "Campaign Tracker",
+  "/ledger": "Supplier Ledger",
+  "/wholesale-ledger": "Wholesale Ledger",
+  "/users": "Users & Roles",
+  "/settings": "Settings",
+  "/reports/profit-loss": "Profit & Loss",
+  "/reports/business-analysis": "Business Analysis",
+  "/reports/breakeven": "Break-even Calculator",
+  "/profile": "My Profile",
+};
+
+function getPageTitle(pathname: string): string {
+  if (ROUTE_TITLES[pathname]) return ROUTE_TITLES[pathname];
+  if (pathname.startsWith("/sales/")) return "Order Details";
+  if (pathname.startsWith("/purchases/")) return "Purchase Order";
+  if (pathname.startsWith("/inventory/")) return "Product Details";
+  return "";
+}
+
 export default function AppShellClient({
   brandName,
   sidebar,
@@ -32,6 +78,7 @@ export default function AppShellClient({
   const [searchResults, setSearchResults] = useState<QuickSearchItem[]>([]);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
+  const pageTitle = getPageTitle(pathname);
 
   function goBack() {
     if (typeof window !== "undefined" && window.history.length > 1) {
@@ -112,7 +159,7 @@ export default function AppShellClient({
       </nav>
       <div className="main-wrap">
         <header className="topbar">
-          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <div className="topbar-title-wrap">
             <button
               type="button"
               className="mobile-menu-btn"
@@ -127,7 +174,7 @@ export default function AppShellClient({
               onClick={() => setCollapsed((c) => !c)}
               title={collapsed ? "Show Sidebar" : "Full Screen (Hide Sidebar)"}
             >
-              {collapsed ? "☰ Menu" : "⛶ Full Screen"}
+              {collapsed ? "☰ Menu" : "⛶ Focus"}
             </button>
             {pathname !== "/" && (
               <button
@@ -141,12 +188,19 @@ export default function AppShellClient({
               </button>
             )}
             <div className="topbar-title">{brandName} ERP</div>
+            {pageTitle && (
+              <>
+                <span className="topbar-sep">/</span>
+                <span className="topbar-page">{pageTitle}</span>
+              </>
+            )}
           </div>
-          <div className="topbar-actions" style={{ gap: 8, flexWrap: "wrap" }}>
+          <div className="topbar-actions">
             <div style={{ position: "relative" }}>
               <input
                 ref={searchInputRef}
                 type="search"
+                className="topbar-search"
                 value={searchQ}
                 onFocus={() => setSearchOpen(true)}
                 onBlur={() => setTimeout(() => setSearchOpen(false), 180)}
@@ -161,8 +215,7 @@ export default function AppShellClient({
                     searchInputRef.current?.blur();
                   }
                 }}
-                placeholder="Search phone, invoice, tracking... (Ctrl+K)"
-                style={{ width: 240, padding: "5px 10px", fontSize: 12.5 }}
+                placeholder="Search phone, invoice... (Ctrl+K)"
               />
               {searchOpen && searchQ.trim().length >= 2 && (
                 <div
@@ -170,20 +223,20 @@ export default function AppShellClient({
                     position: "absolute",
                     top: "100%",
                     right: 0,
-                    width: 340,
+                    width: 350,
                     maxWidth: "90vw",
-                    maxHeight: 340,
+                    maxHeight: 360,
                     overflowY: "auto",
                     background: "#fff",
                     border: "1px solid var(--line)",
-                    borderRadius: 8,
-                    boxShadow: "0 10px 28px rgba(15,23,42,0.16)",
+                    borderRadius: 12,
+                    boxShadow: "0 14px 32px rgba(15,23,42,0.16)",
                     zIndex: 100,
-                    marginTop: 4,
+                    marginTop: 6,
                   }}
                 >
                   {searchResults.length === 0 ? (
-                    <div style={{ padding: "10px 12px", fontSize: 12.5, color: "var(--muted)" }}>No matching orders</div>
+                    <div style={{ padding: "12px 14px", fontSize: 12.5, color: "var(--muted)" }}>No matching orders</div>
                   ) : (
                     searchResults.map((r) => (
                       <Link
@@ -193,7 +246,7 @@ export default function AppShellClient({
                           display: "flex",
                           justifyContent: "space-between",
                           alignItems: "center",
-                          padding: "8px 12px",
+                          padding: "9px 14px",
                           borderBottom: "1px solid #f1f5f9",
                           textDecoration: "none",
                           color: "inherit",
@@ -206,7 +259,7 @@ export default function AppShellClient({
                         </div>
                         <div style={{ textAlign: "right" }}>
                           <span className="badge info">{r.status || "Blank"}</span><br />
-                          <small>৳{r.total}</small>
+                          <small style={{ fontWeight: 700 }}>৳{r.total}</small>
                         </div>
                       </Link>
                     ))
@@ -214,8 +267,8 @@ export default function AppShellClient({
                 </div>
               )}
             </div>
-            <Link href="/sales/new" className="btn" style={{ padding: "6px 12px", fontSize: 12.5 }}>+ New Order</Link>
-            <Link href="/sales/bulk-print" className="btn secondary" style={{ padding: "6px 12px", fontSize: 12.5 }}>Bulk Print</Link>
+            <Link href="/sales/new" className="btn" style={{ padding: "6px 13px", fontSize: 12.5 }}>+ New Order</Link>
+            <Link href="/sales/bulk-print" className="btn secondary" style={{ padding: "6px 13px", fontSize: 12.5 }}>Bulk Print</Link>
           </div>
         </header>
         <main className="main">{children}</main>
