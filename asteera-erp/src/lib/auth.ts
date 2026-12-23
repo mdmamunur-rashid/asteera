@@ -35,6 +35,22 @@ export function canAccess(s: Session | null, mod: string): boolean {
   return s.permissions.includes(mod);
 }
 
+export function extractAllowedPages(permissions: string[]): string[] {
+  return permissions
+    .filter((p) => p.startsWith("page:"))
+    .map((p) => p.slice(5).trim())
+    .filter(Boolean);
+}
+
+export function getAllowedPages(s: Session | null, allPages: string[]): string[] {
+  if (!s || s.role.toLowerCase() === "admin") return allPages;
+  const assigned = extractAllowedPages(s.permissions);
+  if (assigned.length === 0) return allPages;
+  const allowedLower = new Set(assigned.map((p) => p.toLowerCase()));
+  const filtered = allPages.filter((p) => allowedLower.has(p.toLowerCase()));
+  return filtered.length > 0 ? filtered : assigned;
+}
+
 export async function createSession(s: Session) {
   const token = await new SignJWT({ ...s })
     .setProtectedHeader({ alg: "HS256" })

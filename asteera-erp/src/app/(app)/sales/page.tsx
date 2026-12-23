@@ -1,9 +1,13 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/db";
 import DuplicatesModalClient from "@/components/DuplicatesModalClient";
 import SalesTableClient from "@/components/SalesTableClient";
+import { getAllowedPages, getSession, resolvePermissions } from "@/lib/auth";
 import { loadOrdersView } from "@/lib/sales-list";
 import { getBrandings } from "@/lib/settings";
-import { ORDER_STATUSES } from "@/lib/util";
+import { fmt, ORDER_STATUSES } from "@/lib/util";
 import { acceptDuplicate, bulkOrderAction, deleteOrder, markPrinted, sendToPathao, setOrderStatus } from "./actions";
 import { sendToOrderSheet } from "../website-orders/actions";
 
@@ -12,30 +16,46 @@ export const dynamic = "force-dynamic";
 export default async function Sales({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; from?: string; to?: string; printStatus?: string; brand?: string; courier?: string; ok?: string; error?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; from?: string; to?: string; printStatus?: string; brand?: string; courier?: string; moderator?: string; ok?: string; error?: string }>;
 }) {
-  const [{ q, status, from: rawFrom, to: rawTo, printStatus, brand, courier, ok, error }, brands] = await Promise.all([
+  const [{ q, status, from: rawFrom, to: rawTo, printStatus, brand, courier, moderator, ok, error }, brands, s] = await Promise.all([
     searchParams,
     getBrandings(),
+    getSession(),
   ]);
-  const { from, to, checkDate, countMap, totalCount, dupGroups, unacceptedDupGroups, clientRows } = await loadOrdersView({
-    q, status, from: rawFrom, to: rawTo, printStatus, brand, courier,
-  });
 
-  const brandNames = Array.from(new Set([...brands.map((b) => b.name), "Asteera", "Hayabin"])).filter(
+  const [dbUser] = s ? await db.select().from(schema.users).where(eq(schema.users.id, s.uid)).limit(1) : [];
+  const liveSession = s && dbUser
+    ? { uid: dbUser.id, name: dbUser.name, role: dbUser.role, permissions: resolvePermissions(dbUser.role, dbUser.permissions) }
+    : s;
+  const isMod = liveSession?.role?.toLowerCase() === "moderator";
+
+  const allBrandNames = Array.from(new Set([...brands.map((b) => b.name), "Asteera", "Hayabin"])).filter(
     (b) => b.toLowerCase() !== "website",
   );
+  const brandNames = getAllowedPages(liveSession, allBrandNames);
+
+  if (brand && isMod && !brandNames.some((b) => b.toLowerCase() === brand.toLowerCase())) {
+    redirect(`/sales?brand=${encodeURIComponent(brandNames[0] ?? "Asteera")}`);
+  }
+
+  const { from, to, checkDate, countMap, totalCount, dupGroups, unacceptedDupGroups, clientRows, moderatorStats } = await loadOrdersView({
+    q, status, from: rawFrom, to: rawTo, printStatus, brand, courier, moderator,
+  });
+
   const blankCount = countMap.get("") ?? 0;
   const pendingBrandIds = clientRows.filter((r) => r.status === "" || r.status === "New").map((r) => r.id);
 
-  const buildTabHref = (s?: string) => {
+  const buildTabHref = (sVal?: string, modVal?: string | null) => {
     const p = new URLSearchParams();
-    if (s) p.set("status", s);
+    if (sVal) p.set("status", sVal);
     if (from) p.set("from", from);
     if (to) p.set("to", to);
     if (printStatus) p.set("printStatus", printStatus);
     if (brand) p.set("brand", brand);
     if (courier) p.set("courier", courier);
+    const nextMod = modVal === undefined ? moderator : modVal;
+    if (nextMod) p.set("moderator", nextMod);
     if (q) p.set("q", q);
     const qs = p.toString();
     return qs ? `/sales?${qs}` : "/sales";
@@ -46,9 +66,12 @@ export default async function Sales({
     if (brand) p.set("brand", brand);
     if (courier) p.set("courier", courier);
     if (status) p.set("status", status);
+    if (moderator) p.set("moderator", moderator);
     const qs = p.toString();
     return qs ? `/sales?${qs}` : "/sales";
   })();
+
+  const rangeLabel = from && to ? `${from} to ${to}` : from ? `From ${from}` : to ? `Up to ${to}` : "All Dates";
 
   return (
     <>
@@ -57,7 +80,7 @@ export default async function Sales({
       {brand && (
         <div className="royal-bar">
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <Link href="/website-orders" className="tab">All Web Queue</Link>
+            {!isMod && <Link href="/website-orders" className="tab">All Web Queue</Link>}
             {brandNames.map((b) => (
               <Link
                 key={b}
@@ -69,21 +92,22 @@ export default async function Sales({
             ))}
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            <form action={sendToOrderSheet} style={{ margin: 0 }}>
-              <input type="hidden" name="mode" value="selected" />
-              <input type="hidden" name="targetPageName" value={brand} />
-              <input type="hidden" name="returnTo" value={returnToHref} />
-              {pendingBrandIds.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
-              <button className="btn" disabled={pendingBrandIds.length === 0}>
-                Send Pending ({pendingBrandIds.length}) → Sheet
-              </button>
-            </form>
-            <Link href={`/website-orders?site=${encodeURIComponent(brand)}`} className="btn secondary">
-              Queue ({brand})
-            </Link>
-            <Link href="/sheet-edit?tab=orders" className="btn secondary">
-              Order Sheet →
-            </Link>
+            {!isMod && (
+              <>
+                <form action={sendToOrderSheet} style={{ margin: 0 }}>
+                  <input type="hidden" name="mode" value="selected" />
+                  <input type="hidden" name="targetPageName" value={brand} />
+                  <input type="hidden" name="returnTo" value={returnToHref} />
+                  {pendingBrandIds.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
+                  <button className="btn" disabled={pendingBrandIds.length === 0}>
+                    Send Pending ({pendingBrandIds.length}) → Sheet
+                  </button>
+                </form>
+                <Link href="/sheet-edit?tab=orders" className="btn secondary">
+                  Order Sheet →
+                </Link>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -110,24 +134,25 @@ export default async function Sales({
         <Link href={buildTabHref()} className={`tab ${!status ? "active" : ""}`}>All ({totalCount})</Link>
         {(brand || blankCount > 0 || status === "BLANK") && (
           <Link href={buildTabHref("BLANK")} className={`tab ${status === "BLANK" ? "active" : ""}`}>
-            Blank / Pending ({blankCount})
+            Blank / Website ({blankCount})
           </Link>
         )}
-        {ORDER_STATUSES.map((s) => (
-          <Link key={s} href={buildTabHref(s)} className={`tab ${status === s ? "active" : ""}`}>
-            {s} ({countMap.get(s) ?? 0})
+        {ORDER_STATUSES.map((st) => (
+          <Link key={st} href={buildTabHref(st)} className={`tab ${status === st ? "active" : ""}`}>
+            {st} ({countMap.get(st) ?? 0})
           </Link>
         ))}
       </div>
 
       <div className="toolbar">
         <Link className="btn" href={brand ? `/sales/new?pageName=${encodeURIComponent(brand)}` : "/sales/new"}>+ New order / invoice</Link>
-        <Link className="btn secondary" href="/sales/bulk-print">Bulk Print Unprinted</Link>
+        {!isMod && <Link className="btn secondary" href="/sales/bulk-print">Bulk Print Unprinted</Link>}
         <DuplicatesModalClient checkDate={checkDate} groups={dupGroups} acceptAction={acceptDuplicate} deleteAction={deleteOrder} />
         <form className="toolbar" style={{ marginBottom: 0 }}>
           {status && <input type="hidden" name="status" value={status} />}
           {brand && <input type="hidden" name="brand" value={brand} />}
           {courier && <input type="hidden" name="courier" value={courier} />}
+          {moderator && <input type="hidden" name="moderator" value={moderator} />}
           <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>
             From <input type="date" name="from" defaultValue={from} />
           </label>
@@ -141,11 +166,50 @@ export default async function Sales({
           </select>
           <input name="q" placeholder="Search invoice, name, phone..." defaultValue={q} />
           <button className="btn secondary">Filter</button>
-          {(from || to || printStatus || q || status) && (
-            <Link href={brand ? `/sales?brand=${encodeURIComponent(brand)}` : "/sales"} className="btn danger" style={{ padding: "8px 12px" }}>Reset</Link>
+          {(from || to || printStatus || q || status || moderator) && (
+            <Link href={brand ? `/sales?brand=${encodeURIComponent(brand)}` : "/sales"} className="btn danger">Reset</Link>
           )}
         </form>
       </div>
+
+      {/* Moderator / Source Order Count by Date or Date Range */}
+      {moderatorStats.length > 0 && (
+        <div className="royal-bar" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--teal-dark)" }}>
+              Moderator Order Count <span className="badge info" style={{ marginLeft: 4 }}>{rangeLabel}</span>
+              {moderator && (
+                <Link href={buildTabHref(status, null)} className="link" style={{ marginLeft: 8, fontSize: 11.5 }}>
+                  Clear moderator filter ({moderator}) ×
+                </Link>
+              )}
+            </div>
+            <small style={{ color: "var(--muted)" }}>Use From / To dates above to count by date or date range · Click a name to filter</small>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {moderatorStats.map((m) => {
+              const active = moderator === m.name;
+              return (
+                <Link
+                  key={m.name}
+                  href={buildTabHref(status, active ? null : m.name)}
+                  className={`tab ${active ? "active" : ""}`}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
+                  title={`Pending Review: ${m.pendingReview} | Sent to Sheet: ${m.sentToSheet} | Total Value: ৳${fmt(m.amount)}`}
+                >
+                  <b>{m.name}:</b> {m.total}
+                  {m.pendingReview > 0 && (
+                    <span className="badge warn" style={{ padding: "0 5px", fontSize: 10 }}>
+                      {m.pendingReview} new
+                    </span>
+                  )}
+                  <span style={{ opacity: 0.75, fontSize: 10.5 }}>(৳{fmt(m.amount)})</span>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <SalesTableClient
         rows={clientRows}

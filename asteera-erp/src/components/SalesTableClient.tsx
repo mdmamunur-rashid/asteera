@@ -37,6 +37,8 @@ export type SaleRow = {
   deliveredCount: number;
   callCount: number;
   callStatus: string;
+  initiateBy?: string;
+  pageName?: string;
 };
 
 export default function SalesTableClient({
@@ -168,6 +170,12 @@ export default function SalesTableClient({
                       </button>
                     ) : (
                       <span className="badge info">{o.orderCountLabel}</span>
+                    )}
+                    {o.initiateBy && (
+                      <>
+                        {" "}
+                        <span className="badge" title="Entered by">{o.initiateBy}</span>
+                      </>
                     )}
                     {o.sameDayDup && (
                       <>

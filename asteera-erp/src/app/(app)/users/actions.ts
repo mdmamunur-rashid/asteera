@@ -22,7 +22,8 @@ export async function createUser(f: FormData) {
     redirect("/users?error=Name,+email+or+phone,+and+4%2B+char+password+required");
   }
   const perms = f.getAll("perms").map(String).filter((p) => (ALL_MODULES as readonly string[]).includes(p));
-  const finalPerms = perms.length > 0 ? perms : resolvePermissions(role, null);
+  const pages = f.getAll("allowedPages").map((p) => String(p).trim()).filter(Boolean).map((p) => `page:${p}`);
+  const finalPerms = [...(perms.length > 0 ? perms : resolvePermissions(role, null)), ...pages];
 
   try {
     await db.insert(schema.users).values({
@@ -47,6 +48,8 @@ export async function updateUserAccess(f: FormData) {
   const role = str(f, "role") || "employee";
   const status = str(f, "status") === "Inactive" ? "Inactive" : "Active";
   const perms = f.getAll("perms").map(String).filter((p) => (ALL_MODULES as readonly string[]).includes(p));
+  const pages = f.getAll("allowedPages").map((p) => String(p).trim()).filter(Boolean).map((p) => `page:${p}`);
+  const finalPerms = [...(perms.length > 0 ? perms : resolvePermissions(role, null)), ...pages];
 
   if (!id || !name || (!email && !phone)) {
     redirect("/users?error=Name+and+at+least+email+or+phone+are+required");
@@ -65,7 +68,7 @@ export async function updateUserAccess(f: FormData) {
       phone,
       role,
       status,
-      permissions: JSON.stringify(perms.length > 0 ? perms : resolvePermissions(role, null)),
+      permissions: JSON.stringify(finalPerms),
       ...(newPass.length >= 4 ? { passwordHash: await bcrypt.hash(newPass, 12) } : {}),
     }).where(eq(schema.users.id, id));
   } catch {

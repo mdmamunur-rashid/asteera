@@ -1,16 +1,20 @@
 import { redirect } from "next/navigation";
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { ALL_MODULES, canAccess, requireSession, resolvePermissions } from "@/lib/auth";
+import { ALL_MODULES, canAccess, extractAllowedPages, requireSession, resolvePermissions } from "@/lib/auth";
+import { getBrandings } from "@/lib/settings";
 import { createUser, deleteUser, updateUserAccess } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
-  const [s, { error, ok }] = await Promise.all([requireSession(), searchParams]);
+  const [s, { error, ok }, brands] = await Promise.all([requireSession(), searchParams, getBrandings()]);
   if (!canAccess(s, "users")) redirect("/");
 
   const users = await db.select().from(schema.users).orderBy(asc(schema.users.id));
+  const allPageNames = Array.from(new Set([...brands.map((b) => b.name), "Asteera", "Hayabin", "Aroni World"])).filter(
+    (b) => b.toLowerCase() !== "website",
+  );
 
   return (
     <>
@@ -42,6 +46,14 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 </label>
               ))}
             </div>
+            <small style={{ color: "var(--muted)" }}>Allowed Pages / Brands (for Moderators — leave unchecked to allow all pages):</small>
+            <div className="toolbar" style={{ marginTop: 4 }}>
+              {allPageNames.map((p) => (
+                <label key={p} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <input type="checkbox" name="allowedPages" value={p} /> <b>{p}</b>
+                </label>
+              ))}
+            </div>
           </div>
           <button className="btn">Create User</button>
         </form>
@@ -50,6 +62,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {users.map((u) => {
           const perms = resolvePermissions(u.role, u.permissions);
+          const assignedPages = extractAllowedPages(perms);
           const isSelf = u.id === s.uid;
           return (
             <div key={u.id} className="card" style={{ marginBottom: 0 }}>
@@ -98,6 +111,21 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <input type="checkbox" name="perms" value={m} defaultChecked={perms.includes(m)} /> {m}
                     </label>
                   ))}
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: 12, alignItems: "center", paddingTop: 4, borderTop: "1px dashed var(--line)" }}>
+                  <small style={{ color: "var(--teal-dark)", fontWeight: 700 }}>Allowed Pages:</small>
+                  {allPageNames.map((p) => (
+                    <label key={p} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <input
+                        type="checkbox"
+                        name="allowedPages"
+                        value={p}
+                        defaultChecked={assignedPages.some((ap) => ap.toLowerCase() === p.toLowerCase())}
+                      />{" "}
+                      <b>{p}</b>
+                    </label>
+                  ))}
+                  {assignedPages.length === 0 && <small style={{ color: "var(--muted)" }}>(All pages)</small>}
                 </div>
               </form>
               {!isSelf && (

@@ -13,6 +13,14 @@ function ordinal(n: number): string {
   return n + (s[(v - 20) % 10] || s[v] || s[0]) + " order";
 }
 
+export type ModeratorStat = {
+  name: string;
+  total: number;
+  pendingReview: number;
+  sentToSheet: number;
+  amount: number;
+};
+
 export async function loadOrdersView(params: {
   q?: string;
   status?: string;
@@ -21,6 +29,7 @@ export async function loadOrdersView(params: {
   printStatus?: string;
   brand?: string;
   courier?: string;
+  moderator?: string;
 }) {
   const from = params.from && /^\d{4}-\d{2}-\d{2}$/.test(params.from) ? params.from : "";
   const to = params.to && /^\d{4}-\d{2}-\d{2}$/.test(params.to) ? params.to : "";
@@ -36,6 +45,7 @@ export async function loadOrdersView(params: {
   if (params.printStatus === "unprinted") filters.push(isNull(schema.orders.printedAt));
   if (params.brand) filters.push(eq(schema.orders.pageName, params.brand));
   if (params.courier) filters.push(eq(schema.orders.courier, params.courier));
+  if (params.moderator) filters.push(eq(schema.orders.initiateBy, params.moderator));
   if (term) {
     filters.push(or(like(schema.orders.invoiceNo, term), like(schema.orders.customerName, term), like(schema.orders.phone, term))!);
   }
@@ -44,7 +54,11 @@ export async function loadOrdersView(params: {
   if (params.brand) baseScope.push(eq(schema.orders.pageName, params.brand));
   if (params.courier) baseScope.push(eq(schema.orders.courier, params.courier));
 
-  const [rows, statusCounts, allOrdersForPhone, checkDateOrders] = await Promise.all([
+  const modScope: SQL[] = [...baseScope];
+  if (from) modScope.push(gte(schema.orders.date, from));
+  if (to) modScope.push(lte(schema.orders.date, to));
+
+  const [rows, statusCounts, allOrdersForPhone, checkDateOrders, modRows] = await Promise.all([
     db.select().from(schema.orders)
       .where(filters.length ? and(...filters) : undefined)
       .orderBy(desc(schema.orders.id)).limit(300),
@@ -63,7 +77,24 @@ export async function loadOrdersView(params: {
       courier: schema.orders.courier,
     }).from(schema.orders).orderBy(desc(schema.orders.id)),
     db.select().from(schema.orders).where(eq(schema.orders.date, checkDate)).orderBy(desc(schema.orders.id)),
+    db.select({
+      initiateBy: schema.orders.initiateBy,
+      status: schema.orders.status,
+      total: schema.orders.total,
+    }).from(schema.orders).where(modScope.length ? and(...modScope) : undefined),
   ]);
+
+  const modMap = new Map<string, ModeratorStat>();
+  for (const r of modRows) {
+    const key = (r.initiateBy || "Unassigned").trim() || "Unassigned";
+    const cur = modMap.get(key) ?? { name: key, total: 0, pendingReview: 0, sentToSheet: 0, amount: 0 };
+    cur.total += 1;
+    if (r.status === "New") cur.pendingReview += 1;
+    else cur.sentToSheet += 1;
+    cur.amount += Number(r.total) || 0;
+    modMap.set(key, cur);
+  }
+  const moderatorStats = Array.from(modMap.values()).sort((a, b) => b.total - a.total);
 
   const countMap = new Map(statusCounts.map((r) => [r.s, Number(r.c)]));
   const totalCount = statusCounts.reduce((sum, r) => sum + Number(r.c), 0);
@@ -171,8 +202,10 @@ export async function loadOrdersView(params: {
       deliveredCount,
       callCount: o.callCount,
       callStatus: o.callStatus,
+      initiateBy: o.initiateBy,
+      pageName: o.pageName,
     };
   });
 
-  return { from, to, checkDate, countMap, totalCount, dupGroups, unacceptedDupGroups, clientRows };
+  return { from, to, checkDate, countMap, totalCount, dupGroups, unacceptedDupGroups, clientRows, moderatorStats };
 }

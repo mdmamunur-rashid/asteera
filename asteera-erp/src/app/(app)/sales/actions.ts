@@ -3,21 +3,34 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull, like, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { requireSession, extractAllowedPages, resolvePermissions } from "@/lib/auth";
 import { dispatchPathao, dispatchSteadfast } from "@/lib/integrations";
 import { nextInvoiceNo } from "@/lib/queries";
 import { last10, num, ORDER_STATUSES, parseLines, str, today } from "@/lib/util";
 
 export async function createOrder(f: FormData) {
-  await requireSession();
+  const s = await requireSession();
+  const [dbUser] = await db.select().from(schema.users).where(eq(schema.users.id, s.uid)).limit(1);
+  const liveRole = (dbUser?.role ?? s.role).toLowerCase();
+  const liveName = dbUser?.name ?? s.name;
+  const livePerms = dbUser ? resolvePermissions(dbUser.role, dbUser.permissions) : s.permissions;
+  const allowedPages = liveRole === "admin" ? [] : extractAllowedPages(livePerms);
+
   const customerName = str(f, "customerName");
+  const pageName = str(f, "pageName");
   const lines = parseLines(str(f, "lines"));
   if (!customerName || lines.length === 0) redirect("/sales/new?error=Customer+name+and+at+least+one+valid+line+required");
+
+  if (allowedPages.length > 0 && !allowedPages.some((p) => p.toLowerCase() === pageName.toLowerCase())) {
+    redirect(`/sales/new?error=${encodeURIComponent(`You only have access to enter orders for: ${allowedPages.join(", ")}`)}`);
+  }
 
   const subtotal = lines.reduce((s, l) => s + l.qty * l.price, 0);
   const delivery = num(f, "deliveryCharge"), discount = num(f, "discount");
   const total = Math.max(0, subtotal + delivery - discount);
-  const status = ORDER_STATUSES.includes(str(f, "status")) ? str(f, "status") : "Billed";
+  // Moderators always submit into their brand page as "New" for Admin/Employee preview before sending to Order Sheet
+  const isModerator = liveRole === "moderator";
+  const status = isModerator ? "New" : (ORDER_STATUSES.includes(str(f, "status")) ? str(f, "status") : "Billed");
 
   const orderDate = str(f, "date") || today();
   const phone = str(f, "phone");
@@ -25,7 +38,8 @@ export async function createOrder(f: FormData) {
   const id = await db.transaction(async (tx) => {
     const [r] = await tx.insert(schema.orders).values({
       invoiceNo: await nextInvoiceNo(), date: orderDate, customerName,
-      phone, address, district: str(f, "district"), pageName: str(f, "pageName"),
+      phone, address, district: str(f, "district"), pageName,
+      initiateBy: liveName,
       productSku: str(f, "productSku"), productNameList: str(f, "productNameList"),
       productQty: str(f, "productQty"), size: str(f, "size"), status,
       paymentMode: str(f, "paymentMode") === "Paid" ? "Paid" : "COD",
@@ -43,10 +57,14 @@ export async function createOrder(f: FormData) {
       .where(and(eq(schema.orders.date, orderDate), ne(schema.orders.id, id), like(schema.orders.phone, `%${p10.slice(-6)}`)));
     const dups = sameDay.filter((o) => last10(o.phone) === p10);
     if (dups.length > 0) {
-      dupWarn = `?warn=${encodeURIComponent(`Duplicate phone (${p10}) found on ${orderDate}: ${dups.map((d) => d.invoiceNo).join(", ")}`)}`;
+      dupWarn = `${isModerator ? "&" : "?"}warn=${encodeURIComponent(`Duplicate phone (${p10}) found on ${orderDate}: ${dups.map((d) => d.invoiceNo).join(", ")}`)}`;
     }
   }
   revalidatePath("/sales");
+  revalidatePath("/sheet-edit");
+  if (isModerator && pageName) {
+    redirect(`/sales?brand=${encodeURIComponent(pageName)}&ok=${encodeURIComponent("Order submitted for review by " + liveName)}${dupWarn}`);
+  }
   redirect(`/sales/${id}${dupWarn}`);
 }
 

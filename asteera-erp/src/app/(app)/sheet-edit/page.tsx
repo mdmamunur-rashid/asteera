@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { asc, desc, eq, inArray, like, or } from "drizzle-orm";
+import { asc, desc, eq, inArray, like, ne, or } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { DupOrder } from "@/components/DuplicatesModalClient";
 import OrderSheetClient, { type OrderSheetRow, type SkuCatalogEntry } from "@/components/OrderSheetClient";
@@ -21,8 +21,9 @@ export default async function SheetEditPage({
   const term = q ? `%${q}%` : null;
 
   if (tab === "orders") {
+    // Website orders (status = '') go directly to Order Sheet; unreviewed moderator entries (status = 'New') wait on brand pages until approved
     const [orders, allItems] = await Promise.all([
-      db.select().from(schema.orders).orderBy(desc(schema.orders.id)).limit(500),
+      db.select().from(schema.orders).where(ne(schema.orders.status, "New")).orderBy(desc(schema.orders.id)).limit(500),
       db.select({ sku: schema.items.sku, name: schema.items.name, size: schema.items.size, salePrice: schema.items.salePrice })
         .from(schema.items).orderBy(asc(schema.items.sku)),
     ]);

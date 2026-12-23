@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import AppShellClient from "@/components/AppShellClient";
 import SidebarNav, { type NavItem } from "@/components/SidebarNav";
-import { canAccess, getSession, resolvePermissions } from "@/lib/auth";
+import { canAccess, getAllowedPages, getSession, resolvePermissions } from "@/lib/auth";
 import { getBrandings, getDefaultBrand, isStandaloneMode } from "@/lib/settings";
 import { logout } from "../login/actions";
 
@@ -19,11 +19,14 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     ? { uid: dbUser.id, name: dbUser.name, role: dbUser.role, permissions: resolvePermissions(dbUser.role, dbUser.permissions) }
     : s;
 
+  const allBrandNames = brands.length > 0
+    ? brands.map((b) => b.name).filter((n) => n.toLowerCase() !== "website")
+    : ["Asteera", "Hayabin"];
+  const visibleBrandNames = getAllowedPages(liveSession, allBrandNames);
+  const isMod = liveSession?.role?.toLowerCase() === "moderator";
   const moderatorBrands = [
-    { href: "/website-orders", label: "Website" },
-    ...(brands.length > 0
-      ? brands.filter((b) => b.name.toLowerCase() !== "website").map((b) => ({ href: `/sales?brand=${encodeURIComponent(b.name)}`, label: b.name }))
-      : [{ href: "/sales?brand=Asteera", label: "Asteera" }, { href: "/sales?brand=Hayabin", label: "Hayabin" }]),
+    ...(!isMod ? [{ href: "/website-orders", label: "Website" }] : []),
+    ...visibleBrandNames.map((b) => ({ href: `/sales?brand=${encodeURIComponent(b)}`, label: b })),
   ];
 
   const NAV: NavItem[] = [
