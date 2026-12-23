@@ -71,12 +71,14 @@ export default function AppShellClient({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(() => pathname.startsWith("/sheet-edit"));
   const [searchQ, setSearchQ] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchResults, setSearchResults] = useState<QuickSearchItem[]>([]);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const pageTitle = getPageTitle(pathname);
 
@@ -90,10 +92,17 @@ export default function AppShellClient({
 
   useEffect(() => {
     setOpen(false);
+    setMobileSearchOpen(false);
     if (pathname.startsWith("/sheet-edit")) {
       setCollapsed(true);
     }
   }, [pathname]);
+
+  useEffect(() => {
+    if (mobileSearchOpen) {
+      setTimeout(() => mobileSearchRef.current?.focus(), 40);
+    }
+  }, [mobileSearchOpen]);
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
@@ -137,6 +146,32 @@ export default function AppShellClient({
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
+  const searchDropdown = searchOpen && searchQ.trim().length >= 2 && (
+    <div className="search-dropdown">
+      {searchResults.length === 0 ? (
+        <div style={{ padding: "12px 14px", fontSize: 12.5, color: "var(--muted)" }}>No matching orders</div>
+      ) : (
+        searchResults.map((r) => (
+          <Link
+            key={r.id}
+            href={`/sales/${r.id}`}
+            onClick={() => { setSearchOpen(false); setMobileSearchOpen(false); }}
+            className="search-result-row"
+          >
+            <div>
+              <b>{r.invoiceNo}</b> · {r.customerName}<br />
+              <small style={{ color: "var(--muted)" }}>{r.phone} {r.trackingNo ? `· ${r.trackingNo}` : ""}</small>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <span className="badge info">{r.status || "Blank"}</span><br />
+              <small style={{ fontWeight: 700 }}>৳{r.total}</small>
+            </div>
+          </Link>
+        ))
+      )}
+    </div>
+  );
+
   return (
     <div className="shell">
       <div className={`side-backdrop ${open ? "open" : ""}`} onClick={() => setOpen(false)} />
@@ -159,48 +194,95 @@ export default function AppShellClient({
       </nav>
       <div className="main-wrap">
         <header className="topbar">
-          <div className="topbar-title-wrap">
-            <button
-              type="button"
-              className="mobile-menu-btn"
-              aria-label="Open menu"
-              onClick={() => setOpen(true)}
-            >
-              ☰
-            </button>
-            <button
-              type="button"
-              className="desktop-side-btn"
-              onClick={() => setCollapsed((c) => !c)}
-              title={collapsed ? "Show Sidebar" : "Full Screen (Hide Sidebar)"}
-            >
-              {collapsed ? "☰ Menu" : "⛶ Focus"}
-            </button>
-            {pathname !== "/" && (
+          <div className="topbar-row">
+            <div className="topbar-title-wrap">
               <button
                 type="button"
-                className="back-nav-btn"
-                aria-label="Go back"
-                onClick={goBack}
-                title="Back to previous page"
+                className="mobile-menu-btn"
+                aria-label="Open menu"
+                onClick={() => setOpen(true)}
               >
-                ← Back
+                ☰
               </button>
-            )}
-            <div className="topbar-title">{brandName} ERP</div>
-            {pageTitle && (
-              <>
-                <span className="topbar-sep">/</span>
-                <span className="topbar-page">{pageTitle}</span>
-              </>
-            )}
+              <button
+                type="button"
+                className="desktop-side-btn"
+                onClick={() => setCollapsed((c) => !c)}
+                title={collapsed ? "Show Sidebar" : "Full Screen (Hide Sidebar)"}
+              >
+                {collapsed ? "☰ Menu" : "⛶ Focus"}
+              </button>
+              {pathname !== "/" && (
+                <button
+                  type="button"
+                  className="back-nav-btn"
+                  aria-label="Go back"
+                  onClick={goBack}
+                  title="Back to previous page"
+                >
+                  ← <span className="back-nav-label">Back</span>
+                </button>
+              )}
+              <div className="topbar-title">
+                <span className="topbar-brand-desktop">{brandName} ERP</span>
+                <span className="topbar-brand-mobile">{pageTitle || `${brandName} ERP`}</span>
+              </div>
+              {pageTitle && (
+                <>
+                  <span className="topbar-sep">/</span>
+                  <span className="topbar-page">{pageTitle}</span>
+                </>
+              )}
+            </div>
+
+            <div className="topbar-actions">
+              <div className="desktop-search-wrap" style={{ position: "relative" }}>
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  className="topbar-search"
+                  value={searchQ}
+                  onFocus={() => setSearchOpen(true)}
+                  onBlur={() => setTimeout(() => setSearchOpen(false), 180)}
+                  onChange={(e) => { setSearchQ(e.target.value); setSearchOpen(true); }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && searchQ.trim()) {
+                      e.preventDefault();
+                      setSearchOpen(false);
+                      router.push(`/sales?q=${encodeURIComponent(searchQ.trim())}`);
+                    } else if (e.key === "Escape") {
+                      setSearchOpen(false);
+                      searchInputRef.current?.blur();
+                    }
+                  }}
+                  placeholder="Search phone, invoice... (Ctrl+K)"
+                />
+                {searchDropdown}
+              </div>
+
+              <button
+                type="button"
+                className={`mobile-search-toggle${mobileSearchOpen ? " active" : ""}`}
+                aria-label="Search orders"
+                onClick={() => setMobileSearchOpen((v) => !v)}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M21 21l-4.35-4.35" />
+                </svg>
+              </button>
+
+              <Link href="/sales/new" className="btn desktop-only-btn" style={{ padding: "6px 13px", fontSize: 12.5 }}>+ New Order</Link>
+              <Link href="/sales/bulk-print" className="btn secondary desktop-only-btn" style={{ padding: "6px 13px", fontSize: 12.5 }}>Bulk Print</Link>
+            </div>
           </div>
-          <div className="topbar-actions">
-            <div style={{ position: "relative" }}>
+
+          {mobileSearchOpen && (
+            <div className="mobile-search-bar">
               <input
-                ref={searchInputRef}
+                ref={mobileSearchRef}
                 type="search"
-                className="topbar-search"
+                className="mobile-search-input"
                 value={searchQ}
                 onFocus={() => setSearchOpen(true)}
                 onBlur={() => setTimeout(() => setSearchOpen(false), 180)}
@@ -209,69 +291,54 @@ export default function AppShellClient({
                   if (e.key === "Enter" && searchQ.trim()) {
                     e.preventDefault();
                     setSearchOpen(false);
+                    setMobileSearchOpen(false);
                     router.push(`/sales?q=${encodeURIComponent(searchQ.trim())}`);
                   } else if (e.key === "Escape") {
-                    setSearchOpen(false);
-                    searchInputRef.current?.blur();
+                    setMobileSearchOpen(false);
                   }
                 }}
-                placeholder="Search phone, invoice... (Ctrl+K)"
+                placeholder="Search phone, invoice, tracking..."
               />
-              {searchOpen && searchQ.trim().length >= 2 && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: "100%",
-                    right: 0,
-                    width: 350,
-                    maxWidth: "90vw",
-                    maxHeight: 360,
-                    overflowY: "auto",
-                    background: "#fff",
-                    border: "1px solid var(--line)",
-                    borderRadius: 12,
-                    boxShadow: "0 14px 32px rgba(15,23,42,0.16)",
-                    zIndex: 100,
-                    marginTop: 6,
-                  }}
-                >
-                  {searchResults.length === 0 ? (
-                    <div style={{ padding: "12px 14px", fontSize: 12.5, color: "var(--muted)" }}>No matching orders</div>
-                  ) : (
-                    searchResults.map((r) => (
-                      <Link
-                        key={r.id}
-                        href={`/sales/${r.id}`}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          padding: "9px 14px",
-                          borderBottom: "1px solid #f1f5f9",
-                          textDecoration: "none",
-                          color: "inherit",
-                          fontSize: 12.5,
-                        }}
-                      >
-                        <div>
-                          <b>{r.invoiceNo}</b> · {r.customerName}<br />
-                          <small style={{ color: "var(--muted)" }}>{r.phone} {r.trackingNo ? `· ${r.trackingNo}` : ""}</small>
-                        </div>
-                        <div style={{ textAlign: "right" }}>
-                          <span className="badge info">{r.status || "Blank"}</span><br />
-                          <small style={{ fontWeight: 700 }}>৳{r.total}</small>
-                        </div>
-                      </Link>
-                    ))
-                  )}
-                </div>
-              )}
+              {searchDropdown}
             </div>
-            <Link href="/sales/new" className="btn" style={{ padding: "6px 13px", fontSize: 12.5 }}>+ New Order</Link>
-            <Link href="/sales/bulk-print" className="btn secondary" style={{ padding: "6px 13px", fontSize: 12.5 }}>Bulk Print</Link>
-          </div>
+          )}
         </header>
+
         <main className="main">{children}</main>
+
+        {/* Mobile Bottom Navigation Bar */}
+        <nav className="mobile-bottom-nav noprint" aria-label="Mobile quick navigation">
+          <Link href="/" className={`mbn-item${pathname === "/" ? " active" : ""}`}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" />
+            </svg>
+            <span>Home</span>
+          </Link>
+          <Link href="/sales" className={`mbn-item${pathname === "/sales" ? " active" : ""}`}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M6 2h12v20l-3-2-3 2-3-2-3 2V2z" /><path d="M9 7h6M9 11h6" />
+            </svg>
+            <span>Orders</span>
+          </Link>
+          <Link href="/sales/new" className={`mbn-item mbn-cta${pathname === "/sales/new" ? " active" : ""}`}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            <span>New</span>
+          </Link>
+          <Link href="/sheet-edit?tab=orders" className={`mbn-item${pathname.startsWith("/sheet-edit") ? " active" : ""}`}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18" />
+            </svg>
+            <span>Sheet</span>
+          </Link>
+          <button type="button" className={`mbn-item${open ? " active" : ""}`} onClick={() => setOpen(true)}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+            <span>Modules</span>
+          </button>
+        </nav>
       </div>
     </div>
   );
