@@ -19,9 +19,55 @@ type CartItem = {
   sku: string;
   name: string;
   size: string;
+  imageUrl: string;
   qty: number;
   price: number;
 };
+
+const BN_DIGITS: Record<string, string> = {
+  "০": "0", "১": "1", "২": "2", "৩": "3", "৪": "4",
+  "৫": "5", "৬": "6", "৭": "7", "৮": "8", "৯": "9",
+};
+
+function bnToEnDigits(s: string): string {
+  return s.replace(/[০-৯]/g, (ch) => BN_DIGITS[ch] ?? ch);
+}
+
+const BN_DISTRICT_HINTS: [string, string][] = [
+  // Check major districts FIRST so village names (e.g. মগবাজার in কক্সবাজার) never override an explicit district
+  ["কক্সবাজার", "Cox's Bazar"], ["চট্টগ্রাম", "Chattogram"], ["চিটাগাং", "Chattogram"],
+  ["সিলেট", "Sylhet"], ["রাজশাহী", "Rajshahi"], ["খুলনা", "Khulna"], ["বরিশাল", "Barishal"],
+  ["রংপুর", "Rangpur"], ["ময়মনসিংহ", "Mymensingh"], ["ময়মনসিংহ", "Mymensingh"],
+  ["কুমিল্লা", "Cumilla"], ["গাজীপুর", "Gazipur"], ["নারায়ণগঞ্জ", "Narayanganj"],
+  ["নারায়ণগঞ্জ", "Narayanganj"], ["বগুড়া", "Bogura"], ["বগুড়া", "Bogura"],
+  ["যশোর", "Jashore"], ["নোয়াখালী", "Noakhali"], ["নোয়াখালী", "Noakhali"],
+  ["ফেনী", "Feni"], ["টাঙ্গাইল", "Tangail"], ["ব্রাহ্মণবাড়িয়া", "Brahmanbaria"],
+  ["দিনাজপুর", "Dinajpur"], ["পাবনা", "Pabna"], ["কুষ্টিয়া", "Kushtia"],
+  ["ফরিদপুর", "Faridpur"], ["নরসিংদী", "Narsingdi"], ["মানিকগঞ্জ", "Manikganj"],
+  ["মুন্সিগঞ্জ", "Munshiganj"], ["কিশোরগঞ্জ", "Kishoreganj"], ["জামালপুর", "Jamalpur"],
+  ["সিরাজগঞ্জ", "Sirajganj"], ["নওগাঁ", "Naogaon"], ["নাটোর", "Natore"],
+  ["সাতক্ষীরা", "Satkhira"], ["চাঁদপুর", "Chandpur"], ["লক্ষ্মীপুর", "Lakshmipur"],
+  ["হবিগঞ্জ", "Habiganj"], ["মৌলভীবাজার", "Moulvibazar"], ["সুনামগঞ্জ", "Sunamganj"],
+  ["পটুয়াখালী", "Patuakhali"], ["ভোলা", "Bhola"], ["চকরিয়া", "Cox's Bazar"], ["চকরিয়া", "Cox's Bazar"],
+  ["ঢাকা", "Dhaka"], ["উত্তরা", "Dhaka"], ["মিরপুর", "Dhaka"], ["ধানমন্ডি", "Dhaka"],
+  ["গুলশান", "Dhaka"], ["বনানী", "Dhaka"], ["মোহাম্মদপুর", "Dhaka"], ["বসুন্ধরা", "Dhaka"],
+  ["ফকিরাপুল", "Dhaka"], ["মতিঝিল", "Dhaka"], ["বাড্ডা", "Dhaka"], ["রামপুরা", "Dhaka"],
+  ["খিলগাঁও", "Dhaka"], ["বনশ্রী", "Dhaka"], ["মালিবাগ", "Dhaka"], ["মগবাজার", "Dhaka"],
+  ["যাত্রাবাড়ী", "Dhaka"], ["যাত্রাবাড়ি", "Dhaka"], ["সাভার", "Dhaka"], ["কেরানীগঞ্জ", "Dhaka"],
+];
+
+function detectDistrictBnEn(text: string): string {
+  const en = detectDistrict(text);
+  if (en) return en;
+  for (const [bn, dist] of BN_DISTRICT_HINTS) {
+    if (text.includes(bn)) return dist;
+  }
+  return "";
+}
+
+function stripLeadingDecor(line: string): string {
+  return line.replace(/^[\s•·\-*▪▫►▶✅✔📌👤📞📱📍🏠📝👉⭐🔹🔸]+/u, "").trim();
+}
 
 export default function POSOrderClient({
   products,
@@ -39,6 +85,7 @@ export default function POSOrderClient({
   const [search, setSearch] = useState("");
   const [quickSkuQuery, setQuickSkuQuery] = useState("");
   const [quickOpen, setQuickOpen] = useState(false);
+  const [showMobileCatalog, setShowMobileCatalog] = useState(false);
   const [category, setCategory] = useState("All");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customerName, setCustomerName] = useState("");
@@ -55,38 +102,127 @@ export default function POSOrderClient({
   const [note, setNote] = useState("");
   const [orderDate, setOrderDate] = useState(defaultDate);
   const [smartPaste, setSmartPaste] = useState("");
+  const [pasteSummary, setPasteSummary] = useState("");
 
   function applySmartPaste(raw: string) {
     setSmartPaste(raw);
-    if (!raw.trim()) return;
-    const phoneMatch = raw.match(/(?:\+?88[-\s]?)?(01[3-9]\d[\d\s-]{7,10})/);
-    if (phoneMatch) {
-      const cleanPhone = phoneMatch[1].replace(/\D/g, "");
-      if (cleanPhone.length >= 11) setPhone(cleanPhone.slice(0, 11));
+    if (!raw.trim()) {
+      setPasteSummary("");
+      return;
     }
-    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+    const normalized = bnToEnDigits(raw);
+    const filled: string[] = [];
+
+    // 1. Extract Bangladesh mobile number (handles Bangla digits, +88, spaces, dashes)
+    const phoneMatch = normalized.match(/(?:\+?880?1|01)[3-9][\d\s-]{8,12}/);
+    let foundPhone = "";
+    if (phoneMatch) {
+      let digits = phoneMatch[0].replace(/\D/g, "");
+      if (digits.startsWith("880")) digits = "0" + digits.slice(3);
+      else if (digits.startsWith("88")) digits = digits.slice(2);
+      if (digits.length >= 11) {
+        foundPhone = digits.slice(0, 11);
+        setPhone(foundPhone);
+        filled.push("Phone");
+      }
+    }
+
+    // 2. Parse line-by-line (supports both English and Bangla labels + ":" or "ঃ" or "-" or "=")
+    const rawLines = normalized.split(/\r?\n/).map(stripLeadingDecor).filter(Boolean);
+    const SEP = "\\s*[:ঃ\\-–—=]+\\s*";
+    const nameRe = new RegExp(`^(?:customer\\s*name|full\\s*name|name|customer|গ্রাহকের\\s*নাম|কাস্টমারের\\s*নাম|কাস্টমার\\s*নাম|কাস্টমার|গ্রাহক|নাম)${SEP}(.+)$`, "i");
+    const phoneRe = new RegExp(`^(?:phone\\s*number|mobile\\s*number|phone|mobile|contact|cell|number|ফোন\\s*নাম্বার|মোবাইল\\s*নাম্বার|ফোন\\s*নং|মোবাইল\\s*নং|মোবাইল|ফোন|নাম্বার|নং)${SEP}(.+)$`, "i");
+    const addrRe = new RegExp(`^(?:delivery\\s*address|shipping\\s*address|full\\s*address|address|location|area|ডেলিভারি\\s*ঠিকানা|সম্পূর্ণ\\s*ঠিকানা|ঠিকানা|এড্রেস|অ্যাড্রেস|লোকেশন|এলাকা|বাসা)${SEP}(.+)$`, "i");
+    const distRe = new RegExp(`^(?:district|city|জেলা)${SEP}(.+)$`, "i");
+    const thanaRe = new RegExp(`^(?:thana|upazila|থানা|উপজেলা)${SEP}(.+)$`, "i");
+    const villageRe = new RegExp(`^(?:village|road|house|গ্রাম|রোড|পোস্ট)${SEP}(.+)$`, "i");
+    const noteRe = new RegExp(`^(?:note|notes|remark|remarks|instruction|নোট|মন্তব্য|বিশেষ\\s*নির্দেশনা)${SEP}(.+)$`, "i");
+    const paidRe = new RegExp(`^(?:advance|prepaid|paid|অ্যাডভান্স|এডভান্স|অগ্রিম|পেইড)${SEP}(\\d+(?:\\.\\d+)?)`, "i");
+    const deliveryRe = new RegExp(`^(?:delivery\\s*charge|delivery|shipping|ডেলিভারি\\s*চার্জ|ডেলিভারি)${SEP}(\\d+(?:\\.\\d+)?)`, "i");
+    const skipPriceRe = new RegExp(`^(?:total|grand\\s*total|subtotal|price|amount|borka|abaya|hijab|dress|product|qty|quantity|size|মোট|টোটাল|দাম|বোরকা|আবায়া|হিজাব|সাইজ|পরিমাণ)${SEP}.+$`, "i");
+
     let parsedName = "";
-    let parsedAddr = "";
-    let parsedNote = "";
-    for (const line of lines) {
-      const lower = line.toLowerCase();
-      if (/^(name|customer|নাম)\s*[:\-–]/i.test(lower)) {
-        parsedName = line.replace(/^(name|customer|নাম)\s*[:\-–]\s*/i, "").trim();
-      } else if (/^(address|location|ঠিকানা|এলাকা)\s*[:\-–]/i.test(lower)) {
-        parsedAddr = line.replace(/^(address|location|ঠিকানা|এলাকা)\s*[:\-–]\s*/i, "").trim();
-      } else if (/^(note|notes|নোট)\s*[:\-–]/i.test(lower)) {
-        parsedNote = line.replace(/^(note|notes|নোট)\s*[:\-–]\s*/i, "").trim();
-      } else if (!/(?:\+?88)?01[3-9]\d{8}/.test(line.replace(/[\s-]/g, ""))) {
-        if (!parsedName && line.length <= 40 && !detectDistrict(line)) {
+    let explicitDistrict = "";
+    let villageVal = "";
+    let thanaVal = "";
+    let districtVal = "";
+    const addrParts: string[] = [];
+    const noteParts: string[] = [];
+
+    for (const line of rawLines) {
+      let m: RegExpMatchArray | null;
+      if ((m = line.match(nameRe))) {
+        parsedName = m[1].trim();
+      } else if ((m = line.match(phoneRe))) {
+        const digits = m[1].replace(/\D/g, "");
+        if (!foundPhone && digits.length >= 10) {
+          foundPhone = digits.startsWith("880") ? "0" + digits.slice(3, 13) : digits.startsWith("0") ? digits.slice(0, 11) : "0" + digits.slice(0, 10);
+          setPhone(foundPhone);
+          filled.push("Phone");
+        }
+      } else if ((m = line.match(distRe))) {
+        districtVal = m[1].trim();
+        explicitDistrict = detectDistrictBnEn(districtVal) || districtVal;
+      } else if ((m = line.match(thanaRe))) {
+        thanaVal = m[1].trim();
+      } else if ((m = line.match(villageRe))) {
+        villageVal = m[1].trim();
+      } else if ((m = line.match(addrRe))) {
+        addrParts.push(m[1].trim());
+      } else if ((m = line.match(noteRe))) {
+        noteParts.push(m[1].trim());
+      } else if ((m = line.match(paidRe))) {
+        const val = Number(m[1]);
+        if (Number.isFinite(val) && val > 0) {
+          setPaid(val);
+          filled.push("Advance");
+        }
+      } else if ((m = line.match(deliveryRe))) {
+        const val = Number(m[1]);
+        if (Number.isFinite(val) && val >= 0) {
+          setDeliveryTouched(true);
+          setDeliveryCharge(val);
+          filled.push("Delivery");
+        }
+      } else if (skipPriceRe.test(line)) {
+        // Ignore product price / total summary lines so they don't pollute Address
+        continue;
+      } else {
+        // Fallback for unlabeled lines (skip pure phone lines)
+        const onlyDigits = line.replace(/[\s+\-()]/g, "");
+        if (/^(?:88)?01[3-9]\d{8}$/.test(onlyDigits)) continue;
+        if (!parsedName && line.length <= 42 && !detectDistrictBnEn(line) && !/\d{3,}/.test(line)) {
           parsedName = line;
-        } else if (!parsedAddr) {
-          parsedAddr = line;
+        } else {
+          addrParts.push(line);
         }
       }
     }
-    if (parsedName) setCustomerName(parsedName);
-    if (parsedAddr) handleAddressChange(parsedAddr);
-    if (parsedNote) setNote(parsedNote);
+
+    if (parsedName) {
+      setCustomerName(parsedName);
+      filled.push("Name");
+    }
+    const orderedAddr = [villageVal, ...addrParts, thanaVal, districtVal].filter(Boolean).join(", ").trim();
+    if (orderedAddr) {
+      setAddress(orderedAddr);
+      filled.push("Address");
+    }
+    const finalDist = explicitDistrict || detectDistrictBnEn(orderedAddr || normalized);
+    if (finalDist) {
+      setDistrict(finalDist);
+      filled.push("District");
+      if (!deliveryTouched) {
+        setDeliveryCharge(finalDist.toLowerCase().includes("dhaka") ? 70 : 130);
+      }
+    }
+    if (noteParts.length > 0) {
+      setNote(noteParts.join(" · "));
+      filled.push("Note");
+    }
+
+    setPasteSummary(filled.length > 0 ? `Auto-filled: ${Array.from(new Set(filled)).join(", ")}` : "");
   }
 
   const fmt = (n: number) => new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 }).format(n);
@@ -110,6 +246,13 @@ export default function POSOrderClient({
     });
   }, [products, category, search]);
 
+  const quickFiltered = useMemo(() => {
+    const q = quickSkuQuery.trim().toLowerCase();
+    return products
+      .filter((p) => !q || p.sku.toLowerCase().includes(q) || p.name.toLowerCase().includes(q) || p.size.toLowerCase().includes(q))
+      .slice(0, 40);
+  }, [products, quickSkuQuery]);
+
   const cartQtyById = useMemo(() => {
     const m = new Map<number, number>();
     for (const c of cart) m.set(c.itemId, c.qty);
@@ -122,7 +265,7 @@ export default function POSOrderClient({
       if (idx >= 0) {
         return prev.map((c, i) => (i === idx ? { ...c, qty: c.qty + 1 } : c));
       }
-      return [...prev, { itemId: p.id, sku: p.sku, name: p.name, size: p.size, qty: 1, price: p.salePrice }];
+      return [...prev, { itemId: p.id, sku: p.sku, name: p.name, size: p.size, imageUrl: p.imageUrl, qty: 1, price: p.salePrice }];
     });
   }
 
@@ -140,7 +283,7 @@ export default function POSOrderClient({
 
   function handleAddressChange(val: string) {
     setAddress(val);
-    const detected = detectDistrict(val);
+    const detected = detectDistrictBnEn(val);
     if (detected) {
       setDistrict(detected);
       if (!deliveryTouched) {
@@ -152,16 +295,72 @@ export default function POSOrderClient({
   const subtotal = cart.reduce((s, c) => s + c.qty * c.price, 0);
   const total = Math.max(0, subtotal + deliveryCharge - discount);
   const due = Math.max(0, total - paid);
-
   const serializedLines = JSON.stringify(cart.map((c) => ({ itemId: c.itemId, qty: c.qty, price: c.price })));
 
+  const renderProductGrid = (maxHeight: string) => (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(138px, 1fr))", gap: 8, maxHeight, overflowY: "auto", paddingRight: 2 }}>
+      {filteredProducts.map((p) => {
+        const inCartQty = cartQtyById.get(p.id) ?? 0;
+        return (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => addToCart(p)}
+            style={{
+              textAlign: "left",
+              padding: 8,
+              borderRadius: 9,
+              border: inCartQty > 0 ? "2px solid var(--primary)" : "1px solid var(--line)",
+              background: inCartQty > 0 ? "var(--primary-soft)" : "#fff",
+              cursor: "pointer",
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+              position: "relative",
+            }}
+          >
+            {inCartQty > 0 && (
+              <span className="badge ok" style={{ position: "absolute", top: 6, right: 6, fontSize: 10.5 }}>
+                ×{inCartQty}
+              </span>
+            )}
+            {p.imageUrl ? (
+              <img
+                src={p.imageUrl}
+                alt={p.name}
+                loading="lazy"
+                style={{ width: "100%", height: 86, objectFit: "cover", borderRadius: 6, background: "#f8f5ef" }}
+              />
+            ) : (
+              <div style={{ width: "100%", height: 86, borderRadius: 6, background: "#f3efe6", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--muted)", fontSize: 11.5, fontWeight: 700 }}>
+                {p.sku}
+              </div>
+            )}
+            <div style={{ fontSize: 10.5, color: "var(--muted)", fontWeight: 700 }}>{p.sku}{p.size ? ` · ${p.size}` : ""}</div>
+            <div style={{ fontSize: 12, fontWeight: 600, lineHeight: 1.25, color: "var(--text)" }}>{p.name}</div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto" }}>
+              <b style={{ color: "var(--primary-dark)", fontSize: 13 }}>৳{fmt(p.salePrice)}</b>
+              <small style={{ color: p.stock > 0 ? "#15803d" : "#991b1b", fontWeight: 600, fontSize: 10.5 }}>
+                {p.stock}
+              </small>
+            </div>
+          </button>
+        );
+      })}
+      {filteredProducts.length === 0 && (
+        <div style={{ gridColumn: "1 / -1", textAlign: "center", padding: 24, color: "var(--muted)" }}>
+          No matching products found.
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.35fr) minmax(320px, 1fr)", gap: 16, alignItems: "start" }}>
-      {/* LEFT: POS Product Catalog */}
-      <div className="card" style={{ padding: 14 }}>
-        <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+    <div className="pos-layout">
+      {/* LEFT (Desktop only): Visual POS Product Catalog */}
+      <div className="card pos-catalog-desktop">
+        <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
           <input
-            autoFocus
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
@@ -175,8 +374,8 @@ export default function POSOrderClient({
                 }
               }
             }}
-            placeholder="Scan SKU or search product name / size (Press Enter to add)..."
-            style={{ flex: 1, minWidth: 220, padding: "10px 12px", fontSize: 14 }}
+            placeholder="Scan SKU or search product / size (Enter to add)..."
+            style={{ flex: 1 }}
           />
           {search && (
             <button type="button" className="btn secondary" onClick={() => setSearch("")}>Clear</button>
@@ -184,7 +383,7 @@ export default function POSOrderClient({
         </div>
 
         {categories.length > 2 && (
-          <div className="tabs" style={{ marginBottom: 12 }}>
+          <div className="tabs">
             {categories.map((cat) => (
               <button
                 key={cat}
@@ -199,64 +398,11 @@ export default function POSOrderClient({
           </div>
         )}
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10, maxHeight: "68vh", overflowY: "auto", paddingRight: 4 }}>
-          {filteredProducts.map((p) => {
-            const inCartQty = cartQtyById.get(p.id) ?? 0;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => addToCart(p)}
-                style={{
-                  textAlign: "left",
-                  padding: 10,
-                  borderRadius: 8,
-                  border: inCartQty > 0 ? "2px solid var(--primary)" : "1px solid var(--line)",
-                  background: inCartQty > 0 ? "#eff6ff" : "#fff",
-                  cursor: "pointer",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
-                  position: "relative",
-                }}
-              >
-                {inCartQty > 0 && (
-                  <span className="badge ok" style={{ position: "absolute", top: 6, right: 6, fontSize: 11 }}>
-                    ×{inCartQty}
-                  </span>
-                )}
-                {p.imageUrl ? (
-                  <img
-                    src={p.imageUrl}
-                    alt={p.name}
-                    style={{ width: "100%", height: 92, objectFit: "cover", borderRadius: 6, background: "#f8fafc" }}
-                  />
-                ) : (
-                  <div style={{ width: "100%", height: 92, borderRadius: 6, background: "#f1f5f9", display: "flex", alignItems: "center", justifyContent: "center", color: "#94a3b8", fontSize: 12 }}>
-                    {p.sku}
-                  </div>
-                )}
-                <div style={{ fontSize: 11, color: "var(--muted)", fontWeight: 700 }}>{p.sku} {p.size ? `· ${p.size}` : ""}</div>
-                <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.25, color: "#0f172a" }}>{p.name}</div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto" }}>
-                  <b style={{ color: "var(--primary)", fontSize: 14 }}>৳ {fmt(p.salePrice)}</b>
-                  <small style={{ color: p.stock > 0 ? "#15803d" : "#b91c1c", fontWeight: 600 }}>
-                    Stock: {p.stock}
-                  </small>
-                </div>
-              </button>
-            );
-          })}
-          {filteredProducts.length === 0 && (
-            <div style={{ gridColumn: "1 / -1", textAlign: "center", padding: 32, color: "var(--muted)" }}>
-              No matching products found.
-            </div>
-          )}
-        </div>
+        {renderProductGrid("68vh")}
       </div>
 
-      {/* RIGHT: Live Cart & Checkout */}
-      <form action={createAction} className="card" style={{ padding: 14 }}>
+      {/* RIGHT (Full-page on Mobile): Live Cart, Image SKU Search, Magic Message & Checkout */}
+      <form action={createAction} className="card pos-checkout-panel">
         <input type="hidden" name="lines" value={serializedLines} />
         <input type="hidden" name="district" value={district} />
         <input type="hidden" name="productSku" value={cart.map((c) => c.sku).join(", ")} />
@@ -264,28 +410,36 @@ export default function POSOrderClient({
         <input type="hidden" name="productQty" value={cart.map((c) => String(c.qty)).join(", ")} />
         <input type="hidden" name="size" value={cart.map((c) => c.size).filter(Boolean).join(" / ")} />
 
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+        {/* Header */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
           <h3 style={{ margin: 0 }}>Order Cart ({cart.reduce((s, c) => s + c.qty, 0)} items)</h3>
-          {cart.length > 0 && (
-            <button type="button" className="link" onClick={() => setCart([])} style={{ color: "#dc2626" }}>Clear Cart</button>
-          )}
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <button
+              type="button"
+              className="btn secondary pos-mobile-catalog-btn"
+              onClick={() => setShowMobileCatalog((v) => !v)}
+            >
+              {showMobileCatalog ? "Hide Catalog" : "Visual Catalog"}
+            </button>
+            {cart.length > 0 && (
+              <button type="button" className="link" onClick={() => setCart([])}>Clear</button>
+            )}
+          </div>
         </div>
 
-        {/* Quick SKU / Product Auto-Search Dropdown */}
+        {/* Image-Rich Quick SKU / Product Search (Works great on both Mobile & Desktop!) */}
         <div style={{ position: "relative", marginBottom: 10 }}>
           <input
-            type="text"
+            type="search"
             value={quickSkuQuery}
             onFocus={() => setQuickOpen(true)}
-            onBlur={() => setTimeout(() => setQuickOpen(false), 160)}
+            onBlur={() => setTimeout(() => setQuickOpen(false), 180)}
             onChange={(e) => { setQuickSkuQuery(e.target.value); setQuickOpen(true); }}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                const q = quickSkuQuery.trim().toLowerCase();
-                const list = products.filter((p) => !q || p.sku.toLowerCase().includes(q) || p.name.toLowerCase().includes(q) || p.size.toLowerCase().includes(q));
-                if (list.length > 0) {
-                  addToCart(list[0]);
+                if (quickFiltered.length > 0) {
+                  addToCart(quickFiltered[0]);
                   setQuickSkuQuery("");
                   setQuickOpen(false);
                 }
@@ -293,42 +447,93 @@ export default function POSOrderClient({
                 setQuickOpen(false);
               }
             }}
-            placeholder="Type SKU or product name to select..."
-            style={{ width: "100%", padding: "8px 10px", fontSize: 13 }}
+            placeholder="Search SKU, product name, or size (with image preview)..."
+            style={{ width: "100%", minHeight: 38 }}
           />
           {quickOpen && (
-            <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 40, maxHeight: 220, overflowY: "auto", background: "#fff", border: "1px solid var(--line)", borderRadius: 6, boxShadow: "0 8px 24px rgba(15,23,42,0.14)" }}>
-              {products
-                .filter((p) => {
-                  const q = quickSkuQuery.trim().toLowerCase();
-                  return !q || p.sku.toLowerCase().includes(q) || p.name.toLowerCase().includes(q) || p.size.toLowerCase().includes(q);
+            <div className="pos-sku-dropdown">
+              {quickFiltered.length === 0 ? (
+                <div style={{ padding: 14, textAlign: "center", color: "var(--muted)", fontSize: 12.5 }}>
+                  No matching SKU or product
+                </div>
+              ) : (
+                quickFiltered.map((p) => {
+                  const inCart = cartQtyById.get(p.id) ?? 0;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="pos-sku-option"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        addToCart(p);
+                        setQuickSkuQuery("");
+                        setQuickOpen(false);
+                      }}
+                    >
+                      {p.imageUrl ? (
+                        <img src={p.imageUrl} alt={p.name} className="pos-sku-thumb" />
+                      ) : (
+                        <div className="pos-sku-thumb pos-sku-thumb-empty">{p.sku}</div>
+                      )}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: 12.5, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {p.sku} — {p.name}
+                        </div>
+                        <div style={{ fontSize: 11, color: "var(--muted)", display: "flex", gap: 8, marginTop: 2 }}>
+                          {p.size && <span>Size: {p.size}</span>}
+                          <span style={{ color: p.stock > 0 ? "#15803d" : "#991b1b", fontWeight: 600 }}>Stock: {p.stock}</span>
+                          {inCart > 0 && <span className="badge ok" style={{ padding: "0 6px", fontSize: 10 }}>In cart ×{inCart}</span>}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: "right", flexShrink: 0 }}>
+                        <b style={{ color: "var(--primary-dark)", fontSize: 13 }}>৳{fmt(p.salePrice)}</b>
+                        <div style={{ fontSize: 10.5, color: "var(--teal)", fontWeight: 700 }}>+ Add</div>
+                      </div>
+                    </button>
+                  );
                 })
-                .slice(0, 35)
-                .map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      addToCart(p);
-                      setQuickSkuQuery("");
-                      setQuickOpen(false);
-                    }}
-                    style={{ display: "flex", justifyContent: "space-between", width: "100%", textAlign: "left", padding: "7px 10px", fontSize: 12.5, border: "none", borderBottom: "1px solid #f1f5f9", background: "#fff", cursor: "pointer" }}
-                  >
-                    <span><b>{p.sku}</b> — {p.name} {p.size}</span>
-                    <span style={{ color: "var(--primary)", fontWeight: 600 }}>৳{fmt(p.salePrice)}</span>
-                  </button>
-                ))}
+              )}
             </div>
           )}
         </div>
 
+        {/* Optional Mobile Expandable Visual Catalog */}
+        {showMobileCatalog && (
+          <div className="pos-mobile-catalog-drawer">
+            <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter catalog..."
+                style={{ flex: 1 }}
+              />
+              {search && <button type="button" className="btn secondary" onClick={() => setSearch("")}>Clear</button>}
+            </div>
+            {categories.length > 2 && (
+              <div className="tabs">
+                {categories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`tab ${category === cat ? "active" : ""}`}
+                    onClick={() => setCategory(cat)}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            )}
+            {renderProductGrid("42vh")}
+          </div>
+        )}
+
         {/* Cart Items */}
-        <div style={{ maxHeight: 220, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, marginBottom: 12 }}>
+        <div style={{ maxHeight: 230, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 8, marginBottom: 10 }}>
           {cart.length === 0 ? (
-            <div style={{ padding: 20, textAlign: "center", color: "var(--muted)", fontSize: 13 }}>
-              Click products on the left to add them to the order.
+            <div style={{ padding: 16, textAlign: "center", color: "var(--muted)", fontSize: 12.5 }}>
+              Search SKU above or tap a product to add it to the order.
             </div>
           ) : (
             <table style={{ fontSize: 12 }}>
@@ -336,29 +541,36 @@ export default function POSOrderClient({
                 <tr>
                   <th>Item</th>
                   <th style={{ width: 92 }}>Qty</th>
-                  <th style={{ width: 78 }}>Price</th>
-                  <th style={{ width: 72 }}>Total</th>
-                  <th style={{ width: 28 }} />
+                  <th style={{ width: 74 }}>Price</th>
+                  <th style={{ width: 68 }}>Total</th>
+                  <th style={{ width: 24 }} />
                 </tr>
               </thead>
               <tbody>
                 {cart.map((c) => (
                   <tr key={c.itemId}>
                     <td>
-                      <b>{c.name}</b><br />
-                      <small style={{ color: "var(--muted)" }}>{c.sku} {c.size}</small>
+                      <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                        {c.imageUrl && (
+                          <img src={c.imageUrl} alt={c.name} style={{ width: 32, height: 32, objectFit: "cover", borderRadius: 5, flexShrink: 0 }} />
+                        )}
+                        <div>
+                          <b>{c.name}</b><br />
+                          <small style={{ color: "var(--muted)" }}>{c.sku} {c.size}</small>
+                        </div>
+                      </div>
                     </td>
                     <td>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                        <button type="button" className="btn secondary" style={{ padding: "2px 7px" }} onClick={() => updateQty(c.itemId, c.qty - 1)}>-</button>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                        <button type="button" className="btn secondary" style={{ padding: "2px 7px", minHeight: 26 }} onClick={() => updateQty(c.itemId, c.qty - 1)}>-</button>
                         <input
                           type="number"
                           min={1}
                           value={c.qty}
                           onChange={(e) => updateQty(c.itemId, Math.max(1, Number(e.target.value) || 1))}
-                          style={{ width: 40, textAlign: "center", padding: "2px 4px", fontSize: 12 }}
+                          style={{ width: 36, textAlign: "center", padding: "2px", fontSize: 12 }}
                         />
-                        <button type="button" className="btn secondary" style={{ padding: "2px 7px" }} onClick={() => updateQty(c.itemId, c.qty + 1)}>+</button>
+                        <button type="button" className="btn secondary" style={{ padding: "2px 7px", minHeight: 26 }} onClick={() => updateQty(c.itemId, c.qty + 1)}>+</button>
                       </div>
                     </td>
                     <td>
@@ -367,12 +579,12 @@ export default function POSOrderClient({
                         step="any"
                         value={c.price}
                         onChange={(e) => updatePrice(c.itemId, Number(e.target.value) || 0)}
-                        style={{ width: 68, padding: "2px 4px", fontSize: 12 }}
+                        style={{ width: 64, padding: "2px 4px", fontSize: 12 }}
                       />
                     </td>
                     <td><b>৳{fmt(c.qty * c.price)}</b></td>
                     <td>
-                      <button type="button" className="link" style={{ color: "#dc2626" }} onClick={() => updateQty(c.itemId, 0)}>×</button>
+                      <button type="button" className="link" onClick={() => updateQty(c.itemId, 0)}>×</button>
                     </td>
                   </tr>
                 ))}
@@ -381,23 +593,36 @@ export default function POSOrderClient({
           )}
         </div>
 
-        {/* Smart Paste Parser */}
+        {/* Magic Message Smart Paste (Bangla + English) */}
         <div style={{ marginBottom: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+            <small style={{ fontWeight: 700, color: "var(--teal-dark)" }}>
+              Magic Message (Bangla / English)
+            </small>
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              {pasteSummary && <span className="badge ok">{pasteSummary}</span>}
+              {smartPaste && (
+                <button type="button" className="link" style={{ fontSize: 11.5 }} onClick={() => { setSmartPaste(""); setPasteSummary(""); }}>
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
           <textarea
             rows={2}
             value={smartPaste}
             onChange={(e) => applySmartPaste(e.target.value)}
-            placeholder="Smart Paste: Paste WhatsApp / Messenger order text (Name, Phone, Address) to auto-fill..."
-            style={{ width: "100%", fontSize: 12, padding: "6px 8px", borderRadius: 6, border: "1px dashed #94a3b8", background: "#f8fafc" }}
+            placeholder="Paste WhatsApp / Messenger message (e.g. নাম: গুলজার, ফোন: ০১৭..., ঠিকানা: উত্তরা, ঢাকা)..."
+            style={{ width: "100%", fontSize: 12.5, padding: "7px 10px", borderRadius: 8, border: "1.5px dashed var(--primary-bright)", background: "var(--primary-soft)" }}
           />
         </div>
 
         {/* Customer & Delivery Fields */}
         <div className="form" style={{ gap: 8, marginBottom: 10 }}>
           <label>Customer Name *<input name="customerName" value={customerName} onChange={(e) => setCustomerName(e.target.value)} required placeholder="Full name" /></label>
-          <label>Phone<input name="phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01XXXXXXXXX" /></label>
+          <label>Phone<input name="phone" value={phone} onChange={(e) => setPhone(bnToEnDigits(e.target.value))} placeholder="01XXXXXXXXX" /></label>
           <label style={{ gridColumn: "1 / -1" }}>
-            Address {district && <span className="badge info" style={{ marginLeft: 6 }}>{district}</span>}
+            <span>Address {district && <span className="badge info" style={{ marginLeft: 6 }}>{district}</span>}</span>
             <input name="address" value={address} onChange={(e) => handleAddressChange(e.target.value)} placeholder="House, road, area, district..." />
           </label>
           <label>Page / Source
@@ -446,22 +671,22 @@ export default function POSOrderClient({
         </div>
 
         {/* POS Totals Summary */}
-        <div style={{ background: "#f8fafc", border: "1px solid var(--line)", borderRadius: 8, padding: 12, marginBottom: 12 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+        <div style={{ background: "var(--surface-subtle)", border: "1px solid var(--line)", borderRadius: 9, padding: 11, marginBottom: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
             <span>Subtotal</span><span>৳ {fmt(subtotal)}</span>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
             <span>Delivery + Discount</span><span>+৳ {fmt(deliveryCharge)} / -৳ {fmt(discount)}</span>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 18, fontWeight: 700, marginTop: 6, paddingTop: 6, borderTop: "1px solid var(--line)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16.5, fontWeight: 800, marginTop: 6, paddingTop: 6, borderTop: "1px solid var(--line)", color: "var(--teal-dark)" }}>
             <span>Grand Total</span><span>৳ {fmt(total)}</span>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, fontWeight: 700, color: due > 0 ? "#b91c1c" : "#15803d", marginTop: 4 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 700, color: due > 0 ? "#991b1b" : "#15803d", marginTop: 3 }}>
             <span>{due > 0 ? "COD / Due" : "Paid in Full"}</span><span>৳ {fmt(due)}</span>
           </div>
         </div>
 
-        <button className="btn" style={{ width: "100%", padding: "12px 16px", fontSize: 15 }} disabled={cart.length === 0 || !customerName.trim()}>
+        <button className="btn" style={{ width: "100%", minHeight: 42, fontSize: 14 }} disabled={cart.length === 0 || !customerName.trim()}>
           Create Order &amp; Invoice
         </button>
       </form>
