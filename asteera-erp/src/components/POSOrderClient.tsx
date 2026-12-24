@@ -102,6 +102,8 @@ export default function POSOrderClient({
   const [paymentMode, setPaymentMode] = useState<"COD" | "Paid">("COD");
   const [deliveryCharge, setDeliveryCharge] = useState<number>(0);
   const [deliveryTouched, setDeliveryTouched] = useState(false);
+  const [manualTotal, setManualTotal] = useState<string>("");
+  const [totalTouched, setTotalTouched] = useState(false);
   const [paid, setPaid] = useState<number>(0);
   const [note, setNote] = useState("");
   const [orderSize, setOrderSize] = useState("");
@@ -122,6 +124,8 @@ export default function POSOrderClient({
     setPaymentMode("COD");
     setDeliveryCharge(0);
     setDeliveryTouched(false);
+    setManualTotal("");
+    setTotalTouched(false);
     setPaid(0);
     setNote("");
     setOrderSize("");
@@ -193,9 +197,10 @@ export default function POSOrderClient({
     const villageRe = new RegExp(`^(?:village|road|house|গ্রাম|রোড|পোস্ট)${SEP}(.+)$`, "i");
     const noteRe = new RegExp(`^(?:note|notes|remark|remarks|instruction|নোট|মন্তব্য|বিশেষ\\s*নির্দেশনা)${SEP}(.+)$`, "i");
     const paidRe = new RegExp(`^(?:advance|prepaid|paid|অ্যাডভান্স|এডভান্স|অগ্রিম|পেইড)${SEP}(\\d+(?:\\.\\d+)?)`, "i");
-    const deliveryRe = new RegExp(`^(?:delivery\\s*charge|delivery|shipping|ডেলিভারি\\s*চার্জ|ডেলিভারি)${SEP}(\\d+(?:\\.\\d+)?)`, "i");
+    const deliveryRe = new RegExp(`^(?:delivery\\s*charge|delivery|shipping|ডেলিভারি\\s*চার্জ|ডেলিভারি)${SEP}(?:৳|tk\\.?|bdt)?\\s*(\\d+(?:\\.\\d+)?)`, "i");
+    const totalRe = new RegExp(`^(?:grand\\s*total|total\\s*price|total\\s*amount|total|payable|মোট\\s*দাম|মোট\\s*টাকা|সর্বমোট|মোট|টোটাল)${SEP}(?:৳|tk\\.?|bdt)?\\s*(\\d+(?:\\.\\d+)?)`, "i");
     const sizeRe = new RegExp(`^(?:size|length|সাইজ|লম্বা|মাপ)${SEP}(.+)$`, "i");
-    const skipPriceRe = new RegExp(`^(?:total|grand\\s*total|subtotal|price|amount|borka|abaya|hijab|dress|product|qty|quantity|মোট|টোটাল|দাম|বোরকা|আবায়া|হিজাব|পরিমাণ)${SEP}.+$`, "i");
+    const skipPriceRe = new RegExp(`^(?:subtotal|price|amount|borka|abaya|hijab|dress|product|qty|quantity|দাম|বোরকা|আবায়া|হিজাব|পরিমাণ)${SEP}.+$`, "i");
 
     let parsedName = "";
     let explicitDistrict = "";
@@ -239,6 +244,13 @@ export default function POSOrderClient({
           setDeliveryTouched(true);
           setDeliveryCharge(val);
           filled.push("Delivery");
+        }
+      } else if ((m = line.match(totalRe))) {
+        const val = Number(m[1]);
+        if (Number.isFinite(val) && val >= 0) {
+          setTotalTouched(true);
+          setManualTotal(String(val));
+          filled.push("Total");
         }
       } else if ((m = line.match(sizeRe))) {
         const sz = m[1].trim();
@@ -358,6 +370,8 @@ export default function POSOrderClient({
   }
 
   function updatePrice(itemId: number, price: number) {
+    setTotalTouched(false);
+    setManualTotal("");
     setCart((prev) => prev.map((c) => (c.itemId === itemId ? { ...c, price: Math.max(0, price) } : c)));
   }
 
@@ -373,8 +387,9 @@ export default function POSOrderClient({
   }
 
   const skuSubtotal = cart.reduce((s, c) => s + c.qty * c.skuPrice, 0);
-  // Product price IS the agreed Grand Total (delivery charge is included inside it)
-  const total = Math.max(0, cart.reduce((s, c) => s + c.qty * c.price, 0));
+  const cartTotal = Math.max(0, cart.reduce((s, c) => s + c.qty * c.price, 0));
+  // Total Price (incl. delivery): inputted via Magic Message or manually, defaulting to cart total
+  const total = totalTouched ? Math.max(0, Number(manualTotal) || 0) : cartTotal;
   const autoDiscount = cart.length > 0 ? Math.max(0, skuSubtotal + deliveryCharge - total) : 0;
   const due = Math.max(0, total - paid);
   const serializedLines = JSON.stringify(cart.map((c) => ({ itemId: c.itemId, qty: c.qty, price: c.skuPrice })));
@@ -840,6 +855,24 @@ export default function POSOrderClient({
               </select>
             </label>
           )}
+          <label>Total Price (৳) <small style={{ fontWeight: 400, color: "var(--muted)" }}>(incl. delivery)</small>
+            <input
+              type="number"
+              step="any"
+              value={totalTouched ? manualTotal : (cartTotal > 0 ? String(cartTotal) : "")}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw.trim() === "") {
+                  setTotalTouched(false);
+                  setManualTotal("");
+                } else {
+                  setTotalTouched(true);
+                  setManualTotal(raw);
+                }
+              }}
+              placeholder="Auto from message or enter total"
+            />
+          </label>
           <label>Delivery (৳) <small style={{ fontWeight: 400, color: "var(--muted)" }}>(included in total)</small>
             <input
               type="number"
