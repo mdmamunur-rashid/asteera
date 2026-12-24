@@ -111,7 +111,7 @@ export default async function WebsiteOrdersPage({
 
       <div className="card" style={{ fontSize: 12, color: "var(--muted)" }}>
         <b>Website API Endpoint (Single or Bulk):</b>{" "}
-        <code>POST https://asteera.erp.innerspinbd.com/api/orders/website</code>{" "}
+        <code>POST https://asteeraerp.com/api/orders/website</code>{" "}
         (Header: <code>x-api-key</code> from Settings)
       </div>
     </>

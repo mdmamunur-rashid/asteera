@@ -165,8 +165,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <button className="btn">Save Integrations</button>
         </form>
         <p style={{ marginTop: 10, fontSize: 12, color: "var(--muted)" }}>
-          Webhook URL for Pathao &amp; Steadfast: <code>https://asteera.erp.innerspinbd.com/api/webhooks/courier</code><br />
-          Website Orders API (POST single or bulk): <code>https://asteera.erp.innerspinbd.com/api/orders/website</code>
+          Webhook URL for Pathao &amp; Steadfast: <code>https://asteeraerp.com/api/webhooks/courier</code><br />
+          Website Orders API (POST single or bulk): <code>https://asteeraerp.com/api/orders/website</code>
         </p>
       </div>
     </>
