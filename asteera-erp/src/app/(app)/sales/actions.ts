@@ -40,13 +40,13 @@ export async function createOrderContinuous(f: FormData): Promise<CreateOrderRes
   const subtotal = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
   const delivery = num(f, "deliveryCharge"), discount = num(f, "discount");
   const total = Math.max(0, subtotal + delivery - discount);
-  const isModerator = liveRole === "moderator";
-  const status = isModerator ? "New" : (ORDER_STATUSES.includes(str(f, "status")) ? str(f, "status") : "Billed");
+  // All orders created via POS go to "Orders from Moderator" (status = "New") without an invoice number
+  const status = "New";
+  const invoiceNo = "";
 
   const orderDate = str(f, "date") || today();
   const phone = str(f, "phone");
   const address = str(f, "address");
-  const invoiceNo = await nextInvoiceNo();
 
   const id = await db.transaction(async (tx) => {
     const [r] = await tx.insert(schema.orders).values({
@@ -70,13 +70,14 @@ export async function createOrderContinuous(f: FormData): Promise<CreateOrderRes
       .where(and(eq(schema.orders.date, orderDate), ne(schema.orders.id, id), like(schema.orders.phone, `%${p10.slice(-6)}`)));
     const dups = sameDay.filter((o) => last10(o.phone) === p10);
     if (dups.length > 0) {
-      dupWarn = `Duplicate phone (${p10}) found on ${orderDate}: ${dups.map((d) => d.invoiceNo).join(", ")}`;
+      dupWarn = `Duplicate phone (${p10}) found on ${orderDate}: ${dups.map((d) => d.invoiceNo || `#${d.id}`).join(", ")}`;
     }
   }
 
+  revalidatePath("/moderator-orders");
   revalidatePath("/sales");
   revalidatePath("/sheet-edit");
-  return { ok: true, id, invoiceNo, customerName, pageName, dupWarn: dupWarn || undefined };
+  return { ok: true, id, invoiceNo: `#${id}`, customerName, pageName, dupWarn: dupWarn || undefined };
 }
 
 export async function createOrder(f: FormData) {
@@ -205,7 +206,10 @@ export async function markPrinted(f: FormData) {
   await requireSession();
   const id = Number(f.get("id"));
   const toBulkPrint = str(f, "toBulkPrint") === "1";
-  await db.update(schema.orders).set({ printedAt: sql`NOW()` }).where(eq(schema.orders.id, id));
+  await db.update(schema.orders).set({
+    printedAt: sql`NOW()`,
+    printCount: sql`${schema.orders.printCount} + 1`,
+  }).where(eq(schema.orders.id, id));
   revalidatePath("/sales");
   revalidatePath("/wholesale");
   if (toBulkPrint) redirect(`/sales/bulk-print?ids=${id}`);
@@ -214,7 +218,11 @@ export async function markPrinted(f: FormData) {
 
 export async function markAllUnprinted() {
   await requireSession();
-  await db.update(schema.orders).set({ printedAt: sql`NOW()` }).where(isNull(schema.orders.printedAt));
+  await db.update(schema.orders).set({
+    printedAt: sql`NOW()`,
+    printCount: sql`${schema.orders.printCount} + 1`,
+  }).where(and(isNull(schema.orders.printedAt), ne(schema.orders.invoiceNo, "")));
+  revalidatePath("/sales");
   revalidatePath("/sales/bulk-print");
   redirect("/sales/bulk-print?ok=Marked+all+as+printed");
 }

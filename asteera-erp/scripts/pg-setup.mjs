@@ -137,10 +137,13 @@ const ddlStatements = [
     dup_accepted INTEGER NOT NULL DEFAULT 0,
     call_count INTEGER NOT NULL DEFAULT 0,
     call_status VARCHAR(30) NOT NULL DEFAULT 'Not Called',
+    print_count INTEGER NOT NULL DEFAULT 0,
     printed_at TIMESTAMP,
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
   )`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS orders_invoice_uq ON orders (invoice_no)`,
+  `ALTER TABLE orders ADD COLUMN IF NOT EXISTS print_count INTEGER NOT NULL DEFAULT 0`,
+  `DROP INDEX IF EXISTS orders_invoice_uq`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS orders_invoice_uq ON orders (invoice_no) WHERE invoice_no <> ''`,
   `CREATE INDEX IF NOT EXISTS orders_status_idx ON orders (status)`,
 
   `CREATE TABLE IF NOT EXISTS order_lines (

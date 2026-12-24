@@ -42,8 +42,10 @@ export default async function Sales({
   }
 
   const { from, to, checkDate, countMap, totalCount, dupGroups, unacceptedDupGroups, clientRows, moderatorStats } = await loadOrdersView({
-    q, status, from: rawFrom, to: rawTo, printStatus, brand, courier, moderator: restrictToOwner || moderator, restrictToOwner,
+    q, status, from: rawFrom, to: rawTo, printStatus, brand, courier, moderator: restrictToOwner || moderator, restrictToOwner, billedOnly: true,
   });
+  const todayStr = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+  const isTodayFilter = from === todayStr && to === todayStr;
 
   const blankCount = countMap.get("") ?? 0;
   const pendingBrandIds = clientRows.filter((r) => r.status === "" || r.status === "New").map((r) => r.id);
@@ -150,8 +152,10 @@ export default async function Sales({
       </div>
 
       <div className="toolbar">
-        <Link className="btn" href={brand ? `/sales/new?pageName=${encodeURIComponent(brand)}` : "/sales/new"}>+ New order / invoice</Link>
-        {!isMod && <Link className="btn secondary" href="/sales/bulk-print">Bulk Print Unprinted</Link>}
+        <Link className="btn" href={brand ? `/sales/new?pageName=${encodeURIComponent(brand)}` : "/sales/new"}>+ New Order</Link>
+        <Link className={`btn ${isTodayFilter ? "" : "secondary"}`} href={`/sales?from=${todayStr}&to=${todayStr}${brand ? `&brand=${encodeURIComponent(brand)}` : ""}`}>
+          Today&apos;s Orders
+        </Link>
         <DuplicatesModalClient checkDate={checkDate} groups={dupGroups} acceptAction={acceptDuplicate} deleteAction={deleteOrder} />
         <form className="toolbar" style={{ marginBottom: 0 }}>
           {status && <input type="hidden" name="status" value={status} />}
@@ -225,6 +229,7 @@ export default async function Sales({
         deleteAction={deleteOrder}
         targetPageName={brand ?? ""}
         returnTo={returnToHref}
+        readOnlyStatus={true}
       />
     </>
   );

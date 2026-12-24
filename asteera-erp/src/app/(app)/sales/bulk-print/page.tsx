@@ -1,4 +1,4 @@
-import { desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
 import { getBrandings, getDefaultBrand, getSettingsMap, normalizeLogoUrl } from "@/lib/settings";
@@ -21,13 +21,24 @@ export default async function BulkPrintSales({
   const selectedIds = (idsParam ?? "").split(",").map(Number).filter((n) => n > 0);
   const orders = selectedIds.length > 0
     ? await db.select().from(schema.orders).where(inArray(schema.orders.id, selectedIds)).orderBy(desc(schema.orders.id))
-    : await db.select().from(schema.orders).where(isNull(schema.orders.printedAt)).orderBy(desc(schema.orders.id)).limit(50);
+    : await db.select().from(schema.orders).where(and(isNull(schema.orders.printedAt), ne(schema.orders.invoiceNo, ""))).orderBy(desc(schema.orders.id)).limit(50);
+
+  // Increment print count and record printedAt on every printed order
+  const ids = orders.map((o) => o.id);
+  if (ids.length > 0 && !ok) {
+    await db
+      .update(schema.orders)
+      .set({
+        printedAt: sql`NOW()`,
+        printCount: sql`${schema.orders.printCount} + 1`,
+      })
+      .where(inArray(schema.orders.id, ids));
+  }
 
   const defaultBrand = await getDefaultBrand();
   const brandMap = new Map(brands.map((b) => [b.name.trim().toLowerCase(), b]));
   const forcedBrand = forceBrand ? (brandMap.get(forceBrand.trim().toLowerCase()) ?? defaultBrand) : null;
   const sigUrl = cfg.authorized_signature_url || "";
-  const ids = orders.map((o) => o.id);
   const allLines = ids.length > 0
     ? await db.select({ orderId: schema.orderLines.orderId, sku: schema.items.sku, name: schema.items.name, size: schema.items.size, imageUrl: schema.items.imageUrl, qty: schema.orderLines.qty, price: schema.orderLines.price })
         .from(schema.orderLines).innerJoin(schema.items, eq(schema.items.id, schema.orderLines.itemId)).where(inArray(schema.orderLines.orderId, ids))

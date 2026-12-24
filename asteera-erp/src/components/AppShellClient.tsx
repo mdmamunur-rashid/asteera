@@ -29,6 +29,8 @@ const ROUTE_TITLES: Record<string, string> = {
   "/sales/new": "New Order (POS)",
   "/sales/bulk-print": "Bulk Print",
   "/website-orders": "Website Orders",
+  "/moderator-orders": "Orders from Moderator",
+  "/courier/dispatch": "Courier Dispatch",
   "/sheet-edit": "Order Sheet",
   "/tasks": "Tasks & Follow Up",
   "/expenses": "Expenses",

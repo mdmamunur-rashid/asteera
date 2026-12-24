@@ -1,11 +1,59 @@
 "use server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { normalizeLogoUrl } from "@/lib/settings";
 import { ORDER_STATUSES, str } from "@/lib/util";
+
+function bdToday(): string {
+  return new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+}
+
+export async function generateBills() {
+  await requireSession();
+  const readyOrders = await db
+    .select()
+    .from(schema.orders)
+    .where(and(eq(schema.orders.status, "Ready to Bill"), ne(schema.orders.courier, "")))
+    .orderBy(asc(schema.orders.id));
+
+  if (readyOrders.length === 0) {
+    redirect("/sheet-edit?tab=orders&error=No+orders+with+status+%22Ready+to+Bill%22+and+a+Courier+selected");
+  }
+
+  const todayStr = bdToday();
+  const datePrefix = todayStr.replace(/-/g, "");
+  const [cntRow] = await db
+    .select({ c: sql<number>`COUNT(*)` })
+    .from(schema.orders)
+    .where(sql`${schema.orders.invoiceNo} LIKE ${datePrefix + "-%"}`);
+  let seq = Number(cntRow?.c ?? 0);
+
+  await db.transaction(async (tx) => {
+    for (const o of readyOrders) {
+      let inv = o.invoiceNo.trim();
+      if (!inv) {
+        seq += 1;
+        inv = `${datePrefix}-${String(seq).padStart(3, "0")}`;
+      }
+      await tx
+        .update(schema.orders)
+        .set({
+          invoiceNo: inv,
+          status: "Billed",
+          billDate: o.billDate || todayStr,
+        })
+        .where(eq(schema.orders.id, o.id));
+    }
+  });
+
+  revalidatePath("/sheet-edit");
+  revalidatePath("/sales");
+  revalidatePath("/courier/dispatch");
+  redirect(`/sheet-edit?tab=orders&ok=${encodeURIComponent(`Generated bills for ${readyOrders.length} order(s) — moved to Billed (Sales & Orders + Courier Dispatch)`)}`);
+}
 
 export async function saveSheetChanges(f: FormData) {
   await requireSession();
@@ -65,7 +113,7 @@ export async function saveSheetChanges(f: FormData) {
           phone: String(r.phone ?? "").trim(),
           address: String(r.address ?? "").trim(),
           district: String(r.district ?? "").trim(),
-          status: ORDER_STATUSES.includes(st) ? st : "Billed",
+          status: st === "" || ORDER_STATUSES.includes(st) ? st : "",
           courier: String(r.courier ?? "").trim(),
           invoiceNo: String(r.invoiceNo ?? "").trim(),
           trackingNo: String(r.trackingNo ?? "").trim(),

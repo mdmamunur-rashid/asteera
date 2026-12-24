@@ -29,6 +29,7 @@ export type SaleRow = {
   courier: string;
   trackingNo: string;
   printedAt: string | null;
+  printCount?: number;
   orderCountLabel: string;
   sameDayDup: boolean;
   phoneMatches: PhoneMatchItem[];
@@ -50,6 +51,7 @@ export default function SalesTableClient({
   deleteAction,
   targetPageName = "",
   returnTo = "/sales",
+  readOnlyStatus = false,
 }: {
   rows: SaleRow[];
   bulkAction: (f: FormData) => Promise<void>;
@@ -59,6 +61,7 @@ export default function SalesTableClient({
   deleteAction?: (f: FormData) => Promise<void>;
   targetPageName?: string;
   returnTo?: string;
+  readOnlyStatus?: boolean;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<number[]>([]);
@@ -100,38 +103,46 @@ export default function SalesTableClient({
   return (
     <>
       <div className="toolbar" style={{ alignItems: "center", gap: 8 }}>
-        <form action={bulkAction} style={{ display: "inline-flex", margin: 0 }}>
-          <input type="hidden" name="returnTo" value={returnTo} />
-          <input type="hidden" name="bulkAction" value="send_to_sheet" />
-          {targetPageName && <input type="hidden" name="targetPageName" value={targetPageName} />}
-          {selected.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
-          <button className="btn secondary" disabled={selected.length === 0}>
-            Send Selected to Order Sheet ({selected.length})
-          </button>
-        </form>
+        <button
+          type="button"
+          className="btn"
+          disabled={selected.length === 0}
+          onClick={() => router.push(`/sales/bulk-print?ids=${selected.join(",")}`)}
+        >
+          Bulk Print Selected ({selected.length})
+        </button>
+        <Link href="/sales/bulk-print" className="btn secondary">
+          Print Unprinted
+        </Link>
 
-        <form action={bulkAction} className="toolbar" style={{ marginBottom: 0 }}>
-          <input type="hidden" name="returnTo" value={returnTo} />
-          {targetPageName && <input type="hidden" name="targetPageName" value={targetPageName} />}
-          {selected.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
-          <button
-            type="button"
-            className="btn"
-            disabled={selected.length === 0}
-            onClick={() => router.push(`/sales/bulk-print?ids=${selected.join(",")}`)}
-          >
-            Bulk Print Selected ({selected.length})
-          </button>
-          <select name="bulkAction" defaultValue="">
-            <option value="">Other Bulk Actions ({selected.length} selected)...</option>
-            <option value="send_to_sheet">Send to Order Sheet (Confirmed)</option>
-            <option value="print">Bulk Print Selected</option>
-            <option value="steadfast">Steadfast Bulk Order</option>
-            <option value="pathao">Pathao Bulk Order</option>
-            {ORDER_STATUSES.map((s) => <option key={s} value={s}>Set Status: {s}</option>)}
-          </select>
-          <button className="btn secondary" disabled={selected.length === 0}>Apply</button>
-        </form>
+        {!readOnlyStatus && (
+          <>
+            <form action={bulkAction} style={{ display: "inline-flex", margin: 0 }}>
+              <input type="hidden" name="returnTo" value={returnTo} />
+              <input type="hidden" name="bulkAction" value="send_to_sheet" />
+              {targetPageName && <input type="hidden" name="targetPageName" value={targetPageName} />}
+              {selected.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
+              <button className="btn secondary" disabled={selected.length === 0}>
+                Send Selected to Order Sheet ({selected.length})
+              </button>
+            </form>
+
+            <form action={bulkAction} className="toolbar" style={{ marginBottom: 0 }}>
+              <input type="hidden" name="returnTo" value={returnTo} />
+              {targetPageName && <input type="hidden" name="targetPageName" value={targetPageName} />}
+              {selected.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
+              <select name="bulkAction" defaultValue="">
+                <option value="">Other Bulk Actions ({selected.length} selected)...</option>
+                <option value="send_to_sheet">Send to Order Sheet (Confirmed)</option>
+                <option value="print">Bulk Print Selected</option>
+                <option value="steadfast">Steadfast Bulk Order</option>
+                <option value="pathao">Pathao Bulk Order</option>
+                {ORDER_STATUSES.map((s) => <option key={s} value={s}>Set Status: {s}</option>)}
+              </select>
+              <button className="btn secondary" disabled={selected.length === 0}>Apply</button>
+            </form>
+          </>
+        )}
       </div>
 
       <div className="card">
@@ -258,31 +269,45 @@ export default function SalesTableClient({
                     <span className={`badge ${due === 0 ? "ok" : "warn"}`}>{due === 0 ? "Paid" : o.paymentMode}</span>
                   </td>
                   <td>
-                    {o.printedAt ? (
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                        <span className="badge ok" title={`Printed at ${o.printedAt}`}>Printed</span>
-                        <Link href={`/sales/bulk-print?ids=${o.id}`} className="btn secondary" style={{ padding: "3px 8px", fontSize: 11 }}>
-                          Reprint
-                        </Link>
-                      </div>
-                    ) : (
-                      <form action={markPrintedAction} style={{ margin: 0 }}>
-                        <input type="hidden" name="id" value={o.id} />
-                        <input type="hidden" name="toBulkPrint" value="1" />
-                        <button className="btn secondary" style={{ padding: "4px 10px", fontSize: 12 }}>Print</button>
-                      </form>
-                    )}
+                    {(() => {
+                      const pCount = o.printCount ?? (o.printedAt ? 1 : 0);
+                      if (pCount > 0 || o.printedAt) {
+                        const label = pCount > 1 ? `Printed (${pCount})` : "Printed";
+                        return (
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                            <span className="badge ok" title={o.printedAt ? `Last printed at ${o.printedAt}` : undefined}>{label}</span>
+                            <Link href={`/sales/bulk-print?ids=${o.id}`} className="btn secondary" style={{ padding: "3px 8px", fontSize: 11 }}>
+                              Single Print
+                            </Link>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span className="badge warn">Not Printed</span>
+                          <Link href={`/sales/bulk-print?ids=${o.id}`} className="btn secondary" style={{ padding: "3px 8px", fontSize: 11 }}>
+                            Single Print
+                          </Link>
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td>{o.courier ? <><b>{o.courier}</b><br /><small>{o.trackingNo}</small></> : "—"}</td>
                   <td>
-                    <form action={inlineStatusAction} style={{ margin: 0 }}>
-                      <input type="hidden" name="id" value={o.id} />
-                      <input type="hidden" name="returnTo" value={returnTo} />
-                      <select name="status" defaultValue={o.status} onChange={(e) => e.currentTarget.form?.requestSubmit()}>
-                        {o.status === "" && <option value="">(Blank — Pending)</option>}
-                        {ORDER_STATUSES.map((s) => <option key={s}>{s}</option>)}
-                      </select>
-                    </form>
+                    {readOnlyStatus ? (
+                      <span className={`badge ${o.status === "Delivered" ? "ok" : o.status === "Returned" || o.status === "Cancelled" || o.status === "Hold" ? "bad" : "info"}`}>
+                        {o.status || "—"}
+                      </span>
+                    ) : (
+                      <form action={inlineStatusAction} style={{ margin: 0 }}>
+                        <input type="hidden" name="id" value={o.id} />
+                        <input type="hidden" name="returnTo" value={returnTo} />
+                        <select name="status" defaultValue={o.status} onChange={(e) => e.currentTarget.form?.requestSubmit()}>
+                          {o.status === "" && <option value="">(Blank — Pending)</option>}
+                          {ORDER_STATUSES.map((s) => <option key={s}>{s}</option>)}
+                        </select>
+                      </form>
+                    )}
                   </td>
                   <td>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>

@@ -122,9 +122,10 @@ export const orders = pgTable("orders", {
   dupAccepted: integer("dup_accepted").notNull().default(0),
   callCount: integer("call_count").notNull().default(0),
   callStatus: varchar("call_status", { length: 30 }).notNull().default("Not Called"),
+  printCount: integer("print_count").notNull().default(0),
   printedAt: timestamp("printed_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-}, (t) => [uniqueIndex("orders_invoice_uq").on(t.invoiceNo), index("orders_status_idx").on(t.status)]);
+}, (t) => [index("orders_status_idx").on(t.status)]);
 
 export const orderLines = pgTable("order_lines", {
   id: serial("id").primaryKey(),

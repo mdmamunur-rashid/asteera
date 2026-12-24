@@ -165,8 +165,7 @@ export async function POST(req: NextRequest) {
       const rawPay = pickStr(raw, "paymentMode", "payment_mode", "payment_method").toLowerCase();
       const paymentMode = rawPay === "paid" || rawPay === "prepaid" || (total > 0 && paid >= total) ? "Paid" : "COD";
 
-      seq += 1;
-      const invoiceNo = `${datePrefix}-${String(seq).padStart(3, "0")}`;
+      const invoiceNo = ""; // No invoice number until Generate Bill in Order Sheet
 
       const [inserted] = await tx.insert(schema.orders).values({
         invoiceNo,
@@ -182,7 +181,7 @@ export async function POST(req: NextRequest) {
         productNameList,
         productQty,
         size,
-        status: "", // Blank status until buyer reviews & sends to Order Sheet
+        status: "", // Goes directly to Order Sheet with blank status and no invoice number
         paymentMode,
         deliveryCharge,
         discount,

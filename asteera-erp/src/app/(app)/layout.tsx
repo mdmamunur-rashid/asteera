@@ -3,31 +3,20 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import AppShellClient from "@/components/AppShellClient";
 import SidebarNav, { type NavItem } from "@/components/SidebarNav";
-import { canAccess, getAllowedPages, getSession, resolvePermissions } from "@/lib/auth";
-import { getBrandings, getDefaultBrand, isStandaloneMode } from "@/lib/settings";
+import { canAccess, getSession, resolvePermissions } from "@/lib/auth";
+import { getDefaultBrand, isStandaloneMode } from "@/lib/settings";
 import { logout } from "../login/actions";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  const [s, brand, brands, standalone] = await Promise.all([
+  const [s, brand, standalone] = await Promise.all([
     getSession(),
     getDefaultBrand(),
-    getBrandings(),
     isStandaloneMode(),
   ]);
   const [dbUser] = s ? await db.select().from(schema.users).where(eq(schema.users.id, s.uid)).limit(1) : [];
   const liveSession = s && dbUser
     ? { uid: dbUser.id, name: dbUser.name, role: dbUser.role, permissions: resolvePermissions(dbUser.role, dbUser.permissions) }
     : s;
-
-  const allBrandNames = brands.length > 0
-    ? brands.map((b) => b.name).filter((n) => n.toLowerCase() !== "website")
-    : ["Asteera", "Hayabin"];
-  const visibleBrandNames = getAllowedPages(liveSession, allBrandNames);
-  const isMod = liveSession?.role?.toLowerCase() === "moderator";
-  const moderatorBrands = [
-    ...(!isMod ? [{ href: "/website-orders", label: "Website" }] : []),
-    ...visibleBrandNames.map((b) => ({ href: `/sales?brand=${encodeURIComponent(b)}`, label: b })),
-  ];
 
   const NAV: NavItem[] = [
     { href: "/", label: "Dashboard", mod: "dashboard" },
@@ -43,10 +32,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     },
     { href: "/wholesale", label: "Wholesale", mod: "wholesale" },
     { href: "/sales", label: "Sales / Orders", mod: "sales" },
-    {
-      label: "Moderators & Web Orders", mod: "moderator-orders",
-      children: moderatorBrands,
-    },
+    { href: "/moderator-orders", label: "Orders from Moderator", mod: "moderator-orders" },
     { href: "/sheet-edit?tab=orders", label: "Order Sheet", mod: "sheet-edit" },
     { href: "/tasks", label: "Task & follow up", mod: "tasks" },
     { href: "/expenses", label: "Expenses", mod: "expenses" },
@@ -63,7 +49,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     {
       label: "Courier", mod: "courier",
       children: [
-        { href: "/sales?courier=Pathao", label: "Pathao Order" },
+        { href: "/courier/dispatch?courier=Pathao", label: "Pathao Orders (Billed)" },
+        { href: "/courier/dispatch?courier=Steadfast", label: "Steadfast Orders (Billed)" },
         { href: "/sales?status=Hold", label: "Pickup Failed" },
         { href: "/courier/returns", label: "Return order" },
         { href: "/courier/issues", label: "Courier Issues" },

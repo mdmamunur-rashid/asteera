@@ -7,7 +7,7 @@ import SheetGridClient, { type SheetColumn } from "@/components/SheetGridClient"
 import { detectDistrict } from "@/lib/bd-districts";
 import { last10 } from "@/lib/util";
 import { acceptDuplicate, bulkOrderAction, deleteOrder } from "../sales/actions";
-import { saveSheetChanges } from "./actions";
+import { generateBills, saveSheetChanges } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -117,9 +117,29 @@ export default async function SheetEditPage({
       sku: i.sku, name: i.name, size: i.size, salePrice: i.salePrice,
     }));
 
+    const readyToBillCount = orders.filter((o) => o.status === "Ready to Bill" && o.courier.trim() !== "").length;
+    const missingCourierCount = orders.filter((o) => o.status === "Ready to Bill" && o.courier.trim() === "").length;
+
     return (
       <>
-        <h2>Order Sheet</h2>
+        <div className="royal-bar" style={{ marginBottom: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <h2 style={{ margin: 0 }}>Order Sheet</h2>
+            <span className="badge info">{orders.length} rows</span>
+            {missingCourierCount > 0 && (
+              <span className="badge warn">{missingCourierCount} Ready to Bill missing Courier</span>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <form action={generateBills} style={{ margin: 0 }}>
+              <button className="btn" disabled={readyToBillCount === 0} title="Generate invoice numbers for all Ready to Bill orders with a Courier selected">
+                ⚡ Generate Bill ({readyToBillCount})
+              </button>
+            </form>
+            <Link href="/sales" className="btn secondary">Sales &amp; Orders →</Link>
+            <Link href="/courier/dispatch?courier=Pathao" className="btn secondary">Courier Dispatch →</Link>
+          </div>
+        </div>
         {error && <div className="err">{error}</div>}
         {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
         <OrderSheetClient

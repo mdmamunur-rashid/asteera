@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { DupGroup } from "@/components/DuplicatesModalClient";
 import type { PhoneMatchItem, SaleRow } from "@/components/SalesTableClient";
@@ -31,6 +31,7 @@ export async function loadOrdersView(params: {
   courier?: string;
   moderator?: string;
   restrictToOwner?: string;
+  billedOnly?: boolean;
 }) {
   const from = params.from && /^\d{4}-\d{2}-\d{2}$/.test(params.from) ? params.from : "";
   const to = params.to && /^\d{4}-\d{2}-\d{2}$/.test(params.to) ? params.to : "";
@@ -38,6 +39,7 @@ export async function loadOrdersView(params: {
   const term = params.q ? `%${params.q}%` : null;
 
   const filters: SQL[] = [];
+  if (params.billedOnly) filters.push(ne(schema.orders.invoiceNo, ""));
   if (params.status === "BLANK") filters.push(eq(schema.orders.status, ""));
   else if (params.status) filters.push(eq(schema.orders.status, params.status));
   if (from) filters.push(gte(schema.orders.date, from));
@@ -53,6 +55,7 @@ export async function loadOrdersView(params: {
   }
 
   const baseScope: SQL[] = [];
+  if (params.billedOnly) baseScope.push(ne(schema.orders.invoiceNo, ""));
   if (params.brand) baseScope.push(eq(schema.orders.pageName, params.brand));
   if (params.courier) baseScope.push(eq(schema.orders.courier, params.courier));
   if (params.restrictToOwner) baseScope.push(eq(schema.orders.initiateBy, params.restrictToOwner));
@@ -197,6 +200,7 @@ export async function loadOrdersView(params: {
       courier: o.courier,
       trackingNo: o.trackingNo,
       printedAt: o.printedAt ? o.printedAt.toISOString() : null,
+      printCount: o.printCount ?? (o.printedAt ? 1 : 0),
       orderCountLabel: ordinal(matches.length || 1),
       sameDayDup: sameDayDups,
       phoneMatches: matches,
