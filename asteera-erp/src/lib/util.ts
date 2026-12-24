@@ -19,6 +19,17 @@ export function parseLines(raw: string): Line[] {
     .filter((l) => l.itemId > 0 && l.qty > 0 && Number.isFinite(l.price) && l.price >= 0);
 }
 
+// Numeric (chest) size -> letter size shown on invoices, e.g. "38" -> "38 (M)".
+const NUMERIC_SIZE_LETTERS: Record<string, string> = {
+  "38": "M", "40": "M", "42": "L", "44": "L", "46": "XL", "48": "XL",
+  "50": "S", "52": "M", "54": "L", "56": "XL", "58": "XXL",
+};
+export function sizeWithLetter(size: string | null | undefined): string {
+  const s = (size ?? "").trim();
+  const letter = NUMERIC_SIZE_LETTERS[s];
+  return letter ? `${s} (${letter})` : s;
+}
+
 export const ORDER_STATUSES = ["New", "Confirmed", "Ready to Bill", "Billed", "In Courier", "Delivered", "Partial Delivery", "Returned", "Hold", "Cancelled"];
 /** Statuses that do NOT reduce stock. */
 export const NON_STOCK_STATUSES = ["", "New", "Cancelled", "Returned"];

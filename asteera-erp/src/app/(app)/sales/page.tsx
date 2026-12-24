@@ -50,13 +50,14 @@ export default async function Sales({
   const blankCount = countMap.get("") ?? 0;
   const pendingBrandIds = clientRows.filter((r) => r.status === "" || r.status === "New").map((r) => r.id);
 
-  const buildTabHref = (sVal?: string, modVal?: string | null) => {
+  const buildTabHref = (sVal?: string, modVal?: string | null, brandVal?: string | null) => {
     const p = new URLSearchParams();
     if (sVal) p.set("status", sVal);
     if (from) p.set("from", from);
     if (to) p.set("to", to);
     if (printStatus) p.set("printStatus", printStatus);
-    if (brand) p.set("brand", brand);
+    const nextBrand = brandVal === undefined ? brand : brandVal;
+    if (nextBrand) p.set("brand", nextBrand);
     if (courier) p.set("courier", courier);
     const nextMod = modVal === undefined ? moderator : modVal;
     if (nextMod) p.set("moderator", nextMod);
@@ -84,20 +85,22 @@ export default async function Sales({
         {restrictToOwner && <span className="badge info" style={{ fontSize: 11.5 }}>My Submitted Orders ({restrictToOwner})</span>}
       </h2>
 
-      {brand && (
-        <div className="royal-bar">
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            {!isMod && <Link href="/website-orders" className="tab">All Web Queue</Link>}
-            {brandNames.map((b) => (
-              <Link
-                key={b}
-                href={`/sales?brand=${encodeURIComponent(b)}`}
-                className={`tab ${brand.toLowerCase() === b.toLowerCase() ? "active" : ""}`}
-              >
-                {b}
-              </Link>
-            ))}
-          </div>
+      {/* Page / Brand filter tabs — always visible, keeps the other active filters */}
+      <div className="royal-bar">
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          {!isMod && brand && <Link href="/website-orders" className="tab">All Web Queue</Link>}
+          <Link href={buildTabHref(status, undefined, null)} className={`tab ${!brand ? "active" : ""}`}>All Pages</Link>
+          {brandNames.map((b) => (
+            <Link
+              key={b}
+              href={buildTabHref(status, undefined, b)}
+              className={`tab ${brand?.toLowerCase() === b.toLowerCase() ? "active" : ""}`}
+            >
+              {b}
+            </Link>
+          ))}
+        </div>
+        {brand && (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             {!isMod && (
               <>
@@ -116,8 +119,8 @@ export default async function Sales({
               </>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {status === "Hold" && (
         <div className="card" style={{ background: "#fef3c7", color: "#92400e", borderLeft: "4px solid #f59e0b" }}>

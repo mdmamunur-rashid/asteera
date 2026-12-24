@@ -721,13 +721,30 @@ table input, table select {
   box-shadow: 0 6px 18px rgba(150, 109, 24, 0.35); cursor: pointer; z-index: 50;
 }
 
+/* One A4 sheet per invoice in bulk print (used by .print-page / PrintFitPage) */
+@page bulk-sheet { size: A4; margin: 8mm; }
+
 @media print {
-  .side, .side-backdrop, .topbar, .noprint, .print-float { display: none !important; }
-  .shell, .main-wrap, .main { height: auto !important; overflow: visible !important; }
-  .main { padding: 0; }
+  .side, .side-backdrop, .topbar, .noprint, .print-float, .mobile-bottom-nav { display: none !important; }
+  /* A printed A4 page is ~733px wide, so the <=900px mobile rules also match in print:
+     they add min-height:100dvh and ~82px bottom padding that create blank pages / scrollbars. */
+  html, body { height: auto !important; overflow: visible !important; }
+  .shell, .main-wrap, .main { display: block !important; height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  .main { padding: 0 !important; }
   body { background: #fff; }
   .invoice { border: 0; padding: 0; max-width: 100%; }
   thead th { position: static; }
+  * { scrollbar-width: none; }
+  *::-webkit-scrollbar { display: none; }
+  .print-page {
+    page: bulk-sheet;
+    height: 280mm;
+    overflow: hidden;
+    break-inside: avoid;
+    break-after: page;
+    page-break-after: always;
+  }
+  .print-page:last-of-type { break-after: auto; page-break-after: auto; }
 }
 
 /* Tablet & Mobile Drawer (<= 900px) */

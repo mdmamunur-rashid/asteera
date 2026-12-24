@@ -1,4 +1,4 @@
-import { amountToWords, fmt } from "@/lib/util";
+import { amountToWords, fmt, sizeWithLetter } from "@/lib/util";
 
 export type InvoiceLineItem = {
   key: string;
@@ -206,7 +206,7 @@ export default function InvoiceDocument({
                 </div>
               </td>
               <td style={{ padding: "8px 6px", fontWeight: 600 }}>{l.sku}</td>
-              <td style={{ padding: "8px 6px" }}>{l.size}</td>
+              <td style={{ padding: "8px 6px" }}>{sizeWithLetter(l.size)}</td>
               <td style={{ padding: "8px 6px", textAlign: "center" }}>{fmt(l.qty)}</td>
               <td style={{ padding: "8px 6px", textAlign: "right" }}>৳ {fmt(l.price)}</td>
               <td style={{ padding: "8px 6px", textAlign: "right", fontWeight: 600 }}>৳ {fmt(l.qty * l.price)}</td>

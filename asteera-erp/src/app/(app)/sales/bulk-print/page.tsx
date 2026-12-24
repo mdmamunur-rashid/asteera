@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import InvoiceDocument from "@/components/InvoiceDocument";
 import PrintButton from "@/components/PrintButton";
+import PrintFitPage from "@/components/PrintFitPage";
 import { getBrandings, getDefaultBrand, getSettingsMap, normalizeLogoUrl } from "@/lib/settings";
 import { markAllUnprinted } from "../actions";
 
@@ -90,8 +91,8 @@ export default async function BulkPrintSales({
             });
         const orderBrand = forcedBrand ?? brandMap.get((o.pageName || "").trim().toLowerCase()) ?? defaultBrand;
         return (
+          <PrintFitPage key={o.id}>
           <InvoiceDocument
-            key={o.id}
             brand={orderBrand}
             invoiceNo={o.invoiceNo || `#${o.id}`}
             date={o.date}
@@ -109,8 +110,8 @@ export default async function BulkPrintSales({
             paid={o.paid}
             note={o.note}
             sigUrl={sigUrl}
-            pageBreak
           />
+          </PrintFitPage>
         );
       })}
     </>
