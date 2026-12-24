@@ -2,7 +2,7 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import type { CreateOrderResult } from "@/app/(app)/sales/actions";
-import { detectDistrict } from "@/lib/bd-districts";
+import { BD_DISTRICTS, detectDistrict } from "@/lib/bd-districts";
 import { ORDER_STATUSES } from "@/lib/util";
 
 export type POSProduct = {
@@ -538,8 +538,10 @@ export default function POSOrderClient({
         <input type="hidden" name="lines" value={serializedLines} />
         <input type="hidden" name="grandTotal" value={total} />
         <input type="hidden" name="discount" value={autoDiscount} />
-        <input type="hidden" name="district" value={district} />
         <input type="hidden" name="productSku" value={cart.map((c) => c.sku).join(", ")} />
+        <datalist id="pos-district-options">
+          {BD_DISTRICTS.map((d) => <option key={d} value={d} />)}
+        </datalist>
         <input type="hidden" name="productNameList" value={cart.map((c) => c.name).join(" / ")} />
         <input type="hidden" name="productQty" value={cart.map((c) => String(c.qty)).join(", ")} />
         <datalist id="pos-size-options">
@@ -795,8 +797,23 @@ export default function POSOrderClient({
           <label>Customer Name *<input name="customerName" value={customerName} onChange={(e) => setCustomerName(e.target.value)} required placeholder="Full name" /></label>
           <label>Phone<input name="phone" value={phone} onChange={(e) => setPhone(bnToEnDigits(e.target.value))} placeholder="01XXXXXXXXX" /></label>
           <label style={{ gridColumn: "1 / -1" }}>
-            <span>Address {district && <span className="badge info" style={{ marginLeft: 6 }}>{district}</span>}</span>
-            <input name="address" value={address} onChange={(e) => handleAddressChange(e.target.value)} placeholder="House, road, area, district..." />
+            <span>Address {district && <span className="badge ok" style={{ marginLeft: 6 }}>Auto: {district}</span>}</span>
+            <input name="address" value={address} onChange={(e) => handleAddressChange(e.target.value)} placeholder="House, road, area, thana, district..." />
+          </label>
+          <label>District <small style={{ fontWeight: 400, color: "var(--muted)" }}>(auto-detected)</small>
+            <input
+              name="district"
+              list="pos-district-options"
+              value={district}
+              onChange={(e) => {
+                const v = e.target.value;
+                setDistrict(v);
+                if (!deliveryTouched && v.trim()) {
+                  setDeliveryCharge(v.toLowerCase().includes("dhaka") ? 70 : 130);
+                }
+              }}
+              placeholder="Auto from address (or select)"
+            />
           </label>
           <label>Page / Source
             <select name="pageName" value={pageName} onChange={(e) => setPageName(e.target.value)}>

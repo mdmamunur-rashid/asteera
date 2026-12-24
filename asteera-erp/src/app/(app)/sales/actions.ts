@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull, like, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireSession, extractAllowedPages, resolvePermissions } from "@/lib/auth";
+import { detectDistrict } from "@/lib/bd-districts";
 import { dispatchPathao, dispatchSteadfast } from "@/lib/integrations";
 import { nextInvoiceNo } from "@/lib/queries";
 import { last10, num, ORDER_STATUSES, parseLines, str, today } from "@/lib/util";
@@ -61,7 +62,7 @@ export async function createOrderContinuous(f: FormData): Promise<CreateOrderRes
   const id = await db.transaction(async (tx) => {
     const [r] = await tx.insert(schema.orders).values({
       invoiceNo, date: orderDate, customerName,
-      phone, address, district: str(f, "district"), pageName,
+      phone, address, district: str(f, "district") || detectDistrict(address), pageName,
       initiateBy: liveName,
       productSku: str(f, "productSku"), productNameList: str(f, "productNameList"),
       productQty: str(f, "productQty"), size: str(f, "size"), status,
@@ -120,7 +121,7 @@ export async function createOrder(f: FormData) {
   const id = await db.transaction(async (tx) => {
     const [r] = await tx.insert(schema.orders).values({
       invoiceNo: await nextInvoiceNo(), date: orderDate, customerName,
-      phone, address, district: str(f, "district"), pageName,
+      phone, address, district: str(f, "district") || detectDistrict(address), pageName,
       initiateBy: liveName,
       productSku: str(f, "productSku"), productNameList: str(f, "productNameList"),
       productQty: str(f, "productQty"), size: str(f, "size"), status,
