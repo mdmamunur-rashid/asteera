@@ -25,7 +25,7 @@ export default async function ProductDemandPage({
   if (status && status !== "ALL") {
     filters.push(eq(schema.orders.status, status));
   } else if (!status) {
-    filters.push(notInArray(schema.orders.status, ["", "Delivered", "Cancelled", "Returned"]));
+    filters.push(notInArray(schema.orders.status, ["Delivered", "Cancelled", "Returned"]));
   }
   if (brand) {
     filters.push(eq(schema.orders.pageName, brand));
@@ -55,54 +55,70 @@ export default async function ProductDemandPage({
 
   const itemById = new Map(items.map((i) => [i.id, i]));
   const itemBySku = new Map(items.map((i) => [i.sku.trim().toLowerCase(), i]));
-  const ordersWithLines = new Set(activeLines.map((l) => l.orderId));
+  const linesByOrderId = new Map<number, typeof activeLines>();
+  for (const l of activeLines) {
+    const arr = linesByOrderId.get(l.orderId) ?? [];
+    arr.push(l);
+    linesByOrderId.set(l.orderId, arr);
+  }
 
+  type SkuSizeRow = {
+    itemId: number | null;
+    sku: string;
+    name: string;
+    size: string;
+    qty: number;
+  };
   const demandByItemId = new Map<number, number>();
-  const sizeSummaryMap = new Map<string, { sku: string; size: string; qty: number }>();
+  const skuSizeMap = new Map<string, SkuSizeRow>();
 
-  const addSummary = (sku: string, size: string, qty: number) => {
-    const k = `${sku.toLowerCase()}||${size.toLowerCase()}`;
-    const cur = sizeSummaryMap.get(k) ?? { sku, size: size || "—", qty: 0 };
+  const addSkuSize = (itemId: number | null, sku: string, name: string, rawSize: string, qty: number) => {
+    if (qty <= 0) return;
+    const cleanSku = sku.trim() || "Unknown";
+    const cleanSize = rawSize.trim() || "—";
+    const k = `${cleanSku.toLowerCase()}||${cleanSize.toLowerCase()}`;
+    const cur = skuSizeMap.get(k) ?? { itemId, sku: cleanSku, name: name || cleanSku, size: cleanSize, qty: 0 };
     cur.qty += qty;
-    sizeSummaryMap.set(k, cur);
+    skuSizeMap.set(k, cur);
   };
 
-  for (const l of activeLines) {
-    const q = Number(l.qty) || 0;
-    if (q <= 0) continue;
-    demandByItemId.set(l.itemId, (demandByItemId.get(l.itemId) ?? 0) + q);
-    const it = itemById.get(l.itemId);
-    if (it) addSummary(it.sku, it.size, q);
-  }
-
-  // Fallback for sheet-only orders without order_lines
   for (const o of orders) {
-    if (ordersWithLines.has(o.id) || !o.productSku.trim()) continue;
-    const skus = o.productSku.split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
-    const qtys = o.productQty.split(/[,/]+/).map((q) => Math.max(0, Number(q.trim()) || 1));
-    const sizes = o.size.split(/[,/]+/).map((s) => s.trim());
-    skus.forEach((sk, idx) => {
-      const q = qtys[idx] ?? qtys[0] ?? 1;
-      const it = itemBySku.get(sk.toLowerCase());
-      const sz = sizes[idx] ?? sizes[0] ?? it?.size ?? "";
-      if (it) demandByItemId.set(it.id, (demandByItemId.get(it.id) ?? 0) + q);
-      addSummary(it?.sku ?? sk, sz, q);
-    });
+    const oLines = linesByOrderId.get(o.id);
+    const orderSizes = o.size.split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
+
+    if (oLines && oLines.length > 0) {
+      oLines.forEach((l, idx) => {
+        const q = Number(l.qty) || 0;
+        if (q <= 0) return;
+        demandByItemId.set(l.itemId, (demandByItemId.get(l.itemId) ?? 0) + q);
+        const it = itemById.get(l.itemId);
+        const sz = orderSizes[idx] || (oLines.length === 1 ? orderSizes[0] : "") || it?.size || "";
+        addSkuSize(it?.id ?? l.itemId, it?.sku ?? `#${l.itemId}`, it?.name ?? "", sz, q);
+      });
+    } else if (o.productSku.trim()) {
+      // Fallback for sheet-only orders without order_lines
+      const skus = o.productSku.split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
+      const qtys = o.productQty.split(/[,/]+/).map((q) => Math.max(0, Number(q.trim()) || 1));
+      skus.forEach((sk, idx) => {
+        const q = qtys[idx] ?? qtys[0] ?? 1;
+        const it = itemBySku.get(sk.toLowerCase());
+        const sz = orderSizes[idx] || orderSizes[0] || it?.size || "";
+        if (it) demandByItemId.set(it.id, (demandByItemId.get(it.id) ?? 0) + q);
+        addSkuSize(it?.id ?? null, it?.sku ?? sk, it?.name ?? sk, sz, q);
+      });
+    }
   }
 
-  const rows = items
-    .map((i) => {
-      const demand = demandByItemId.get(i.id) ?? 0;
-      const remaining = stock.get(i.id)?.remaining ?? 0;
-      const shortfall = Math.max(0, demand - remaining);
-      return { ...i, demand, remaining, shortfall };
+  const rows = Array.from(skuSizeMap.values())
+    .map((r) => {
+      const totalSkuDemand = r.itemId ? (demandByItemId.get(r.itemId) ?? r.qty) : r.qty;
+      const remaining = r.itemId ? (stock.get(r.itemId)?.remaining ?? 0) : 0;
+      const shortfall = Math.max(0, totalSkuDemand - remaining);
+      return { ...r, demand: r.qty, remaining, shortfall };
     })
-    .filter((r) => r.demand > 0 || (status === "" && !brand && r.shortfall > 0))
-    .sort((a, b) => b.shortfall - a.shortfall || b.demand - a.demand);
+    .sort((a, b) => a.sku.localeCompare(b.sku) || a.size.localeCompare(b.size, undefined, { numeric: true }));
 
-  const summaryRows = Array.from(sizeSummaryMap.values()).sort(
-    (a, b) => a.sku.localeCompare(b.sku) || a.size.localeCompare(b.size),
-  );
+  const summaryRows = rows;
 
   const buildHref = (nextView: string) => {
     const p = new URLSearchParams();
@@ -176,14 +192,23 @@ export default async function ProductDemandPage({
           <table>
             <thead><tr><th>SKU</th><th>Product</th><th>Size</th><th>Order Demand</th><th>Stock Remaining</th><th>Production / Purchase Need</th></tr></thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={r.id}>
-                  <td><b>{r.sku}</b></td><td>{r.name}</td><td>{r.size}</td>
-                  <td>{fmt(r.demand)}</td><td>{fmt(r.remaining)}</td>
+              {rows.map((r, idx) => (
+                <tr key={`${r.sku}-${r.size}-${idx}`}>
+                  <td><b>{r.sku}</b></td><td>{r.name}</td><td><span className="badge info">{r.size}</span></td>
+                  <td><b>{fmt(r.demand)}</b></td><td>{fmt(r.remaining)}</td>
                   <td><span className={`badge ${r.shortfall > 0 ? "bad" : "ok"}`}>{r.shortfall > 0 ? `Need ${fmt(r.shortfall)}` : "Covered"}</span></td>
                 </tr>
               ))}
             </tbody>
+            {rows.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td colSpan={3} style={{ textAlign: "right" }}><b>Total Demand Qty</b></td>
+                  <td><b>{fmt(rows.reduce((s, r) => s + r.demand, 0))}</b></td>
+                  <td colSpan={2} />
+                </tr>
+              </tfoot>
+            )}
           </table>
           {rows.length === 0 && <p>No pending demand for this filter.</p>}
         </div>
