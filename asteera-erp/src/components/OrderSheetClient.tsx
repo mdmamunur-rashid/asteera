@@ -103,6 +103,97 @@ function normalizePhonePaste(raw: string): string {
   return raw.trim();
 }
 
+const HEADER_ALIASES: Record<string, keyof OrderSheetRow> = {
+  "query no": "queryNo", "query": "queryNo",
+  "website order no": "websiteOrderNo", "web order no": "websiteOrderNo", "order no": "websiteOrderNo",
+  "initiate by": "initiateBy", "moderator": "initiateBy",
+  "page name": "pageName", "page": "pageName", "brand": "pageName", "website": "pageName",
+  "order date": "date", "date": "date",
+  "product name list": "productNameList", "product name": "productNameList", "products": "productNameList",
+  "product sku": "productSku", "sku": "productSku",
+  "product qty": "productQty", "qty": "productQty", "quantity": "productQty",
+  "size": "size",
+  "product price": "total", "total": "total", "grand total": "total", "total price": "total", "price": "total",
+  "delivery charge": "deliveryCharge", "delivery": "deliveryCharge",
+  "paid": "paid", "advance": "paid",
+  "discount": "discount",
+  "cod": "cod",
+  "note 1": "note", "note": "note", "notes": "note",
+  "payment status": "paymentMode", "payment": "paymentMode", "payment mode": "paymentMode",
+  "customer name": "customerName", "name": "customerName",
+  "phone": "phone", "phon": "phone", "mobile": "phone", "phone number": "phone",
+  "customer address": "address", "address": "address",
+  "district": "district", "dis": "district", "city": "district",
+  "order status": "status", "status": "status",
+  "delivery method": "courier", "courier": "courier",
+  "order invoice no.": "invoiceNo", "order invoice no": "invoiceNo", "invoice no": "invoiceNo", "invoice": "invoiceNo",
+  "courier tracking no": "trackingNo", "tracking no": "trackingNo", "tracking": "trackingNo",
+  "bill date": "billDate",
+  "courier paid": "courierPaid",
+};
+
+function parseDelimitedText(text: string): string[][] {
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
+  const delim = firstLine.includes("\t") ? "\t" : ",";
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cur = "";
+  let inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i], n = text[i + 1];
+    if (inQ) {
+      if (c === '"' && n === '"') { cur += '"'; i++; }
+      else if (c === '"') inQ = false;
+      else cur += c;
+    } else {
+      if (c === '"') inQ = true;
+      else if (c === delim) { row.push(cur); cur = ""; }
+      else if (c === "\r" && n === "\n") { row.push(cur); rows.push(row); row = []; cur = ""; i++; }
+      else if (c === "\n") { row.push(cur); rows.push(row); row = []; cur = ""; }
+      else cur += c;
+    }
+  }
+  if (cur.length || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter((r) => r.some((cell) => cell.trim() !== ""));
+}
+
+function parsePastedAppendRows(rawText: string, defaultPageName: string): Partial<OrderSheetRow>[] {
+  const grid = parseDelimitedText(rawText);
+  if (grid.length === 0) return [];
+
+  // Detect whether first row is a header row
+  const firstMapped = grid[0].map((cell) => HEADER_ALIASES[cell.trim().toLowerCase()] ?? null);
+  const headerMatches = firstMapped.filter(Boolean).length;
+  const hasHeader = headerMatches >= 2;
+  const colKeys: (keyof OrderSheetRow | null)[] = hasHeader
+    ? firstMapped
+    : COLUMNS.map((c) => c.key);
+  const dataRows = hasHeader ? grid.slice(1) : grid;
+
+  return dataRows.map((cells) => {
+    const obj: Record<string, string | number> = {};
+    cells.forEach((rawCell, idx) => {
+      const key = colKeys[idx];
+      if (!key) return;
+      const val = rawCell.trim();
+      if (key === "phone") obj[key] = normalizePhonePaste(val);
+      else if (key === "total" || key === "deliveryCharge" || key === "paid" || key === "discount" || key === "courierPaid") {
+        const n = Number(val.replace(/[^\d.-]/g, ""));
+        if (val !== "" && Number.isFinite(n)) obj[key] = n;
+      } else {
+        obj[key] = val;
+      }
+    });
+    if (!obj.pageName && defaultPageName.trim()) {
+      obj.pageName = defaultPageName.trim();
+    }
+    if (!obj.district && typeof obj.address === "string" && obj.address) {
+      obj.district = detectDistrict(obj.address);
+    }
+    return obj as Partial<OrderSheetRow>;
+  });
+}
+
 type RowViewProps = {
   r: OrderSheetRow;
   idx: number;
@@ -342,6 +433,11 @@ export default function OrderSheetClient({
   const [fillTargetR, setFillTargetR] = useState<number | null>(null);
   const [copyToast, setCopyToast] = useState("");
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [pasteModalOpen, setPasteModalOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const [pasteDefaultPage, setPasteDefaultPage] = useState("");
+  const [appending, setAppending] = useState(false);
+  const [appendError, setAppendError] = useState("");
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
@@ -811,7 +907,36 @@ export default function OrderSheetClient({
   }
 
   const changedRows = useMemo(() => rows.filter((r) => dirtyIds.has(r.id)), [rows, dirtyIds]);
+  const parsedPasteRows = useMemo(() => parsePastedAppendRows(pasteText, pasteDefaultPage), [pasteText, pasteDefaultPage]);
   void saveAction;
+
+  async function handleAppendPastedRows() {
+    if (parsedPasteRows.length === 0 || appending) return;
+    setAppending(true);
+    setAppendError("");
+    try {
+      const res = await fetch("/api/sheet-edit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ append: parsedPasteRows }),
+      });
+      const json = (await res.json()) as { ok?: boolean; createdRows?: OrderSheetRow[]; error?: string };
+      if (!res.ok || !json.ok || !Array.isArray(json.createdRows)) {
+        setAppendError(json.error || "Failed to append rows.");
+      } else {
+        setRows((prev) => [...json.createdRows!.slice().reverse(), ...prev]);
+        setPasteModalOpen(false);
+        setPasteText("");
+        setPage(1);
+        setCopyToast(`Appended ${json.createdRows.length} row(s) ✓`);
+        setTimeout(() => setCopyToast(""), 3500);
+      }
+    } catch {
+      setAppendError("Network error while appending rows.");
+    } finally {
+      setAppending(false);
+    }
+  }
 
   const saveNow = useCallback(async (rowsToSave: OrderSheetRow[]) => {
     if (rowsToSave.length === 0 || savingInFlightRef.current) return;
@@ -916,6 +1041,9 @@ export default function OrderSheetClient({
             <button className="btn secondary" disabled={selectedIds.length === 0}>Apply</button>
           </form>
 
+          <button type="button" className="btn secondary" onClick={() => { setAppendError(""); setPasteModalOpen(true); }}>
+            + Paste / Append Rows
+          </button>
           <button type="button" className="btn secondary" onClick={exportCsv}>Export All</button>
           {undoStack.length > 0 && (
             <button type="button" className="btn secondary" onClick={undo}>Undo (Ctrl+Z)</button>
@@ -1062,6 +1190,97 @@ export default function OrderSheetClient({
           </tbody>
         </table>
       </div>
+
+      {pasteModalOpen && (
+        <div
+          style={{
+            position: "fixed", inset: 0, background: "rgba(15,23,42,.55)", zIndex: 1000,
+            overflowY: "auto", padding: 20, display: "flex", justifyContent: "center", alignItems: "flex-start",
+          }}
+          onClick={(e) => { if (e.target === e.currentTarget && !appending) setPasteModalOpen(false); }}
+        >
+          <div style={{ background: "#fff", borderRadius: 12, maxWidth: 920, width: "100%", padding: 18, boxShadow: "0 20px 50px rgba(0,0,0,.3)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--line)", paddingBottom: 10, marginBottom: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, color: "var(--teal-dark)" }}>Paste &amp; Append Rows to Order Sheet</h3>
+                <small style={{ color: "var(--muted)" }}>
+                  Copy rows directly from Google Sheets or Excel (with or without header row) and paste below. Phones, Districts &amp; SKUs auto-detect!
+                </small>
+              </div>
+              <button type="button" className="btn secondary" onClick={() => setPasteModalOpen(false)} disabled={appending}>Close ✕</button>
+            </div>
+
+            {appendError && <div className="err" style={{ marginBottom: 10 }}>{appendError}</div>}
+
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600 }}>
+                Default Page Name (if blank):
+                <input
+                  value={pasteDefaultPage}
+                  onChange={(e) => setPasteDefaultPage(e.target.value)}
+                  placeholder="e.g. Asteera or Hayabin"
+                  style={{ width: 170 }}
+                />
+              </label>
+              <span className="badge info">{parsedPasteRows.length} row(s) detected</span>
+            </div>
+
+            <textarea
+              rows={7}
+              value={pasteText}
+              onChange={(e) => setPasteText(e.target.value)}
+              placeholder={"Paste copied Google Sheets / Excel rows here (Ctrl+V)...\nTip: Include the header row (Page Name, SKU, Size, Total, Name, Phone, Address, ...) so columns auto-map in any order!"}
+              style={{ width: "100%", fontFamily: "monospace", fontSize: 12, padding: 10, borderRadius: 8, border: "1.5px dashed var(--primary-bright)", background: "var(--surface-subtle)" }}
+              autoFocus
+            />
+
+            {parsedPasteRows.length > 0 && (
+              <div style={{ marginTop: 10, overflowX: "auto", border: "1px solid var(--line)", borderRadius: 8 }}>
+                <table style={{ fontSize: 11.5 }}>
+                  <thead>
+                    <tr>
+                      <th>#</th><th>Page</th><th>Customer</th><th>Phone</th><th>SKU</th><th>Size</th><th>Total</th><th>District</th><th>Status</th><th>Courier</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parsedPasteRows.slice(0, 6).map((pr, idx) => (
+                      <tr key={idx}>
+                        <td>{idx + 1}</td>
+                        <td>{pr.pageName || "—"}</td>
+                        <td><b>{pr.customerName || "Customer"}</b></td>
+                        <td>{pr.phone || "—"}</td>
+                        <td>{pr.productSku || "—"}</td>
+                        <td>{pr.size || "—"}</td>
+                        <td>৳ {fmt(Number(pr.total) || 0)}</td>
+                        <td>{pr.district || "—"}</td>
+                        <td>{pr.status || "(blank)"}</td>
+                        <td>{pr.courier || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {parsedPasteRows.length > 6 && (
+                  <div style={{ padding: "5px 10px", fontSize: 11.5, color: "var(--muted)", background: "#fafafa" }}>
+                    … and {parsedPasteRows.length - 6} more row(s)
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+              <button type="button" className="btn secondary" onClick={() => setPasteModalOpen(false)} disabled={appending}>Cancel</button>
+              <button
+                type="button"
+                className="btn"
+                disabled={parsedPasteRows.length === 0 || appending}
+                onClick={() => void handleAppendPastedRows()}
+              >
+                {appending ? "Appending..." : `Append ${parsedPasteRows.length} Row(s) to Order Sheet`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {dupPopupPhone10 && (
         <div
