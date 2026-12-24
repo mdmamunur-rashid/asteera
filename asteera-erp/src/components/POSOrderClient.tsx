@@ -748,6 +748,21 @@ export default function POSOrderClient({
           )}
         </div>
 
+        {/* Size right after SKU / Cart */}
+        <div style={{ marginBottom: 10 }}>
+          <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "var(--teal-dark)", marginBottom: 4 }}>
+            Size
+            <input
+              name="size"
+              list="pos-size-options"
+              value={orderSize}
+              onChange={(e) => { setSizeTouched(true); setOrderSize(e.target.value); }}
+              placeholder="e.g. 52, 54, 56, L, XL"
+              style={{ width: "100%", marginTop: 4 }}
+            />
+          </label>
+        </div>
+
         {/* Magic Message Smart Paste (Bangla + English) */}
         <div style={{ marginBottom: 10 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
@@ -785,18 +800,26 @@ export default function POSOrderClient({
               {brandNames.map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
           </label>
-          <label>Status
-            <select name="status" value={status} onChange={(e) => setStatus(e.target.value)}>
-              {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </label>
+          {isModerator ? (
+            <input type="hidden" name="status" value="New" />
+          ) : (
+            <label>Status
+              <select name="status" value={status} onChange={(e) => setStatus(e.target.value)}>
+                {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </label>
+          )}
           <label>Date<input type="date" name="date" value={orderDate} onChange={(e) => setOrderDate(e.target.value)} /></label>
-          <label>Payment
-            <select name="paymentMode" value={paymentMode} onChange={(e) => setPaymentMode(e.target.value === "Paid" ? "Paid" : "COD")}>
-              <option value="COD">COD</option>
-              <option value="Paid">Paid</option>
-            </select>
-          </label>
+          {isModerator ? (
+            <input type="hidden" name="paymentMode" value="COD" />
+          ) : (
+            <label>Payment
+              <select name="paymentMode" value={paymentMode} onChange={(e) => setPaymentMode(e.target.value === "Paid" ? "Paid" : "COD")}>
+                <option value="COD">COD</option>
+                <option value="Paid">Paid</option>
+              </select>
+            </label>
+          )}
           <label>Delivery (৳)
             <input
               type="number"
@@ -806,30 +829,27 @@ export default function POSOrderClient({
               onChange={(e) => { setDeliveryTouched(true); setDeliveryCharge(Number(e.target.value) || 0); }}
             />
           </label>
-          <label>Discount (৳)
-            <input type="number" step="any" name="discount" value={discount} onChange={(e) => setDiscount(Number(e.target.value) || 0)} />
-          </label>
+          {isModerator ? (
+            <input type="hidden" name="discount" value="0" />
+          ) : (
+            <label>Discount (৳)
+              <input type="number" step="any" name="discount" value={discount} onChange={(e) => setDiscount(Number(e.target.value) || 0)} />
+            </label>
+          )}
           <label>Paid Now (৳)
             <div style={{ display: "flex", gap: 4 }}>
               <input type="number" step="any" name="paid" value={paid} onChange={(e) => setPaid(Number(e.target.value) || 0)} style={{ flex: 1 }} />
-              <button
-                type="button"
-                className="btn secondary"
-                style={{ padding: "4px 8px", fontSize: 11 }}
-                onClick={() => { setPaid(total); setPaymentMode("Paid"); }}
-              >
-                Full
-              </button>
+              {!isModerator && (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ padding: "4px 8px", fontSize: 11 }}
+                  onClick={() => { setPaid(total); setPaymentMode("Paid"); }}
+                >
+                  Full
+                </button>
+              )}
             </div>
-          </label>
-          <label>Size
-            <input
-              name="size"
-              list="pos-size-options"
-              value={orderSize}
-              onChange={(e) => { setSizeTouched(true); setOrderSize(e.target.value); }}
-              placeholder="e.g. 52, 54, 56, L, XL"
-            />
           </label>
           <label>Note<input name="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note" /></label>
         </div>
@@ -840,7 +860,8 @@ export default function POSOrderClient({
             <span>Subtotal</span><span>৳ {fmt(subtotal)}</span>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
-            <span>Delivery + Discount</span><span>+৳ {fmt(deliveryCharge)} / -৳ {fmt(discount)}</span>
+            <span>{isModerator ? "Delivery" : "Delivery + Discount"}</span>
+            <span>{isModerator ? `+৳ ${fmt(deliveryCharge)}` : `+৳ ${fmt(deliveryCharge)} / -৳ ${fmt(discount)}`}</span>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16.5, fontWeight: 800, marginTop: 6, paddingTop: 6, borderTop: "1px solid var(--line)", color: "var(--teal-dark)" }}>
             <span>Grand Total</span><span>৳ {fmt(total)}</span>

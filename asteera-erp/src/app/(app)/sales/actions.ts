@@ -38,11 +38,13 @@ export async function createOrderContinuous(f: FormData): Promise<CreateOrderRes
   }
 
   const subtotal = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
-  const delivery = num(f, "deliveryCharge"), discount = num(f, "discount");
+  const delivery = num(f, "deliveryCharge");
+  const discount = liveRole === "moderator" ? 0 : num(f, "discount");
   const total = Math.max(0, subtotal + delivery - discount);
   // All orders created via POS go to "Orders from Moderator" (status = "New") without an invoice number
   const status = "New";
   const invoiceNo = "";
+  const paymentMode = liveRole === "moderator" ? "COD" : (str(f, "paymentMode") === "Paid" ? "Paid" : "COD");
 
   const orderDate = str(f, "date") || today();
   const phone = str(f, "phone");
@@ -55,7 +57,7 @@ export async function createOrderContinuous(f: FormData): Promise<CreateOrderRes
       initiateBy: liveName,
       productSku: str(f, "productSku"), productNameList: str(f, "productNameList"),
       productQty: str(f, "productQty"), size: str(f, "size"), status,
-      paymentMode: str(f, "paymentMode") === "Paid" ? "Paid" : "COD",
+      paymentMode,
       deliveryCharge: delivery, discount, total, paid: num(f, "paid"), note: str(f, "note"),
     }).returning({ id: schema.orders.id });
     await tx.insert(schema.orderLines).values(lines.map((l) => ({ orderId: r.id, itemId: l.itemId, qty: l.qty, price: l.price })));
