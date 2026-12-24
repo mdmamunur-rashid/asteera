@@ -97,8 +97,47 @@ export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; me
     return { ok: false, message: "Pathao credentials or Store ID missing in Settings." };
   }
 
-  const lines = await db.select().from(schema.orderLines).where(eq(schema.orderLines.orderId, orderId));
-  const totalQty = Math.max(1, Math.round(lines.reduce((sum, l) => sum + l.qty, 0)));
+  const lines = await db
+    .select({
+      qty: schema.orderLines.qty,
+      sku: schema.items.sku,
+      name: schema.items.name,
+      size: schema.items.size,
+    })
+    .from(schema.orderLines)
+    .innerJoin(schema.items, eq(schema.items.id, schema.orderLines.itemId))
+    .where(eq(schema.orderLines.orderId, orderId));
+
+  const orderSizes = (o.size || "").split(/[,/]+/).map((x) => x.trim()).filter(Boolean);
+  const lineQtySum = lines.reduce((sum, l) => sum + Number(l.qty || 0), 0);
+  const sheetQtySum = (o.productQty || "")
+    .split(/[,/]+/)
+    .map((q) => Number(q.trim()) || 0)
+    .reduce((a, b) => a + b, 0);
+  const totalQty = Math.max(1, Math.round(lineQtySum > 0 ? lineQtySum : sheetQtySum));
+
+  let itemDescription = "";
+  if (lines.length > 0) {
+    itemDescription = lines
+      .map((l, idx) => {
+        const sz = orderSizes[idx] || (lines.length === 1 ? orderSizes[0] : "") || l.size || "";
+        return `${l.sku}${sz ? ` (Size: ${sz})` : ""} x${Math.round(Number(l.qty) || 1)}`;
+      })
+      .join(", ");
+  } else if ((o.productSku || "").trim()) {
+    const skus = o.productSku.split(/[,/]+/).map((x) => x.trim()).filter(Boolean);
+    const qtys = (o.productQty || "").split(/[,/]+/).map((q) => Math.max(1, Number(q.trim()) || 1));
+    itemDescription = skus
+      .map((sk, idx) => {
+        const sz = orderSizes[idx] || orderSizes[0] || "";
+        const q = skus.length === 1 ? (qtys[0] || 1) : (qtys.length === skus.length ? qtys[idx] : 1);
+        return `${sk}${sz ? ` (Size: ${sz})` : ""} x${q}`;
+      })
+      .join(", ");
+  } else if ((o.productNameList || "").trim()) {
+    itemDescription = `${o.productNameList.trim()}${o.size ? ` (Size: ${o.size.trim()})` : ""}`;
+  }
+  const specialInstruction = (o.note || "").trim();
   const phone = normalizeBdPhone(o.phone);
   const cod = Math.max(0, Math.round(o.total - o.paid));
 
@@ -127,7 +166,8 @@ export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; me
         item_quantity: totalQty,
         item_weight: 0.5,
         amount_to_collect: cod,
-        special_instruction: o.note || "",
+        item_description: itemDescription.slice(0, 250),
+        special_instruction: specialInstruction.slice(0, 250),
       }),
     });
     const orderJson = (await orderRes.json()) as { data?: { consignment_id?: string }; message?: string };

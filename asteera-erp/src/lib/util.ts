@@ -28,3 +28,28 @@ export const last10 = (phone: string | null | undefined): string => {
   const digits = String(phone ?? "").replace(/\D/g, "");
   return digits.length >= 10 ? digits.slice(-10) : digits;
 };
+
+export function amountToWords(amount: number | null | undefined): string {
+  const n = Math.round(Math.max(0, Number(amount ?? 0)));
+  if (n === 0) return "Taka Zero Only";
+  const ones = [
+    "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen",
+  ];
+  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+  const below100 = (num: number): string =>
+    num < 20 ? ones[num] : `${tens[Math.floor(num / 10)]}${num % 10 ? " " + ones[num % 10] : ""}`;
+  const below1000 = (num: number): string =>
+    num < 100 ? below100(num) : `${ones[Math.floor(num / 100)]} Hundred${num % 100 ? " " + below100(num % 100) : ""}`;
+
+  const parts: string[] = [];
+  let rem = n;
+  const crore = Math.floor(rem / 10_000_000);
+  if (crore) { parts.push(`${below1000(crore)} Crore`); rem %= 10_000_000; }
+  const lakh = Math.floor(rem / 100_000);
+  if (lakh) { parts.push(`${below100(lakh)} Lakh`); rem %= 100_000; }
+  const thousand = Math.floor(rem / 1_000);
+  if (thousand) { parts.push(`${below100(thousand)} Thousand`); rem %= 1_000; }
+  if (rem) parts.push(below1000(rem));
+  return `Taka ${parts.join(" ")} Only`;
+}

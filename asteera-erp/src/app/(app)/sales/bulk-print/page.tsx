@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import InvoiceDocument from "@/components/InvoiceDocument";
 import PrintButton from "@/components/PrintButton";
 import { getBrandings, getDefaultBrand, getSettingsMap, normalizeLogoUrl } from "@/lib/settings";
-import { fmt } from "@/lib/util";
 import { markAllUnprinted } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -62,61 +62,55 @@ export default async function BulkPrintSales({
       {ok && <div className="card noprint" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
       {orders.length === 0 ? <div className="card"><p>No invoices to print.</p></div> : orders.map((o) => {
         const lines = allLines.filter((l) => l.orderId === o.id);
+        const orderSizes = (o.size || "").split(/[,/]+/).map((x) => x.trim()).filter(Boolean);
+        const invoiceRows = lines.length > 0
+          ? lines.map((l, idx) => ({
+              key: `${o.id}-${idx}`,
+              name: l.name,
+              sku: l.sku,
+              size: orderSizes[idx] || (lines.length === 1 ? orderSizes[0] : "") || l.size || "—",
+              imageUrl: normalizeLogoUrl(l.imageUrl),
+              qty: l.qty,
+              price: l.price,
+            }))
+          : (o.productSku || "").split(/[,/]+/).map((sk) => sk.trim()).filter(Boolean).map((sk, idx, arr) => {
+              const qtys = (o.productQty || "").split(/[,/]+/).map((q) => Math.max(1, Number(q.trim()) || 1));
+              const names = (o.productNameList || "").split(/[/,]+/).map((x) => x.trim()).filter(Boolean);
+              const qty = arr.length === 1 ? (qtys[0] || 1) : (qtys.length === arr.length ? qtys[idx] : 1);
+              const price = arr.length === 1 ? Math.max(0, o.total - o.deliveryCharge) / qty : 0;
+              return {
+                key: `${o.id}-fb-${idx}`,
+                name: names[idx] || names[0] || sk,
+                sku: sk,
+                size: orderSizes[idx] || orderSizes[0] || "—",
+                imageUrl: "",
+                qty,
+                price,
+              };
+            });
         const orderBrand = forcedBrand ?? brandMap.get((o.pageName || "").trim().toLowerCase()) ?? defaultBrand;
         return (
-          <div key={o.id} className="invoice" style={{ marginBottom: 24, pageBreakAfter: "always" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "2px solid var(--primary)", paddingBottom: 12, marginBottom: 14 }}>
-              <div>
-                {orderBrand.logoUrl && <img src={orderBrand.logoUrl} alt={orderBrand.name} style={{ maxHeight: 76, maxWidth: 220, objectFit: "contain" }} />}
-                <h3 style={{ margin: "4px 0 0" }}>{orderBrand.name}</h3>
-                {orderBrand.phone && <small>Phone: {orderBrand.phone}</small>}
-                {orderBrand.address && <><br /><small style={{ whiteSpace: "pre-line" }}>{orderBrand.address}</small></>}
-              </div>
-              <div style={{ textAlign: "right" }}>
-                <h3 style={{ margin: 0 }}>Invoice #{o.invoiceNo}</h3>
-                <small>Date: {o.date}</small>
-              </div>
-            </div>
-            <p style={{ fontSize: 13 }}><b>Invoice To:</b> {o.customerName} ({o.phone})<br />{o.address}</p>
-            <table className="invoice-table">
-              <thead><tr><th>Sl.</th><th>Item</th><th>Qty</th><th>Price (৳)</th><th>Total (৳)</th></tr></thead>
-              <tbody>
-                {lines.map((l, i) => {
-                  const imgUrl = normalizeLogoUrl(l.imageUrl);
-                  return (
-                  <tr key={i}>
-                    <td>{i + 1}</td>
-                    <td>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        {imgUrl && <img src={imgUrl} alt={l.name} style={{ width: 38, height: 38, objectFit: "cover", borderRadius: 4, border: "1px solid var(--line)", flexShrink: 0 }} />}
-                        <span>{l.name} {l.size} <small>({l.sku})</small></span>
-                      </div>
-                    </td>
-                    <td>{fmt(l.qty)}</td>
-                    <td>৳ {fmt(l.price)}</td>
-                    <td>৳ {fmt(l.qty * l.price)}</td>
-                  </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr><td colSpan={4} align="right"><b>Total</b></td><td><b>৳ {fmt(o.total)}</b></td></tr>
-                <tr><td colSpan={4} align="right"><b>Amount Due ({o.paymentMode})</b></td><td><b>৳ {fmt(Math.max(0, o.total - o.paid))}</b></td></tr>
-              </tfoot>
-            </table>
-            <div className="sig-row">
-              <div className="sig-box">
-                <div className="sig-space">
-                  {sigUrl && <img src={sigUrl} alt="Authorized Signature" style={{ maxHeight: 48, maxWidth: 180, objectFit: "contain" }} />}
-                </div>
-                <div className="sig-line">AUTHORIZED SIGNATURE</div>
-              </div>
-              <div className="sig-box">
-                <div className="sig-space" />
-                <div className="sig-line">CUSTOMER SIGNATURE</div>
-              </div>
-            </div>
-          </div>
+          <InvoiceDocument
+            key={o.id}
+            brand={orderBrand}
+            invoiceNo={o.invoiceNo || `#${o.id}`}
+            date={o.date}
+            customerName={o.customerName}
+            phone={o.phone}
+            address={o.address}
+            courier={o.courier}
+            trackingNo={o.trackingNo}
+            paymentMode={o.paymentMode}
+            rows={invoiceRows}
+            deliveryCharge={o.deliveryCharge}
+            discount={o.discount}
+            returnCost={o.returnCost}
+            total={o.total}
+            paid={o.paid}
+            note={o.note}
+            sigUrl={sigUrl}
+            pageBreak
+          />
         );
       })}
     </>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { and, asc, desc, eq, like, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
+import InvoiceDocument from "@/components/InvoiceDocument";
 import LineEditor from "@/components/LineEditor";
 import PrintButton from "@/components/PrintButton";
 import { canViewAllOrders, getSession, resolvePermissions } from "@/lib/auth";
@@ -54,7 +55,33 @@ export default async function OrderDetail({
     ? prevOrders.filter((p) => p.date === o.date && p.status !== "Cancelled" && p.dupAccepted === 0)
     : [];
 
-  const subtotal = lines.reduce((s, l) => s + l.qty * l.price, 0);
+  const orderSizes = (o.size || "").split(/[,/]+/).map((x) => x.trim()).filter(Boolean);
+  const invoiceRows = lines.length > 0
+    ? lines.map((l, idx) => ({
+        key: String(l.id),
+        name: l.name,
+        sku: l.sku,
+        size: orderSizes[idx] || (lines.length === 1 ? orderSizes[0] : "") || l.size || "—",
+        imageUrl: normalizeLogoUrl(l.imageUrl),
+        qty: l.qty,
+        price: l.price,
+      }))
+    : (o.productSku || "").split(/[,/]+/).map((sk) => sk.trim()).filter(Boolean).map((sk, idx, arr) => {
+        const qtys = (o.productQty || "").split(/[,/]+/).map((q) => Math.max(1, Number(q.trim()) || 1));
+        const names = (o.productNameList || "").split(/[/,]+/).map((x) => x.trim()).filter(Boolean);
+        const qty = arr.length === 1 ? (qtys[0] || 1) : (qtys.length === arr.length ? qtys[idx] : 1);
+        const price = arr.length === 1 ? Math.max(0, o.total - o.deliveryCharge) / qty : 0;
+        return {
+          key: `fb-${idx}`,
+          name: names[idx] || names[0] || sk,
+          sku: sk,
+          size: orderSizes[idx] || orderSizes[0] || "—",
+          imageUrl: "",
+          qty,
+          price,
+        };
+      });
+
   const sigUrl = cfg.authorized_signature_url || "";
   const due = Math.max(0, o.total - o.paid);
 
@@ -75,101 +102,35 @@ export default async function OrderDetail({
       )}
       {ok && <div className="card noprint" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
 
-      <div className="invoice">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 20, borderBottom: "2px solid var(--primary)", paddingBottom: 16, marginBottom: 18 }}>
-          <div>
-            {activeBrand.logoUrl && (
-              <div style={{ marginBottom: 6 }}>
-                <img src={activeBrand.logoUrl} alt={activeBrand.name} style={{ maxWidth: 240, maxHeight: 84, width: "auto", height: "auto", objectFit: "contain", display: "block" }} />
-              </div>
-            )}
-            <h2 style={{ margin: "0 0 4px" }}>{activeBrand.name}</h2>
-            {activeBrand.phone && <div style={{ fontSize: 13 }}>Phone: {activeBrand.phone}</div>}
-            {activeBrand.address && <div style={{ fontSize: 12.5, color: "var(--muted)", whiteSpace: "pre-line", maxWidth: 360 }}>{activeBrand.address}</div>}
-          </div>
-          <div style={{ textAlign: "right" }}>
-            <h2 style={{ margin: "0 0 6px", fontSize: 22 }}>Invoice #{o.invoiceNo}</h2>
-            <div style={{ fontSize: 13.5 }}>Invoice Date: <b>{o.date}</b></div>
-            <div style={{ marginTop: 6 }}>
-              <span className="badge info">{o.status}</span> {o.printedAt && <span className="badge ok">Printed</span>}
-            </div>
-            <form className="noprint toolbar" style={{ marginTop: 10, justifyContent: "flex-end", marginBottom: 0 }}>
-              <select name="forceBrand" defaultValue={forceBrand ?? activeBrand.name}>
-                {brands.map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
-              </select>
-              <button className="btn secondary">Switch Logo</button>
-            </form>
-          </div>
-        </div>
-
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 20, marginBottom: 18, fontSize: 13.5 }}>
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--primary)", textTransform: "uppercase", marginBottom: 4 }}>Invoice To:</div>
-            <b>{o.customerName}</b><br />
-            {o.phone && <>Mobile: {o.phone}<br /></>}
-            {o.address && <>{o.address}</>}
-          </div>
-          {o.courier && (
-            <div style={{ textAlign: "right" }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--primary)", textTransform: "uppercase", marginBottom: 4 }}>Courier:</div>
-              <b>{o.courier}</b><br />
-              Tracking: {o.trackingNo || "—"}
-            </div>
-          )}
-        </div>
-
-        <table className="invoice-table">
-          <thead>
-            <tr><th style={{ width: "8%" }}>Sl.</th><th>Item</th><th>Qty</th><th>Price (৳)</th><th>Total (৳)</th></tr>
-          </thead>
-          <tbody>
-            {lines.map((l, idx) => {
-              const imgUrl = normalizeLogoUrl(l.imageUrl);
-              return (
-              <tr key={l.id}>
-                <td>{idx + 1}</td>
-                <td>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    {imgUrl && <img src={imgUrl} alt={l.name} style={{ width: 44, height: 44, objectFit: "cover", borderRadius: 6, border: "1px solid var(--line)", flexShrink: 0 }} />}
-                    <div><b>{l.name}</b>{l.size ? ` (${l.size})` : ""}<br /><small style={{ color: "var(--muted)" }}>SKU: {l.sku}</small></div>
-                  </div>
-                </td>
-                <td>{fmt(l.qty)}</td>
-                <td>৳ {fmt(l.price)}</td>
-                <td>৳ {fmt(l.qty * l.price)}</td>
-              </tr>
-              );
-            })}
-          </tbody>
-          <tfoot>
-            <tr><td colSpan={4} align="right">Subtotal</td><td>৳ {fmt(subtotal)}</td></tr>
-            <tr><td colSpan={4} align="right">Delivery Charge</td><td>৳ {fmt(o.deliveryCharge)}</td></tr>
-            {o.discount > 0 && <tr><td colSpan={4} align="right">Discount</td><td>-৳ {fmt(o.discount)}</td></tr>}
-            {o.returnCost > 0 && <tr><td colSpan={4} align="right">Return Cost</td><td>৳ {fmt(o.returnCost)}</td></tr>}
-            <tr><td colSpan={4} align="right"><b>Total</b></td><td><b>৳ {fmt(o.total)}</b></td></tr>
-            <tr><td colSpan={4} align="right">Paid</td><td>৳ {fmt(o.paid)}</td></tr>
-            <tr><td colSpan={4} align="right"><b>Amount Due ({o.paymentMode})</b></td><td><b>৳ {fmt(due)}</b></td></tr>
-          </tfoot>
-        </table>
-
-        {o.note && <p style={{ marginTop: 12, fontSize: 13 }}><b>Note:</b> {o.note}</p>}
-
-        <div className="sig-row">
-          <div className="sig-box">
-            <div className="sig-space">
-              {sigUrl && <img src={sigUrl} alt="Authorized Signature" style={{ maxHeight: 54, maxWidth: 200, objectFit: "contain" }} />}
-            </div>
-            <div className="sig-line">AUTHORIZED SIGNATURE</div>
-          </div>
-          <div className="sig-box">
-            <div className="sig-space" />
-            <div className="sig-line">CUSTOMER SIGNATURE</div>
-          </div>
-        </div>
-        <p style={{ textAlign: "center", fontSize: 12.5, color: "var(--muted)", marginTop: 22 }}>
-          Just wanted to say thank you for your purchase. We&apos;re so lucky to have customers like you!
-        </p>
-      </div>
+      <InvoiceDocument
+        brand={activeBrand}
+        invoiceNo={o.invoiceNo || `#${o.id}`}
+        date={o.date}
+        customerName={o.customerName}
+        phone={o.phone}
+        address={o.address}
+        courier={o.courier}
+        trackingNo={o.trackingNo}
+        paymentMode={o.paymentMode}
+        status={o.status}
+        printedAt={o.printedAt}
+        rows={invoiceRows}
+        deliveryCharge={o.deliveryCharge}
+        discount={o.discount}
+        returnCost={o.returnCost}
+        total={o.total}
+        paid={o.paid}
+        note={o.note}
+        sigUrl={sigUrl}
+        topRightControl={
+          <form className="toolbar" style={{ justifyContent: "flex-end", marginBottom: 0 }}>
+            <select name="forceBrand" defaultValue={forceBrand ?? activeBrand.name}>
+              {brands.map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
+            </select>
+            <button className="btn secondary">Switch Logo</button>
+          </form>
+        }
+      />
 
       <div className="noprint card" style={{ maxWidth: 860, margin: "16px auto" }}>
         <div className="toolbar">
