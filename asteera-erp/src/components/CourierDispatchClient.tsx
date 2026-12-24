@@ -8,6 +8,7 @@ export type CourierBilledRow = {
   date: string;
   billDate: string;
   pageName: string;
+  merchantLabel?: string;
   customerName: string;
   phone: string;
   address: string;
@@ -94,7 +95,10 @@ export default function CourierDispatchClient({
                     <Link href={`/sales/${r.id}`}><b>{r.invoiceNo}</b></Link><br />
                     <small style={{ color: "var(--muted)" }}>{r.billDate || r.date}</small>
                   </td>
-                  <td><span className="badge info">{r.pageName || "Asteera"}</span></td>
+                  <td>
+                    <span className="badge info">{r.pageName || "Asteera"}</span>
+                    {r.merchantLabel && <small style={{ display: "block", color: "var(--muted)", marginTop: 2 }}>{r.merchantLabel}</small>}
+                  </td>
                   <td>
                     <b>{r.customerName}</b> · <small>{r.phone}</small>
                     {r.address && <small style={{ display: "block", color: "var(--muted)", maxWidth: 260 }}>{r.address}</small>}

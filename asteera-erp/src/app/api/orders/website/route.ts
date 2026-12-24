@@ -91,7 +91,15 @@ export async function POST(req: NextRequest) {
       const phone = pickStr(raw, "phone", "customer_phone", "billing_phone", "mobile");
       const address = pickStr(raw, "address", "customer_address", "billing_address", "shipping_address");
       const district = pickStr(raw, "district", "city") || detectDistrict(address);
-      const pageName = pickStr(raw, "pageName", "page_name", "website", "site", "store", "source") || "Website";
+      const rawOrigin = req.headers.get("origin") || req.headers.get("referer") || "";
+      let originSite = "";
+      try {
+        if (rawOrigin) {
+          const host = new URL(rawOrigin).hostname.replace(/^www\./i, "").split(".")[0] ?? "";
+          if (host) originSite = host.charAt(0).toUpperCase() + host.slice(1);
+        }
+      } catch { /* ignore invalid origin */ }
+      const pageName = pickStr(raw, "pageName", "page_name", "website", "site", "store", "source") || originSite || "Website";
       const websiteOrderNo = pickStr(raw, "websiteOrderNo", "website_order_no", "order_no", "order_number", "order_id", "id");
       const rawDate = pickStr(raw, "date", "order_date", "created_at").slice(0, 10);
       const orderDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : today();

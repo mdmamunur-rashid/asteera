@@ -2,6 +2,7 @@ import Link from "next/link";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import CourierDispatchClient from "@/components/CourierDispatchClient";
+import { getBrandByName } from "@/lib/settings";
 import { dispatchSelectedToCourier } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,7 @@ export default async function CourierDispatchPage({
   ]);
 
   const countMap = new Map(counts.map((r) => [r.courier, Number(r.c)]));
+  const resolvedBrands = await Promise.all(rows.map((r) => getBrandByName(r.pageName)));
 
   return (
     <>
@@ -56,12 +58,18 @@ export default async function CourierDispatchPage({
 
       <CourierDispatchClient
         courier={courier}
-        rows={rows.map((r) => ({
+        rows={rows.map((r, idx) => {
+          const b = resolvedBrands[idx];
+          const merchantLabel = courier === "Pathao" && b?.pathaoStoreId
+            ? `${b.name} · Store #${b.pathaoStoreId}`
+            : b?.name || "";
+          return {
           id: r.id,
           invoiceNo: r.invoiceNo,
           date: r.date,
           billDate: r.billDate,
           pageName: r.pageName,
+          merchantLabel,
           customerName: r.customerName,
           phone: r.phone,
           address: r.address,
@@ -73,7 +81,8 @@ export default async function CourierDispatchPage({
           paymentMode: r.paymentMode,
           printCount: r.printCount ?? 0,
           printedAt: r.printedAt ? r.printedAt.toISOString() : null,
-        }))}
+          };
+        })}
         dispatchAction={dispatchSelectedToCourier}
       />
     </>

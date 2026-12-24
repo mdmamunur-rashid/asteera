@@ -69,7 +69,13 @@ export async function isStandaloneMode(): Promise<boolean> {
 export async function getBrandByName(name?: string | null) {
   if (!name) return getDefaultBrand();
   const list = await getBrandings();
+  const clean = (s: string) =>
+    s.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\.(com|net|org|bd)(\/.*)?$/, "").trim();
   const target = name.trim().toLowerCase();
-  const found = list.find((b) => b.name.trim().toLowerCase() === target);
+  const targetClean = clean(name);
+  const found =
+    list.find((b) => b.name.trim().toLowerCase() === target) ??
+    list.find((b) => clean(b.name) === targetClean) ??
+    list.find((b) => targetClean && (clean(b.name).includes(targetClean) || targetClean.includes(clean(b.name))));
   return found ?? getDefaultBrand();
 }
