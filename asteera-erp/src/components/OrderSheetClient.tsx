@@ -494,30 +494,44 @@ export default function OrderSheetClient({
       if (d) next.deliveryCharge = d.includes("dhaka") ? 70 : 130;
     }
 
-    if (key === "productSku" || key === "productQty") {
-      const skus = String(next.productSku).split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
-      const qtys = String(next.productQty || "1").split(/[,/]+/).map((q) => Math.max(0, Number(q.trim()) || 1));
-      const names: string[] = [];
-      const sizes: string[] = [];
-      let subtotal = 0;
+    const computeSkuSubtotal = (skuStr: string, qtyStr: string): number => {
+      const skus = String(skuStr).split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
+      const rawQtys = String(qtyStr || "1").split(/[,/]+/).map((q) => Math.max(0, Number(q.trim()) || 1));
+      let sub = 0;
       skus.forEach((s, idx) => {
         const item = skuMap.get(s.toLowerCase());
-        const q = qtys[idx] ?? qtys[0] ?? 1;
+        if (!item) return;
+        const q = skus.length === 1
+          ? (rawQtys[0] || 1)
+          : rawQtys.length === skus.length
+            ? rawQtys[idx]
+            : (rawQtys[0] && rawQtys[0] % skus.length === 0 ? rawQtys[0] / skus.length : 1);
+        sub += item.salePrice * q;
+      });
+      return sub;
+    };
+
+    if (key === "productSku" || key === "productQty") {
+      const skus = String(next.productSku).split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
+      const names: string[] = [];
+      const sizes: string[] = [];
+      skus.forEach((s) => {
+        const item = skuMap.get(s.toLowerCase());
         if (item) {
           names.push(item.name);
           if (item.size) sizes.push(item.size);
-          subtotal += item.salePrice * q;
         } else {
           names.push(`Unknown SKU: ${s}`);
         }
       });
+      const subtotal = computeSkuSubtotal(next.productSku, next.productQty);
       if (skus.length > 0) {
         next.productNameList = names.join(" / ");
         if (!next.size && sizes.length > 0) next.size = sizes.join(" / ");
         if (subtotal > 0) {
           const deliv = Number(next.deliveryCharge) || 0;
-          if (key === "productSku" || key === "productQty" || Number(next.total) === 0) {
-            next.total = subtotal + deliv;
+          if (Number(next.total) === 0) {
+            next.total = subtotal;
           }
           next.discount = Math.max(0, subtotal + deliv - (Number(next.total) || 0));
         }
@@ -527,19 +541,20 @@ export default function OrderSheetClient({
     }
 
     if (key === "total" || key === "deliveryCharge" || key === "paid" || key === "discount" || key === "address" || key === "district" || key === "productSku" || key === "productQty") {
+      const skuSub = computeSkuSubtotal(next.productSku, next.productQty);
       if (key === "discount") {
-        const skus = String(next.productSku).split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
-        const qtys = String(next.productQty || "1").split(/[,/]+/).map((q) => Math.max(0, Number(q.trim()) || 1));
-        let subtotal = 0;
-        skus.forEach((s, idx) => {
-          const item = skuMap.get(s.toLowerCase());
-          if (item) subtotal += item.salePrice * (qtys[idx] ?? qtys[0] ?? 1);
-        });
-        if (subtotal > 0) {
-          next.total = Math.max(0, subtotal + (Number(next.deliveryCharge) || 0) - (Number(next.discount) || 0));
+        if (skuSub > 0) {
+          next.total = Math.max(0, skuSub + (Number(next.deliveryCharge) || 0) - (Number(next.discount) || 0));
+        }
+      } else if (key === "total" || key === "deliveryCharge" || key === "address" || key === "district") {
+        if (skuSub > 0) {
+          next.discount = Math.max(0, skuSub + (Number(next.deliveryCharge) || 0) - (Number(next.total) || 0));
         }
       }
       next.cod = Math.max(0, (Number(next.total) || 0) - (Number(next.paid) || 0));
+      if (key === "total" || key === "paid") {
+        next.paymentMode = Number(next.total) > 0 && next.cod <= 0 ? "Paid" : "COD";
+      }
     }
 
     if (key === "status" && val === "Billed" && !next.billDate) {
