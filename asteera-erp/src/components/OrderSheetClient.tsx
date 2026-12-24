@@ -788,20 +788,43 @@ export default function OrderSheetClient({
       void copySelectionToClipboard();
       return;
     }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && sel) {
+      e.preventDefault();
+      const { minR, maxR, minC, maxC } = normSel(sel);
+      if (maxR > minR) {
+        const updates: { id: number; key: keyof OrderSheetRow; value: string | number }[] = [];
+        const srcRow = visibleRows[minR];
+        for (let r = minR + 1; r <= maxR && r < visibleRows.length; r++) {
+          for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
+            const col = COLUMNS[c];
+            if (col.key === "cod") continue;
+            updates.push({ id: visibleRows[r].id, key: col.key, value: srcRow[col.key] });
+          }
+        }
+        applyBatchUpdates(updates);
+        setCopyToast(`Filled down ${maxR - minR} row(s)`);
+        setTimeout(() => setCopyToast(""), 1800);
+      }
+      return;
+    }
     if (!sel) return;
 
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
       e.preventDefault();
       const baseR = e.shiftKey ? sel.r2 : sel.r1;
       const baseC = e.shiftKey ? sel.c2 : sel.c1;
+      const jump = e.ctrlKey || e.metaKey;
       let nr = baseR, nc = baseC;
-      if (e.key === "ArrowRight") nc = Math.min(COLUMNS.length - 1, baseC + 1);
-      else if (e.key === "ArrowLeft") nc = Math.max(0, baseC - 1);
-      else if (e.key === "ArrowDown") nr = Math.min(visibleRows.length - 1, baseR + 1);
-      else if (e.key === "ArrowUp") nr = Math.max(0, baseR - 1);
+      if (e.key === "ArrowRight") nc = jump ? COLUMNS.length - 1 : Math.min(COLUMNS.length - 1, baseC + 1);
+      else if (e.key === "ArrowLeft") nc = jump ? 0 : Math.max(0, baseC - 1);
+      else if (e.key === "ArrowDown") nr = jump ? Math.max(0, visibleRows.length - 1) : Math.min(visibleRows.length - 1, baseR + 1);
+      else if (e.key === "ArrowUp") nr = jump ? 0 : Math.max(0, baseR - 1);
 
       if (e.shiftKey) setSel({ r1: sel.r1, c1: sel.c1, r2: nr, c2: nc });
       else setSel({ r1: nr, c1: nc, r2: nr, c2: nc });
+
+      const targetEl = scrollContainerRef.current?.querySelector(`[data-cell-r="${nr}"][data-cell-c="${nc}"]`) as HTMLElement | null;
+      targetEl?.scrollIntoView({ block: "nearest", inline: "nearest" });
       return;
     }
 

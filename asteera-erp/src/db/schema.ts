@@ -22,7 +22,7 @@ export const brandings = pgTable("brandings", {
   id: serial("id").primaryKey(),
   name: varchar("name", { length: 120 }).notNull(),
   address: text("address"),
-  logoUrl: varchar("logo_url", { length: 500 }).notNull().default(""),
+  logoUrl: text("logo_url").notNull().default(""),
   phone: varchar("phone", { length: 40 }).notNull().default(""),
   pathaoStoreId: varchar("pathao_store_id", { length: 60 }).notNull().default(""),
   pathaoClientId: varchar("pathao_client_id", { length: 120 }).notNull().default(""),
