@@ -187,6 +187,8 @@ export default async function ModeratorOrdersPage({
           deliveryCharge: r.deliveryCharge,
           paymentMode: r.paymentMode,
           note: r.note,
+          courierName: r.courier,
+          status: r.status,
         }))}
         canSendToSheet={canSeeAll}
         sendAction={sendModeratorOrdersToSheet}

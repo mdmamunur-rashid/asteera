@@ -20,6 +20,8 @@ export type ModeratorOrderRow = {
   deliveryCharge: number;
   paymentMode: string;
   note: string;
+  courierName: string;
+  status: string;
 };
 
 export default function ModeratorOrdersClient({
@@ -73,82 +75,101 @@ export default function ModeratorOrdersClient({
           No pending moderator orders match this filter.
         </div>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              {canSendToSheet && (
-                <th style={{ width: 32 }}>
-                  <input type="checkbox" checked={allChecked} onChange={toggleAll} aria-label="Select all orders" />
-                </th>
-              )}
-              <th>Order / Date</th>
-              <th>Moderator &amp; Page</th>
-              <th>Customer</th>
-              <th>Products</th>
-              <th>Total / COD</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const due = Math.max(0, r.total - r.paid);
-              return (
-                <tr key={r.id}>
-                  {canSendToSheet && (
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ fontSize: 12.5, whiteSpace: "nowrap" }}>
+            <thead>
+              <tr>
+                {canSendToSheet && (
+                  <th style={{ width: 32 }}>
+                    <input type="checkbox" checked={allChecked} onChange={toggleAll} aria-label="Select all orders" />
+                  </th>
+                )}
+                <th>Date / #</th>
+                <th>Page Name</th>
+                <th>Initiate By</th>
+                <th>SKU</th>
+                <th>Size</th>
+                <th>Total</th>
+                <th>Name</th>
+                <th>Phone</th>
+                <th>Address</th>
+                <th>District</th>
+                <th>Note</th>
+                <th>Courier</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const due = Math.max(0, r.total - r.paid);
+                return (
+                  <tr key={r.id}>
+                    {canSendToSheet && (
+                      <td>
+                        <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggleOne(r.id)} />
+                      </td>
+                    )}
                     <td>
-                      <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggleOne(r.id)} />
+                      <b>#{r.id}</b><br />
+                      <small style={{ color: "var(--muted)" }}>{r.date}</small>
                     </td>
-                  )}
-                  <td>
-                    <b>#{r.id}</b><br />
-                    <small style={{ color: "var(--muted)" }}>{r.date}</small>
-                  </td>
-                  <td>
-                    <span className="badge info">{r.initiateBy || "Unknown"}</span><br />
-                    <small style={{ color: "var(--teal-dark)", fontWeight: 700 }}>{r.pageName || "—"}</small>
-                  </td>
-                  <td>
-                    <b>{r.customerName}</b><br />
-                    <small>{r.phone}</small>
-                    {r.address && <small style={{ display: "block", color: "var(--muted)", maxWidth: 240 }}>{r.address}</small>}
-                  </td>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{r.productNameList || r.productSku || "—"}</div>
-                    <small style={{ color: "var(--muted)" }}>
-                      {r.productSku ? `SKU: ${r.productSku}` : ""} {r.size ? `· ${r.size}` : ""} {r.productQty ? `· Qty: ${r.productQty}` : ""}
-                    </small>
-                    {r.note && <small style={{ display: "block", color: "#92400e" }}>Note: {r.note}</small>}
-                  </td>
-                  <td>
-                    <b>৳ {fmt(r.total)}</b><br />
-                    <small>Paid: ৳{fmt(r.paid)} · COD: ৳{fmt(due)}</small>
-                  </td>
-                  <td>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                      <Link href={`/sales/${r.id}`} className="btn secondary" style={{ padding: "3px 8px", fontSize: 11.5 }}>
-                        Edit / View
-                      </Link>
-                      {canSendToSheet && (
-                        <form action={sendAction} style={{ margin: 0 }}>
-                          <input type="hidden" name="returnTo" value={returnTo} />
-                          <input type="hidden" name="ids" value={r.id} />
-                          <button className="btn" style={{ padding: "3px 8px", fontSize: 11.5 }}>→ Sheet</button>
-                        </form>
-                      )}
-                      {canSendToSheet && (
-                        <form action={deleteAction} style={{ margin: 0 }}>
-                          <input type="hidden" name="id" value={r.id} />
-                          <input type="hidden" name="returnTo" value={returnTo} />
-                          <button className="link" type="submit">Delete</button>
-                        </form>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                    <td>
+                      <span className="badge info" style={{ fontWeight: 700 }}>{r.pageName || "—"}</span>
+                    </td>
+                    <td>
+                      <b>{r.initiateBy || "—"}</b>
+                    </td>
+                    <td style={{ whiteSpace: "normal", minWidth: 110 }}>
+                      <b>{r.productSku || "—"}</b>
+                      {r.productQty && <small style={{ display: "block", color: "var(--muted)" }}>Qty: {r.productQty}</small>}
+                      {r.productNameList && <small style={{ display: "block", color: "var(--muted)", maxWidth: 160 }}>{r.productNameList}</small>}
+                    </td>
+                    <td>{r.size || "—"}</td>
+                    <td>
+                      <b>৳ {fmt(r.total)}</b><br />
+                      <small style={{ color: "var(--muted)" }}>
+                        {r.paid > 0 ? `Paid ৳${fmt(r.paid)} · ` : ""}COD ৳{fmt(due)}
+                      </small>
+                    </td>
+                    <td><b>{r.customerName}</b></td>
+                    <td>{r.phone || "—"}</td>
+                    <td style={{ whiteSpace: "normal", minWidth: 170, maxWidth: 250 }}>{r.address || "—"}</td>
+                    <td>{r.district || "—"}</td>
+                    <td style={{ whiteSpace: "normal", minWidth: 110, maxWidth: 190, color: r.note ? "#92400e" : "var(--muted)" }}>
+                      {r.note || "—"}
+                    </td>
+                    <td>{r.courierName || "—"}</td>
+                    <td>
+                      <span className="badge warn">{r.status || "Pending"}</span>
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "nowrap", alignItems: "center" }}>
+                        <Link href={`/sales/${r.id}`} className="btn secondary" style={{ padding: "3px 8px", fontSize: 11.5 }}>
+                          Edit
+                        </Link>
+                        {canSendToSheet && (
+                          <form action={sendAction} style={{ margin: 0 }}>
+                            <input type="hidden" name="returnTo" value={returnTo} />
+                            <input type="hidden" name="ids" value={r.id} />
+                            <button className="btn" style={{ padding: "3px 8px", fontSize: 11.5 }}>→ Sheet</button>
+                          </form>
+                        )}
+                        {canSendToSheet && (
+                          <form action={deleteAction} style={{ margin: 0 }}>
+                            <input type="hidden" name="id" value={r.id} />
+                            <input type="hidden" name="returnTo" value={returnTo} />
+                            <button className="link" type="submit">Delete</button>
+                          </form>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
