@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { canAccess, requireSession } from "@/lib/auth";
 import { getBrandings, getSettingsMap } from "@/lib/settings";
+import LogoUrlInput from "@/components/LogoUrlInput";
 import SignatureInput from "@/components/SignatureInput";
 import {
   deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, resetStockLedgerSuppliers, runSheetSync,
@@ -28,7 +29,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <h3>Google Sheets Sync &amp; Standalone Mode</h3>
         {standalone ? (
           <>
-            <p><span className="badge ok">Standalone Mode Active</span> Google Sheets are disconnected. The ERP runs 100% independently on cPanel MySQL.</p>
+            <p><span className="badge ok">Standalone Mode Active</span> Google Sheets are disconnected. The ERP runs 100% independently on Supabase PostgreSQL.</p>
             <form action={reconnectSheets}><button className="btn secondary">Re-enable Sheet Sync</button></form>
           </>
         ) : (
@@ -78,54 +79,95 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       {/* 2. Brandings & Logo Selection */}
       <div className="card">
-        <h3>Logos &amp; Brandings</h3>
-        <form action={saveBranding} className="form" style={{ marginBottom: 16 }}>
-          <label>Brand / Page Name<input name="name" placeholder="e.g. Asteera" required /></label>
-          <label>Logo URL<input name="logoUrl" placeholder="https://..." /></label>
+        <h3>Pages, Logos &amp; Brandings</h3>
+        <form action={saveBranding} className="form" style={{ marginBottom: 18, paddingBottom: 14, borderBottom: "1px solid var(--line)" }}>
+          <label>New Page / Brand Name<input name="name" placeholder="e.g. Asteera" required /></label>
           <label>Phone<input name="phone" placeholder="018..." /></label>
           <label>Address<input name="address" placeholder="Dhaka..." /></label>
           <label>Pathao Store / Merchant ID<input name="pathaoStoreId" placeholder="e.g. 123456" /></label>
-          <button className="btn">+ Add Brand / Logo</button>
+          <label style={{ gridColumn: "1 / -1" }}>Logo (URL or Upload)
+            <LogoUrlInput name="logoUrl" placeholder="https://... or click Upload Logo" />
+          </label>
+          <div style={{ gridColumn: "1 / -1" }}>
+            <button className="btn">+ Add Page / Brand</button>
+          </div>
         </form>
-        <table>
-          <thead><tr><th>Logo</th><th>Name &amp; Pathao Store ID</th><th>Phone &amp; Address</th><th>Active Default</th><th /></tr></thead>
-          <tbody>
-            {brands.map((b) => (
-              <tr key={b.id}>
-                <td>{b.logoUrl ? <img src={b.logoUrl} alt={b.name} style={{ maxHeight: 64, maxWidth: 160, objectFit: "contain" }} /> : "—"}</td>
-                <td>
-                  <b>{b.name}</b>
-                  <form action={saveBranding} style={{ display: "flex", gap: 6, marginTop: 6, alignItems: "center", flexWrap: "wrap" }}>
-                    <input type="hidden" name="id" value={b.id} />
-                    <input type="hidden" name="name" value={b.name} />
-                    <input type="hidden" name="logoUrl" value={b.logoUrl} />
-                    <input type="hidden" name="phone" value={b.phone} />
-                    <input type="hidden" name="address" value={b.address ?? ""} />
-                    <input name="pathaoStoreId" defaultValue={b.pathaoStoreId ?? ""} placeholder="Pathao Store ID" style={{ width: 130, padding: "4px 6px", fontSize: 12 }} />
-                    <input name="pathaoClientId" defaultValue={b.pathaoClientId ?? ""} placeholder="Client ID" style={{ width: 150, padding: "4px 6px", fontSize: 12 }} />
-                    <input name="pathaoClientSecret" type="password" placeholder={b.pathaoClientSecret ? "Client Secret (saved)" : "Client Secret"} style={{ width: 150, padding: "4px 6px", fontSize: 12 }} autoComplete="new-password" />
-                    <input name="pathaoUsername" defaultValue={b.pathaoUsername ?? ""} placeholder="Pathao login email" style={{ width: 170, padding: "4px 6px", fontSize: 12 }} />
-                    <input name="pathaoPassword" type="password" placeholder={b.pathaoPassword ? "Password (saved)" : "Pathao password"} style={{ width: 150, padding: "4px 6px", fontSize: 12 }} autoComplete="new-password" />
-                    <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 12 }}>Save Pathao Merchant</button>
-                  </form>
-                </td>
-                <td>{b.phone}<br /><small style={{ whiteSpace: "pre-line" }}>{b.address}</small></td>
-                <td>
-                  {b.isDefault === 1 ? (
-                    <span className="badge ok">Active Default</span>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {brands.map((b) => (
+            <div
+              key={b.id}
+              style={{
+                border: b.isDefault === 1 ? "1.5px solid var(--primary)" : "1px solid var(--line)",
+                borderRadius: 10,
+                padding: 12,
+                background: b.isDefault === 1 ? "var(--surface-subtle)" : "#fff",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  {b.logoUrl ? (
+                    <img src={b.logoUrl} alt={b.name} style={{ maxHeight: 44, maxWidth: 130, objectFit: "contain", background: "#fff", padding: 3, borderRadius: 6, border: "1px solid var(--line)" }} />
                   ) : (
-                    <form action={setDefaultBrand}><input type="hidden" name="id" value={b.id} /><button className="btn secondary">Use as Default</button></form>
+                    <span className="badge">No Logo</span>
                   )}
-                </td>
-                <td>
+                  <div>
+                    <b style={{ fontSize: 15 }}>{b.name}</b>
+                    {b.isDefault === 1 && <span className="badge ok" style={{ marginLeft: 8 }}>Active Default</span>}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   {b.isDefault !== 1 && (
-                    <form action={deleteBranding}><input type="hidden" name="id" value={b.id} /><button className="link">Delete</button></form>
+                    <form action={setDefaultBrand} style={{ margin: 0 }}>
+                      <input type="hidden" name="id" value={b.id} />
+                      <button className="btn secondary" style={{ padding: "4px 10px", fontSize: 12 }}>Use as Default</button>
+                    </form>
                   )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  {b.isDefault !== 1 && (
+                    <form action={deleteBranding} style={{ margin: 0 }}>
+                      <input type="hidden" name="id" value={b.id} />
+                      <button className="link" style={{ fontSize: 12 }}>Delete</button>
+                    </form>
+                  )}
+                </div>
+              </div>
+
+              <form action={saveBranding} className="form" style={{ gap: 8 }}>
+                <input type="hidden" name="id" value={b.id} />
+                <label>Page / Brand Name
+                  <input name="name" defaultValue={b.name} required />
+                </label>
+                <label>Phone
+                  <input name="phone" defaultValue={b.phone} placeholder="018..." />
+                </label>
+                <label style={{ gridColumn: "1 / -1" }}>Address
+                  <input name="address" defaultValue={b.address ?? ""} placeholder="Full page / invoice address" />
+                </label>
+                <label style={{ gridColumn: "1 / -1" }}>Logo (URL or Upload)
+                  <LogoUrlInput name="logoUrl" initialUrl={b.logoUrl ?? ""} />
+                </label>
+                <label>Pathao Store ID
+                  <input name="pathaoStoreId" defaultValue={b.pathaoStoreId ?? ""} placeholder="e.g. 135809" />
+                </label>
+                <label>Pathao Client ID
+                  <input name="pathaoClientId" defaultValue={b.pathaoClientId ?? ""} placeholder="Client ID" />
+                </label>
+                <label>Pathao Client Secret
+                  <input name="pathaoClientSecret" type="password" placeholder={b.pathaoClientSecret ? "Client Secret (saved — leave blank to keep)" : "Client Secret"} autoComplete="new-password" />
+                </label>
+                <label>Pathao Login Email
+                  <input name="pathaoUsername" defaultValue={b.pathaoUsername ?? ""} placeholder="Pathao login email" />
+                </label>
+                <label>Pathao Password
+                  <input name="pathaoPassword" type="password" placeholder={b.pathaoPassword ? "Password (saved — leave blank to keep)" : "Pathao password"} autoComplete="new-password" />
+                </label>
+                <div style={{ gridColumn: "1 / -1", display: "flex", justifyContent: "flex-end", marginTop: 2 }}>
+                  <button className="btn">Save {b.name} Info &amp; Logo</button>
+                </div>
+              </form>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* 3. Invoice Authorized Signature */}

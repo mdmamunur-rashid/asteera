@@ -33,9 +33,10 @@ export default async function ModeratorOrdersPage({
   const to = rawTo && /^\d{4}-\d{2}-\d{2}$/.test(rawTo) ? rawTo : "";
   const term = q ? `%${q}%` : null;
 
-  const allBrands = Array.from(new Set([...brands.map((b) => b.name), "Asteera", "Hayabin", "Aroni World"])).filter(
-    (b) => b.toLowerCase() !== "website",
-  );
+  const allBrands = Array.from(new Set([...brands.map((b) => b.name), "Asteera", "Hayabin"])).filter((b) => {
+    const k = b.trim().toLowerCase();
+    return k !== "website" && k !== "aroni world";
+  });
   const brandNames = getAllowedPages(liveSession, allBrands);
 
   // Scope for moderator counts (includes ALL orders submitted by moderators in date range so admin can count per moderator!)
