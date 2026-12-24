@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { canAccess, requireSession } from "@/lib/auth";
 import { getBrandings, getSettingsMap } from "@/lib/settings";
+import IntegrationDocsCard from "@/components/IntegrationDocsCard";
 import LogoUrlInput from "@/components/LogoUrlInput";
 import SignatureInput from "@/components/SignatureInput";
 import {
@@ -211,6 +212,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           Website Orders API (POST single or bulk): <code>https://asteeraerp.com/api/orders/website</code>
         </p>
       </div>
+
+      {/* 5. API & Integration Documentation */}
+      <IntegrationDocsCard hasApiKey={Boolean((cfg.website_api_key || process.env.WEBSITE_API_KEY || "").trim())} />
     </>
   );
 }
