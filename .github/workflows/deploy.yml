@@ -1,8 +1,8 @@
 name: Deploy to cPanel
 
+# Legacy cPanel/FTPS deploy. Production now runs on Coolify (asteera-erp/Dockerfile),
+# so this no longer runs on push. It can still be started manually from the Actions tab.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
