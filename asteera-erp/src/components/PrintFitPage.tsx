@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useRef } from "react";
 
-// A4 with 8mm margins (must match `@page bulk-sheet` in globals.css).
-const PAGE_W_MM = 194;
-const PAGE_H_MM = 280; // 1mm under the 281mm printable height to avoid a spill-over page
+// A5 landscape (210x148mm) with 5mm margins (must match `@page bulk-sheet` in globals.css).
+const PAGE_W_MM = 200;
+const PAGE_H_MM = 137; // 1mm under the 138mm printable height to avoid a spill-over page
 
 function mmToPx(mm: number): number {
   const probe = document.createElement("div");
@@ -38,17 +38,29 @@ export default function PrintFitPage({ children }: { children: React.ReactNode }
     const fit = () => {
       const w = mmToPx(PAGE_W_MM);
       const h = mmToPx(PAGE_H_MM);
-      inner.style.zoom = "1";
       inner.style.maxWidth = "none";
-      inner.style.width = `${w}px`;
       inner.style.padding = "0";
       inner.style.border = "0";
       inner.style.margin = "0";
-      const need = inner.getBoundingClientRect().height;
-      const scale = need > h ? Math.max(0.25, h / need) : 1;
-      inner.style.zoom = String(scale);
-      // zoom shrinks the width too, so widen the layout box to keep filling the page width
-      inner.style.width = `${w / scale}px`;
+
+      const apply = (s: number) => {
+        inner.style.zoom = String(s);
+        // zoom shrinks the width too, so widen the layout box to keep filling the page width
+        inner.style.width = `${w / s}px`;
+        return inner.getBoundingClientRect().height; // already scaled by zoom
+      };
+
+      // A wider layout is shorter, so the first (too-small) scale can be raised: iterate to a fixed point.
+      let scale = 1;
+      for (let i = 0; i < 6; i++) {
+        const unscaled = apply(scale) / scale;
+        const next = Math.min(1, Math.max(0.25, h / unscaled));
+        if (Math.abs(next - scale) < 0.01) break;
+        scale = next;
+      }
+      // Final guarantee: never taller than the page.
+      const finalH = apply(scale);
+      if (finalH > h) apply(Math.max(0.25, scale * (h / finalH)));
     };
 
     window.addEventListener("beforeprint", fit);
