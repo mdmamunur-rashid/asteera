@@ -3,7 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import CourierDispatchClient from "@/components/CourierDispatchClient";
 import { getBrandByName } from "@/lib/settings";
-import { dispatchSelectedToCourier } from "./actions";
+import { dispatchChunk, dispatchSelectedToCourier } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -84,6 +84,7 @@ export default async function CourierDispatchPage({
           };
         })}
         dispatchAction={dispatchSelectedToCourier}
+        dispatchChunkAction={dispatchChunk}
       />
     </>
   );

@@ -29,6 +29,66 @@ export async function sendAsteeraSMS(phone: string, message: string): Promise<{ 
   }
 }
 
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+async function safeJson<T>(res: Response): Promise<T> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return {} as T;
+  }
+}
+
+// Pathao access tokens last days; reuse one per merchant credentials instead of logging in for every order.
+const pathaoTokens = new Map<string, { value: string; exp: number }>();
+type PathaoToken = { ok: true; value: string } | { ok: false; message: string };
+
+async function getPathaoToken(baseUrl: string, key: string, creds: Record<string, string>): Promise<PathaoToken> {
+  const hit = pathaoTokens.get(key);
+  if (hit && hit.exp > Date.now()) return { ok: true, value: hit.value };
+
+  let message = "Failed to obtain Pathao token";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(`${baseUrl}/aladdin/api/v1/issue-token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(creds),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const json = await safeJson<{ access_token?: string; expires_in?: number; message?: string }>(res);
+      if (res.ok && json.access_token) {
+        const ttlSec = Math.min(Math.max((Number(json.expires_in) || 3600) - 300, 60), 6 * 3600);
+        pathaoTokens.set(key, { value: json.access_token, exp: Date.now() + ttlSec * 1000 });
+        return { ok: true, value: json.access_token };
+      }
+      message = json.message || message;
+      if (res.status < 500 && res.status !== 429) break; // wrong credentials etc.: retrying will not help
+    } catch (e) {
+      message = e instanceof Error ? e.message : message;
+    }
+    await sleep(800);
+  }
+  return { ok: false, message };
+}
+
+// Retries only when Pathao REJECTED the request as rate-limited (429), so no duplicate consignment can be created.
+// A timeout is never retried: the consignment may already exist on Pathao's side.
+async function postPathaoOrder(baseUrl: string, token: string, body: string): Promise<Response> {
+  let res: Response | undefined;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    res = await fetch(`${baseUrl}/aladdin/api/v1/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body,
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (res.status !== 429) break;
+    await sleep(1500 * attempt);
+  }
+  return res as Response;
+}
+
 export async function dispatchSteadfast(orderId: number): Promise<{ ok: boolean; message: string }> {
   const s = await getSettingsMap();
   const apiKey = s.steadfast_api_key || process.env.STEADFAST_API_KEY || "";
@@ -54,6 +114,7 @@ export async function dispatchSteadfast(orderId: number): Promise<{ ok: boolean;
       method: "POST",
       headers: { "Content-Type": "application/json", "Api-Key": apiKey, "Secret-Key": secretKey },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(30_000),
     });
     const json = (await res.json()) as { status?: number; consignment?: { consignment_id?: string | number }; message?: string };
     if (res.ok && json?.status === 200 && json?.consignment?.consignment_id) {
@@ -66,10 +127,10 @@ export async function dispatchSteadfast(orderId: number): Promise<{ ok: boolean;
       }).where(eq(schema.orders.id, orderId));
 
       const brand = await getBrandByName(o.pageName);
-      await sendAsteeraSMS(
+      void sendAsteeraSMS(
         phone,
         `Dear ${o.customerName.toUpperCase()}!\nYour order has been shipped via Steadfast courier.\nTracking: ${trackingNo}\nAmount: ${cod}\nCall Center: ${brand.phone}\nThanks\n${brand.name}`,
-      );
+      ).catch(() => {});
       return { ok: true, message: `Steadfast consignment created: ${trackingNo}` };
     }
     return { ok: false, message: json?.message || `Steadfast error (${res.status})` };
@@ -142,35 +203,35 @@ export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; me
   const cod = Math.max(0, Math.round(o.total - o.paid));
 
   try {
-    const tokenRes = await fetch(`${baseUrl}/aladdin/api/v1/issue-token`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, username, password, grant_type: "password" }),
+    const cacheKey = `${baseUrl}|${clientId}|${username}`;
+    const creds = { client_id: clientId, client_secret: clientSecret, username, password, grant_type: "password" };
+    const orderBody = JSON.stringify({
+      store_id: storeId,
+      merchant_order_id: o.invoiceNo,
+      recipient_name: o.customerName,
+      recipient_phone: phone,
+      recipient_address: o.address || "Dhaka",
+      delivery_type: 48,
+      item_type: 2,
+      item_quantity: totalQty,
+      item_weight: 0.5,
+      amount_to_collect: cod,
+      item_description: itemDescription.slice(0, 250),
+      special_instruction: specialInstruction.slice(0, 250),
     });
-    const tokenJson = (await tokenRes.json()) as { access_token?: string; message?: string };
-    if (!tokenRes.ok || !tokenJson.access_token) {
-      return { ok: false, message: tokenJson?.message || "Failed to obtain Pathao token" };
-    }
 
-    const orderRes = await fetch(`${baseUrl}/aladdin/api/v1/orders`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenJson.access_token}` },
-      body: JSON.stringify({
-        store_id: storeId,
-        merchant_order_id: o.invoiceNo,
-        recipient_name: o.customerName,
-        recipient_phone: phone,
-        recipient_address: o.address || "Dhaka",
-        delivery_type: 48,
-        item_type: 2,
-        item_quantity: totalQty,
-        item_weight: 0.5,
-        amount_to_collect: cod,
-        item_description: itemDescription.slice(0, 250),
-        special_instruction: specialInstruction.slice(0, 250),
-      }),
-    });
-    const orderJson = (await orderRes.json()) as { data?: { consignment_id?: string }; message?: string };
+    let token = await getPathaoToken(baseUrl, cacheKey, creds);
+    if (!token.ok) return { ok: false, message: token.message };
+
+    let orderRes = await postPathaoOrder(baseUrl, token.value, orderBody);
+    if (orderRes.status === 401) {
+      // Cached token expired or was revoked. A 401 means the order was NOT created, so retrying with a fresh token is safe.
+      pathaoTokens.delete(cacheKey);
+      token = await getPathaoToken(baseUrl, cacheKey, creds);
+      if (!token.ok) return { ok: false, message: token.message };
+      orderRes = await postPathaoOrder(baseUrl, token.value, orderBody);
+    }
+    const orderJson = await safeJson<{ data?: { consignment_id?: string }; message?: string }>(orderRes);
     if (orderRes.ok && orderJson?.data?.consignment_id) {
       const trackingNo = String(orderJson.data.consignment_id);
       await db.update(schema.orders).set({
@@ -180,15 +241,59 @@ export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; me
         paymentMode: cod > 0 ? "COD" : "Paid",
       }).where(eq(schema.orders.id, orderId));
 
-      const brand = await getBrandByName(o.pageName);
-      await sendAsteeraSMS(
+      // Do not make the batch wait for the SMS gateway; failures are non-critical.
+      void sendAsteeraSMS(
         phone,
         `Dear ${o.customerName.toUpperCase()}!\nYour order has been shipped via Pathao courier.\nTracking: ${trackingNo}\nAmount: ${cod}\nCall Center: ${brand.phone}\nThanks\n${brand.name}`,
-      );
+      ).catch(() => {});
       return { ok: true, message: `Pathao consignment created: ${trackingNo}` };
     }
     return { ok: false, message: orderJson?.message || `Pathao order error (${orderRes.status})` };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Pathao request failed" };
   }
+}
+
+/**
+ * Dispatch many orders in one go. Both couriers rate-limit order creation (the old Apps Script slept 500ms between
+ * orders for Pathao and for Steadfast), so orders are sent one at a time with the same pause.
+ * Results keep the input order; one failing order never stops the others. Orders that are already
+ * "In Courier" with a tracking number are skipped so a stale page or a retried chunk cannot create duplicates.
+ */
+export async function dispatchMany(
+  courier: "Pathao" | "Steadfast",
+  ids: number[],
+  concurrency = 1,
+): Promise<{ okCount: number; skipped: number; errors: string[] }> {
+  const results: { id: number; ok: boolean; skipped?: boolean; message: string }[] = new Array(ids.length);
+  let next = 0;
+  const worker = async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= ids.length) return;
+      const id = ids[i];
+      try {
+        const [cur] = await db
+          .select({ status: schema.orders.status, trackingNo: schema.orders.trackingNo })
+          .from(schema.orders)
+          .where(eq(schema.orders.id, id))
+          .limit(1);
+        if (cur && cur.status === "In Courier" && (cur.trackingNo || "").trim()) {
+          results[i] = { id, ok: false, skipped: true, message: `already in courier (${cur.trackingNo})` };
+          continue;
+        }
+        const r = courier === "Steadfast" ? await dispatchSteadfast(id) : await dispatchPathao(id);
+        results[i] = { id, ...r };
+      } catch (e) {
+        results[i] = { id, ok: false, message: e instanceof Error ? e.message : "Dispatch failed" };
+      }
+      await sleep(500);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, ids.length) }, worker));
+  return {
+    okCount: results.filter((r) => r.ok).length,
+    skipped: results.filter((r) => r.skipped).length,
+    errors: results.filter((r) => !r.ok && !r.skipped).map((r) => `#${r.id}: ${r.message}`),
+  };
 }

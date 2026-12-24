@@ -1,6 +1,9 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+
+const CHUNK_SIZE = 10;
 
 export type CourierBilledRow = {
   id: number;
@@ -26,17 +29,49 @@ export default function CourierDispatchClient({
   courier,
   rows,
   dispatchAction,
+  dispatchChunkAction,
 }: {
   courier: "Pathao" | "Steadfast";
   rows: CourierBilledRow[];
   dispatchAction: (f: FormData) => Promise<void>;
+  dispatchChunkAction: (courier: string, ids: number[]) => Promise<{ okCount: number; skipped: number; errors: string[] }>;
 }) {
+  const router = useRouter();
   const [selected, setSelected] = useState<number[]>([]);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [summary, setSummary] = useState<{ ok: number; skipped: number; total: number; errors: string[] } | null>(null);
+  const busy = progress !== null;
   const allChecked = rows.length > 0 && selected.length === rows.length;
   const fmt = (n: number) => new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 }).format(n);
 
   function toggleAll() {
     setSelected(allChecked ? [] : rows.map((r) => r.id));
+  }
+
+  // Sends the orders as several short requests (CHUNK_SIZE at a time) so a big batch never hits a request timeout.
+  async function sendInChunks(ids: number[]) {
+    if (ids.length === 0 || busy) return;
+    setSummary(null);
+    setProgress({ done: 0, total: ids.length });
+    let ok = 0;
+    let skipped = 0;
+    const errors: string[] = [];
+    for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+      const chunk = ids.slice(i, i + CHUNK_SIZE);
+      try {
+        const res = await dispatchChunkAction(courier, chunk);
+        ok += res.okCount;
+        skipped += res.skipped;
+        errors.push(...res.errors);
+      } catch (e) {
+        errors.push(`${chunk.length} order(s) #${chunk[0]}…: ${e instanceof Error ? e.message : "request failed"} (check Pathao before retrying)`);
+      }
+      setProgress({ done: Math.min(i + chunk.length, ids.length), total: ids.length });
+    }
+    setProgress(null);
+    setSelected([]);
+    setSummary({ ok, skipped, total: ids.length, errors });
+    router.refresh();
   }
 
   function toggleOne(id: number) {
@@ -46,21 +81,35 @@ export default function CourierDispatchClient({
   return (
     <div className="card">
       <div className="toolbar" style={{ marginBottom: 10 }}>
-        <form action={dispatchAction} style={{ display: "inline-flex", gap: 6, margin: 0 }}>
-          <input type="hidden" name="courier" value={courier} />
-          {selected.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
-          <button className="btn" disabled={selected.length === 0}>
-            Send Selected ({selected.length}) to {courier} →
-          </button>
-        </form>
-        <form action={dispatchAction} style={{ display: "inline-flex", gap: 6, margin: 0 }}>
-          <input type="hidden" name="courier" value={courier} />
-          {rows.map((r) => <input key={r.id} type="hidden" name="ids" value={r.id} />)}
-          <button className="btn secondary" disabled={rows.length === 0}>
-            Send All ({rows.length}) to {courier}
-          </button>
-        </form>
+        <button className="btn" disabled={selected.length === 0 || busy} onClick={() => sendInChunks(selected)}>
+          Send Selected ({selected.length}) to {courier} →
+        </button>
+        <button className="btn secondary" disabled={rows.length === 0 || busy} onClick={() => sendInChunks(rows.map((r) => r.id))}>
+          Send All ({rows.length}) to {courier}
+        </button>
       </div>
+
+      {progress && (
+        <div style={{ marginBottom: 10 }}>
+          <div style={{ fontSize: 12.5, marginBottom: 4 }}>
+            Sending to {courier}… <b>{progress.done}/{progress.total}</b> — keep this page open.
+          </div>
+          <div style={{ height: 8, borderRadius: 6, background: "#e5e7eb", overflow: "hidden" }}>
+            <div style={{ height: "100%", width: `${Math.round((progress.done / progress.total) * 100)}%`, background: "#0f766e", transition: "width .3s" }} />
+          </div>
+        </div>
+      )}
+      {summary && (
+        <div
+          className={summary.errors.length ? "err" : "card"}
+          style={summary.errors.length ? { marginBottom: 10 } : { background: "#d1fae5", color: "#065f46", marginBottom: 10 }}
+        >
+          Sent <b>{summary.ok}/{summary.total}</b> order(s) to {courier}.{summary.skipped > 0 && <> {summary.skipped} already sent (skipped).</>}
+          {summary.errors.length > 0 && (
+            <> Failed {summary.errors.length}: {summary.errors.slice(0, 5).join(" | ")}{summary.errors.length > 5 ? ` (+${summary.errors.length - 5} more)` : ""}</>
+          )}
+        </div>
+      )}
 
       {rows.length === 0 ? (
         <div style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>

@@ -5,7 +5,7 @@ import { and, eq, inArray, isNull, like, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireSession, extractAllowedPages, resolvePermissions } from "@/lib/auth";
 import { detectDistrict } from "@/lib/bd-districts";
-import { dispatchPathao, dispatchSteadfast } from "@/lib/integrations";
+import { dispatchMany, dispatchPathao, dispatchSteadfast } from "@/lib/integrations";
 import { nextInvoiceNo } from "@/lib/queries";
 import { last10, num, ORDER_STATUSES, parseLines, str, today } from "@/lib/util";
 
@@ -283,18 +283,16 @@ export async function bulkOrderAction(f: FormData) {
     redirect(`${backTo}${backTo.includes("?") ? "&" : "?"}ok=${encodeURIComponent(`Sent ${ids.length} order(s) to Order Sheet as Confirmed`)}`);
   }
   if (action === "steadfast") {
-    let okCount = 0;
-    for (const id of ids) { if ((await dispatchSteadfast(id)).ok) okCount++; }
+    const { okCount, errors } = await dispatchMany("Steadfast", ids);
     revalidatePath("/sales");
     revalidatePath("/wholesale");
-    redirect(`${backTo}?ok=${encodeURIComponent(`Sent ${okCount}/${ids.length} to Steadfast`)}`);
+    redirect(`${backTo}?ok=${encodeURIComponent(`Sent ${okCount}/${ids.length} to Steadfast${errors.length ? ` — Failed: ${errors.slice(0, 2).join("; ")}` : ""}`)}`);
   }
   if (action === "pathao") {
-    let okCount = 0;
-    for (const id of ids) { if ((await dispatchPathao(id)).ok) okCount++; }
+    const { okCount, errors } = await dispatchMany("Pathao", ids);
     revalidatePath("/sales");
     revalidatePath("/wholesale");
-    redirect(`${backTo}?ok=${encodeURIComponent(`Sent ${okCount}/${ids.length} to Pathao`)}`);
+    redirect(`${backTo}?ok=${encodeURIComponent(`Sent ${okCount}/${ids.length} to Pathao${errors.length ? ` — Failed: ${errors.slice(0, 2).join("; ")}` : ""}`)}`);
   }
   if (ORDER_STATUSES.includes(action)) {
     await db.update(schema.orders).set({ status: action }).where(inArray(schema.orders.id, ids));

@@ -19,6 +19,7 @@ export type SaleRow = {
   id: number;
   invoiceNo: string;
   date: string;
+  billDate: string;
   customerName: string;
   phone: string;
   address: string;
@@ -168,7 +169,7 @@ export default function SalesTableClient({
                   <td><input type="checkbox" checked={selected.includes(o.id)} onChange={() => toggleOne(o.id)} /></td>
                   <td>
                     <Link href={`/sales/${o.id}`}><b>{o.invoiceNo}</b></Link><br />
-                    <small style={{ color: "var(--muted)" }}>{o.date}</small>{" "}
+                    <small style={{ color: "var(--muted)" }} title={`Bill date (order date: ${o.date})`}>{o.billDate}</small>{" "}
                     {hasMatches ? (
                       <button
                         type="button"

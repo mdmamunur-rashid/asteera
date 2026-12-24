@@ -38,12 +38,15 @@ export async function loadOrdersView(params: {
   const checkDate = to || from || bdToday();
   const term = params.q ? `%${params.q}%` : null;
 
+  // Sales / Orders date filters apply to the BILL date (falls back to the order date when no bill date is stored).
+  const billDay = sql`COALESCE(NULLIF(${schema.orders.billDate}, ''), ${schema.orders.date})`;
+
   const filters: SQL[] = [];
   if (params.billedOnly) filters.push(ne(schema.orders.invoiceNo, ""));
   if (params.status === "BLANK") filters.push(eq(schema.orders.status, ""));
   else if (params.status) filters.push(eq(schema.orders.status, params.status));
-  if (from) filters.push(gte(schema.orders.date, from));
-  if (to) filters.push(lte(schema.orders.date, to));
+  if (from) filters.push(gte(billDay, from));
+  if (to) filters.push(lte(billDay, to));
   if (params.printStatus === "printed") filters.push(isNotNull(schema.orders.printedAt));
   if (params.printStatus === "unprinted") filters.push(isNull(schema.orders.printedAt));
   if (params.brand) filters.push(eq(schema.orders.pageName, params.brand));
@@ -61,8 +64,8 @@ export async function loadOrdersView(params: {
   if (params.restrictToOwner) baseScope.push(eq(schema.orders.initiateBy, params.restrictToOwner));
 
   const modScope: SQL[] = [...baseScope];
-  if (from) modScope.push(gte(schema.orders.date, from));
-  if (to) modScope.push(lte(schema.orders.date, to));
+  if (from) modScope.push(gte(billDay, from));
+  if (to) modScope.push(lte(billDay, to));
 
   const [rows, statusCounts, allOrdersForPhone, checkDateOrders, modRows] = await Promise.all([
     db.select().from(schema.orders)
@@ -190,6 +193,7 @@ export async function loadOrdersView(params: {
       id: o.id,
       invoiceNo: o.invoiceNo,
       date: o.date,
+      billDate: o.billDate || o.date,
       customerName: o.customerName,
       phone: o.phone,
       address: o.address,

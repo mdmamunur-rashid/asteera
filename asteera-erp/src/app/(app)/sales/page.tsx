@@ -157,7 +157,7 @@ export default async function Sales({
       <div className="toolbar">
         <Link className="btn" href={brand ? `/sales/new?pageName=${encodeURIComponent(brand)}` : "/sales/new"}>+ New Order</Link>
         <Link className={`btn ${isTodayFilter ? "" : "secondary"}`} href={`/sales?from=${todayStr}&to=${todayStr}${brand ? `&brand=${encodeURIComponent(brand)}` : ""}`}>
-          Today&apos;s Orders
+          Today&apos;s Bills
         </Link>
         <DuplicatesModalClient checkDate={checkDate} groups={dupGroups} acceptAction={acceptDuplicate} deleteAction={deleteOrder} />
         <form className="toolbar" style={{ marginBottom: 0 }}>
@@ -166,10 +166,10 @@ export default async function Sales({
           {courier && <input type="hidden" name="courier" value={courier} />}
           {moderator && <input type="hidden" name="moderator" value={moderator} />}
           <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>
-            From <input type="date" name="from" defaultValue={from} />
+            Bill From <input type="date" name="from" defaultValue={from} />
           </label>
           <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>
-            To <input type="date" name="to" defaultValue={to} />
+            Bill To <input type="date" name="to" defaultValue={to} />
           </label>
           <select name="printStatus" defaultValue={printStatus ?? ""}>
             <option value="">Print Status: All</option>
