@@ -104,6 +104,8 @@ export default function POSOrderClient({
   const [discount, setDiscount] = useState<number>(0);
   const [paid, setPaid] = useState<number>(0);
   const [note, setNote] = useState("");
+  const [orderSize, setOrderSize] = useState("");
+  const [sizeTouched, setSizeTouched] = useState(false);
   const [orderDate, setOrderDate] = useState(defaultDate);
   const [smartPaste, setSmartPaste] = useState("");
   const [pasteSummary, setPasteSummary] = useState("");
@@ -123,6 +125,8 @@ export default function POSOrderClient({
     setDiscount(0);
     setPaid(0);
     setNote("");
+    setOrderSize("");
+    setSizeTouched(false);
     setSmartPaste("");
     setPasteSummary("");
     setQuickSkuQuery("");
@@ -191,7 +195,8 @@ export default function POSOrderClient({
     const noteRe = new RegExp(`^(?:note|notes|remark|remarks|instruction|নোট|মন্তব্য|বিশেষ\\s*নির্দেশনা)${SEP}(.+)$`, "i");
     const paidRe = new RegExp(`^(?:advance|prepaid|paid|অ্যাডভান্স|এডভান্স|অগ্রিম|পেইড)${SEP}(\\d+(?:\\.\\d+)?)`, "i");
     const deliveryRe = new RegExp(`^(?:delivery\\s*charge|delivery|shipping|ডেলিভারি\\s*চার্জ|ডেলিভারি)${SEP}(\\d+(?:\\.\\d+)?)`, "i");
-    const skipPriceRe = new RegExp(`^(?:total|grand\\s*total|subtotal|price|amount|borka|abaya|hijab|dress|product|qty|quantity|size|মোট|টোটাল|দাম|বোরকা|আবায়া|হিজাব|সাইজ|পরিমাণ)${SEP}.+$`, "i");
+    const sizeRe = new RegExp(`^(?:size|length|সাইজ|লম্বা|মাপ)${SEP}(.+)$`, "i");
+    const skipPriceRe = new RegExp(`^(?:total|grand\\s*total|subtotal|price|amount|borka|abaya|hijab|dress|product|qty|quantity|মোট|টোটাল|দাম|বোরকা|আবায়া|হিজাব|পরিমাণ)${SEP}.+$`, "i");
 
     let parsedName = "";
     let explicitDistrict = "";
@@ -235,6 +240,13 @@ export default function POSOrderClient({
           setDeliveryTouched(true);
           setDeliveryCharge(val);
           filled.push("Delivery");
+        }
+      } else if ((m = line.match(sizeRe))) {
+        const sz = m[1].trim();
+        if (sz) {
+          setSizeTouched(true);
+          setOrderSize(sz);
+          filled.push("Size");
         }
       } else if (skipPriceRe.test(line)) {
         // Ignore product price / total summary lines so they don't pollute Address
@@ -310,22 +322,40 @@ export default function POSOrderClient({
     return m;
   }, [cart]);
 
+  function syncSizeFromCart(nextCart: CartItem[]) {
+    if (!sizeTouched) {
+      setOrderSize(nextCart.map((c) => c.size.trim()).filter(Boolean).join(" / "));
+    }
+  }
+
   function addToCart(p: POSProduct) {
     setCart((prev) => {
       const idx = prev.findIndex((c) => c.itemId === p.id);
-      if (idx >= 0) {
-        return prev.map((c, i) => (i === idx ? { ...c, qty: c.qty + 1 } : c));
-      }
-      return [...prev, { itemId: p.id, sku: p.sku, name: p.name, size: p.size, imageUrl: p.imageUrl, qty: 1, price: p.salePrice }];
+      const next = idx >= 0
+        ? prev.map((c, i) => (i === idx ? { ...c, qty: c.qty + 1 } : c))
+        : [...prev, { itemId: p.id, sku: p.sku, name: p.name, size: p.size, imageUrl: p.imageUrl, qty: 1, price: p.salePrice }];
+      syncSizeFromCart(next);
+      return next;
     });
   }
 
   function updateQty(itemId: number, qty: number) {
-    if (qty <= 0) {
-      setCart((prev) => prev.filter((c) => c.itemId !== itemId));
-    } else {
-      setCart((prev) => prev.map((c) => (c.itemId === itemId ? { ...c, qty } : c)));
-    }
+    setCart((prev) => {
+      const next = qty <= 0
+        ? prev.filter((c) => c.itemId !== itemId)
+        : prev.map((c) => (c.itemId === itemId ? { ...c, qty } : c));
+      syncSizeFromCart(next);
+      return next;
+    });
+  }
+
+  function updateSize(itemId: number, size: string) {
+    setCart((prev) => {
+      const next = prev.map((c) => (c.itemId === itemId ? { ...c, size } : c));
+      setSizeTouched(false);
+      setOrderSize(next.map((c) => c.size.trim()).filter(Boolean).join(" / "));
+      return next;
+    });
   }
 
   function updatePrice(itemId: number, price: number) {
@@ -509,7 +539,20 @@ export default function POSOrderClient({
         <input type="hidden" name="productSku" value={cart.map((c) => c.sku).join(", ")} />
         <input type="hidden" name="productNameList" value={cart.map((c) => c.name).join(" / ")} />
         <input type="hidden" name="productQty" value={cart.map((c) => String(c.qty)).join(", ")} />
-        <input type="hidden" name="size" value={cart.map((c) => c.size).filter(Boolean).join(" / ")} />
+        <datalist id="pos-size-options">
+          <option value="50" />
+          <option value="52" />
+          <option value="54" />
+          <option value="56" />
+          <option value="58" />
+          <option value="60" />
+          <option value="S" />
+          <option value="M" />
+          <option value="L" />
+          <option value="XL" />
+          <option value="XXL" />
+          <option value="Free Size" />
+        </datalist>
 
         {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
@@ -523,7 +566,7 @@ export default function POSOrderClient({
               {showMobileCatalog ? "Hide Catalog" : "Visual Catalog"}
             </button>
             {cart.length > 0 && (
-              <button type="button" className="link" onClick={() => setCart([])}>Clear</button>
+              <button type="button" className="link" onClick={() => { setCart([]); if (!sizeTouched) setOrderSize(""); }}>Clear</button>
             )}
           </div>
         </div>
@@ -641,6 +684,7 @@ export default function POSOrderClient({
               <thead>
                 <tr>
                   <th>Item</th>
+                  <th style={{ width: 64 }}>Size</th>
                   <th style={{ width: 92 }}>Qty</th>
                   <th style={{ width: 74 }}>Price</th>
                   <th style={{ width: 68 }}>Total</th>
@@ -657,9 +701,19 @@ export default function POSOrderClient({
                         )}
                         <div>
                           <b>{c.name}</b><br />
-                          <small style={{ color: "var(--muted)" }}>{c.sku} {c.size}</small>
+                          <small style={{ color: "var(--muted)" }}>{c.sku}</small>
                         </div>
                       </div>
+                    </td>
+                    <td>
+                      <input
+                        type="text"
+                        list="pos-size-options"
+                        value={c.size}
+                        onChange={(e) => updateSize(c.itemId, e.target.value)}
+                        placeholder="Size"
+                        style={{ width: 58, padding: "2px 4px", fontSize: 12 }}
+                      />
                     </td>
                     <td>
                       <div style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
@@ -767,6 +821,15 @@ export default function POSOrderClient({
                 Full
               </button>
             </div>
+          </label>
+          <label>Size
+            <input
+              name="size"
+              list="pos-size-options"
+              value={orderSize}
+              onChange={(e) => { setSizeTouched(true); setOrderSize(e.target.value); }}
+              placeholder="e.g. 52, 54, 56, L, XL"
+            />
           </label>
           <label>Note<input name="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note" /></label>
         </div>
