@@ -37,10 +37,18 @@ export async function createOrderContinuous(f: FormData): Promise<CreateOrderRes
     return { ok: false, error: `You only have access to enter orders for: ${allowedPages.join(", ")}` };
   }
 
-  const subtotal = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
+  const skuSubtotal = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
   const delivery = num(f, "deliveryCharge");
-  const discount = liveRole === "moderator" ? 0 : num(f, "discount");
-  const total = Math.max(0, subtotal + delivery - discount);
+  const grandTotalRaw = f.get("grandTotal");
+  const hasGrandTotal = grandTotalRaw !== null && String(grandTotalRaw).trim() !== "" && Number.isFinite(Number(grandTotalRaw));
+  // Product price IS the agreed Grand Total (delivery included); discount = SKU price + delivery - total price
+  const total = Math.max(0, hasGrandTotal ? Number(grandTotalRaw) : skuSubtotal);
+  const discount = Math.max(0, skuSubtotal + delivery - total);
+  const adjustedLines = lines.map((l) => ({ ...l }));
+  const extraAboveCatalog = total - (skuSubtotal + delivery);
+  if (extraAboveCatalog > 0 && adjustedLines.length > 0 && adjustedLines[0].qty > 0) {
+    adjustedLines[0].price = Number((adjustedLines[0].price + extraAboveCatalog / adjustedLines[0].qty).toFixed(2));
+  }
   // All orders created via POS go to "Orders from Moderator" (status = "New") without an invoice number
   const status = "New";
   const invoiceNo = "";
@@ -60,7 +68,7 @@ export async function createOrderContinuous(f: FormData): Promise<CreateOrderRes
       paymentMode,
       deliveryCharge: delivery, discount, total, paid: num(f, "paid"), note: str(f, "note"),
     }).returning({ id: schema.orders.id });
-    await tx.insert(schema.orderLines).values(lines.map((l) => ({ orderId: r.id, itemId: l.itemId, qty: l.qty, price: l.price })));
+    await tx.insert(schema.orderLines).values(adjustedLines.map((l) => ({ orderId: r.id, itemId: l.itemId, qty: l.qty, price: l.price })));
     return r.id;
   });
 

@@ -23,6 +23,7 @@ type CartItem = {
   size: string;
   imageUrl: string;
   qty: number;
+  skuPrice: number;
   price: number;
 };
 
@@ -101,7 +102,6 @@ export default function POSOrderClient({
   const [paymentMode, setPaymentMode] = useState<"COD" | "Paid">("COD");
   const [deliveryCharge, setDeliveryCharge] = useState<number>(0);
   const [deliveryTouched, setDeliveryTouched] = useState(false);
-  const [discount, setDiscount] = useState<number>(0);
   const [paid, setPaid] = useState<number>(0);
   const [note, setNote] = useState("");
   const [orderSize, setOrderSize] = useState("");
@@ -122,7 +122,6 @@ export default function POSOrderClient({
     setPaymentMode("COD");
     setDeliveryCharge(0);
     setDeliveryTouched(false);
-    setDiscount(0);
     setPaid(0);
     setNote("");
     setOrderSize("");
@@ -333,7 +332,7 @@ export default function POSOrderClient({
       const idx = prev.findIndex((c) => c.itemId === p.id);
       const next = idx >= 0
         ? prev.map((c, i) => (i === idx ? { ...c, qty: c.qty + 1 } : c))
-        : [...prev, { itemId: p.id, sku: p.sku, name: p.name, size: p.size, imageUrl: p.imageUrl, qty: 1, price: p.salePrice }];
+        : [...prev, { itemId: p.id, sku: p.sku, name: p.name, size: p.size, imageUrl: p.imageUrl, qty: 1, skuPrice: p.salePrice, price: p.salePrice }];
       syncSizeFromCart(next);
       return next;
     });
@@ -373,10 +372,12 @@ export default function POSOrderClient({
     }
   }
 
-  const subtotal = cart.reduce((s, c) => s + c.qty * c.price, 0);
-  const total = Math.max(0, subtotal + deliveryCharge - discount);
+  const skuSubtotal = cart.reduce((s, c) => s + c.qty * c.skuPrice, 0);
+  // Product price IS the agreed Grand Total (delivery charge is included inside it)
+  const total = Math.max(0, cart.reduce((s, c) => s + c.qty * c.price, 0));
+  const autoDiscount = cart.length > 0 ? Math.max(0, skuSubtotal + deliveryCharge - total) : 0;
   const due = Math.max(0, total - paid);
-  const serializedLines = JSON.stringify(cart.map((c) => ({ itemId: c.itemId, qty: c.qty, price: c.price })));
+  const serializedLines = JSON.stringify(cart.map((c) => ({ itemId: c.itemId, qty: c.qty, price: c.skuPrice })));
 
   const renderProductGrid = (maxHeight: string) => (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(138px, 1fr))", gap: 8, maxHeight, overflowY: "auto", paddingRight: 2 }}>
@@ -535,6 +536,8 @@ export default function POSOrderClient({
       {/* RIGHT (Full-page on Mobile): Live Cart, Image SKU Search, Magic Message & Checkout */}
       <form onSubmit={handleSubmit} className="card pos-checkout-panel">
         <input type="hidden" name="lines" value={serializedLines} />
+        <input type="hidden" name="grandTotal" value={total} />
+        <input type="hidden" name="discount" value={autoDiscount} />
         <input type="hidden" name="district" value={district} />
         <input type="hidden" name="productSku" value={cart.map((c) => c.sku).join(", ")} />
         <input type="hidden" name="productNameList" value={cart.map((c) => c.name).join(" / ")} />
@@ -820,7 +823,7 @@ export default function POSOrderClient({
               </select>
             </label>
           )}
-          <label>Delivery (৳)
+          <label>Delivery (৳) <small style={{ fontWeight: 400, color: "var(--muted)" }}>(included in total)</small>
             <input
               type="number"
               step="any"
@@ -829,13 +832,6 @@ export default function POSOrderClient({
               onChange={(e) => { setDeliveryTouched(true); setDeliveryCharge(Number(e.target.value) || 0); }}
             />
           </label>
-          {isModerator ? (
-            <input type="hidden" name="discount" value="0" />
-          ) : (
-            <label>Discount (৳)
-              <input type="number" step="any" name="discount" value={discount} onChange={(e) => setDiscount(Number(e.target.value) || 0)} />
-            </label>
-          )}
           <label>Paid Now (৳)
             <div style={{ display: "flex", gap: 4 }}>
               <input type="number" step="any" name="paid" value={paid} onChange={(e) => setPaid(Number(e.target.value) || 0)} style={{ flex: 1 }} />
@@ -857,14 +853,20 @@ export default function POSOrderClient({
         {/* POS Totals Summary */}
         <div style={{ background: "var(--surface-subtle)", border: "1px solid var(--line)", borderRadius: 9, padding: 11, marginBottom: 10 }}>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
-            <span>Subtotal</span><span>৳ {fmt(subtotal)}</span>
+            <span>SKU Price</span><span>৳ {fmt(skuSubtotal)}</span>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
-            <span>{isModerator ? "Delivery" : "Delivery + Discount"}</span>
-            <span>{isModerator ? `+৳ ${fmt(deliveryCharge)}` : `+৳ ${fmt(deliveryCharge)} / -৳ ${fmt(discount)}`}</span>
+            <span>Delivery Charge (included)</span>
+            <span>৳ {fmt(deliveryCharge)}</span>
           </div>
+          {!isModerator && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: "#15803d" }}>
+              <span>Auto Discount (SKU + Delivery − Total)</span>
+              <span>-৳ {fmt(autoDiscount)}</span>
+            </div>
+          )}
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16.5, fontWeight: 800, marginTop: 6, paddingTop: 6, borderTop: "1px solid var(--line)", color: "var(--teal-dark)" }}>
-            <span>Grand Total</span><span>৳ {fmt(total)}</span>
+            <span>Grand Total (incl. Delivery)</span><span>৳ {fmt(total)}</span>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 700, color: due > 0 ? "#991b1b" : "#15803d", marginTop: 3 }}>
             <span>{due > 0 ? "COD / Due" : "Paid in Full"}</span><span>৳ {fmt(due)}</span>
