@@ -30,6 +30,7 @@ export async function loadOrdersView(params: {
   brand?: string;
   courier?: string;
   moderator?: string;
+  restrictToOwner?: string;
 }) {
   const from = params.from && /^\d{4}-\d{2}-\d{2}$/.test(params.from) ? params.from : "";
   const to = params.to && /^\d{4}-\d{2}-\d{2}$/.test(params.to) ? params.to : "";
@@ -45,7 +46,8 @@ export async function loadOrdersView(params: {
   if (params.printStatus === "unprinted") filters.push(isNull(schema.orders.printedAt));
   if (params.brand) filters.push(eq(schema.orders.pageName, params.brand));
   if (params.courier) filters.push(eq(schema.orders.courier, params.courier));
-  if (params.moderator) filters.push(eq(schema.orders.initiateBy, params.moderator));
+  if (params.restrictToOwner) filters.push(eq(schema.orders.initiateBy, params.restrictToOwner));
+  else if (params.moderator) filters.push(eq(schema.orders.initiateBy, params.moderator));
   if (term) {
     filters.push(or(like(schema.orders.invoiceNo, term), like(schema.orders.customerName, term), like(schema.orders.phone, term))!);
   }
@@ -53,6 +55,7 @@ export async function loadOrdersView(params: {
   const baseScope: SQL[] = [];
   if (params.brand) baseScope.push(eq(schema.orders.pageName, params.brand));
   if (params.courier) baseScope.push(eq(schema.orders.courier, params.courier));
+  if (params.restrictToOwner) baseScope.push(eq(schema.orders.initiateBy, params.restrictToOwner));
 
   const modScope: SQL[] = [...baseScope];
   if (from) modScope.push(gte(schema.orders.date, from));

@@ -8,6 +8,77 @@ import { dispatchPathao, dispatchSteadfast } from "@/lib/integrations";
 import { nextInvoiceNo } from "@/lib/queries";
 import { last10, num, ORDER_STATUSES, parseLines, str, today } from "@/lib/util";
 
+export type CreateOrderResult = {
+  ok: boolean;
+  id?: number;
+  invoiceNo?: string;
+  customerName?: string;
+  pageName?: string;
+  dupWarn?: string;
+  error?: string;
+};
+
+export async function createOrderContinuous(f: FormData): Promise<CreateOrderResult> {
+  const s = await requireSession();
+  const [dbUser] = await db.select().from(schema.users).where(eq(schema.users.id, s.uid)).limit(1);
+  const liveRole = (dbUser?.role ?? s.role).toLowerCase();
+  const liveName = dbUser?.name ?? s.name;
+  const livePerms = dbUser ? resolvePermissions(dbUser.role, dbUser.permissions) : s.permissions;
+  const allowedPages = liveRole === "admin" ? [] : extractAllowedPages(livePerms);
+
+  const customerName = str(f, "customerName");
+  const pageName = str(f, "pageName");
+  const lines = parseLines(str(f, "lines"));
+  if (!customerName || lines.length === 0) {
+    return { ok: false, error: "Customer name and at least one valid product line are required." };
+  }
+
+  if (allowedPages.length > 0 && !allowedPages.some((p) => p.toLowerCase() === pageName.toLowerCase())) {
+    return { ok: false, error: `You only have access to enter orders for: ${allowedPages.join(", ")}` };
+  }
+
+  const subtotal = lines.reduce((sum, l) => sum + l.qty * l.price, 0);
+  const delivery = num(f, "deliveryCharge"), discount = num(f, "discount");
+  const total = Math.max(0, subtotal + delivery - discount);
+  const isModerator = liveRole === "moderator";
+  const status = isModerator ? "New" : (ORDER_STATUSES.includes(str(f, "status")) ? str(f, "status") : "Billed");
+
+  const orderDate = str(f, "date") || today();
+  const phone = str(f, "phone");
+  const address = str(f, "address");
+  const invoiceNo = await nextInvoiceNo();
+
+  const id = await db.transaction(async (tx) => {
+    const [r] = await tx.insert(schema.orders).values({
+      invoiceNo, date: orderDate, customerName,
+      phone, address, district: str(f, "district"), pageName,
+      initiateBy: liveName,
+      productSku: str(f, "productSku"), productNameList: str(f, "productNameList"),
+      productQty: str(f, "productQty"), size: str(f, "size"), status,
+      paymentMode: str(f, "paymentMode") === "Paid" ? "Paid" : "COD",
+      deliveryCharge: delivery, discount, total, paid: num(f, "paid"), note: str(f, "note"),
+    }).returning({ id: schema.orders.id });
+    await tx.insert(schema.orderLines).values(lines.map((l) => ({ orderId: r.id, itemId: l.itemId, qty: l.qty, price: l.price })));
+    return r.id;
+  });
+
+  const p10 = last10(phone);
+  let dupWarn = "";
+  if (p10.length === 10) {
+    const sameDay = await db.select({ id: schema.orders.id, invoiceNo: schema.orders.invoiceNo, phone: schema.orders.phone })
+      .from(schema.orders)
+      .where(and(eq(schema.orders.date, orderDate), ne(schema.orders.id, id), like(schema.orders.phone, `%${p10.slice(-6)}`)));
+    const dups = sameDay.filter((o) => last10(o.phone) === p10);
+    if (dups.length > 0) {
+      dupWarn = `Duplicate phone (${p10}) found on ${orderDate}: ${dups.map((d) => d.invoiceNo).join(", ")}`;
+    }
+  }
+
+  revalidatePath("/sales");
+  revalidatePath("/sheet-edit");
+  return { ok: true, id, invoiceNo, customerName, pageName, dupWarn: dupWarn || undefined };
+}
+
 export async function createOrder(f: FormData) {
   const s = await requireSession();
   const [dbUser] = await db.select().from(schema.users).where(eq(schema.users.id, s.uid)).limit(1);

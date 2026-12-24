@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { desc, like, or } from "drizzle-orm";
+import { and, desc, eq, like, or } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getSession } from "@/lib/auth";
+import { canViewAllOrders, getSession, resolvePermissions } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
   const s = await getSession();
@@ -10,7 +10,21 @@ export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams.get("q")?.trim() ?? "";
   if (q.length < 2) return NextResponse.json({ results: [] });
 
+  const [dbUser] = await db.select().from(schema.users).where(eq(schema.users.id, s.uid)).limit(1);
+  const liveSession = dbUser
+    ? { uid: dbUser.id, name: dbUser.name, role: dbUser.role, permissions: resolvePermissions(dbUser.role, dbUser.permissions) }
+    : s;
+  const restrictOwner = !canViewAllOrders(liveSession) ? liveSession.name : "";
+
   const term = `%${q}%`;
+  const searchCond = or(
+    like(schema.orders.invoiceNo, term),
+    like(schema.orders.websiteOrderNo, term),
+    like(schema.orders.phone, term),
+    like(schema.orders.customerName, term),
+    like(schema.orders.trackingNo, term),
+  );
+
   const rows = await db
     .select({
       id: schema.orders.id,
@@ -24,15 +38,7 @@ export async function GET(req: NextRequest) {
       pageName: schema.orders.pageName,
     })
     .from(schema.orders)
-    .where(
-      or(
-        like(schema.orders.invoiceNo, term),
-        like(schema.orders.websiteOrderNo, term),
-        like(schema.orders.phone, term),
-        like(schema.orders.customerName, term),
-        like(schema.orders.trackingNo, term),
-      ),
-    )
+    .where(restrictOwner ? and(eq(schema.orders.initiateBy, restrictOwner), searchCond) : searchCond)
     .orderBy(desc(schema.orders.id))
     .limit(12);
 

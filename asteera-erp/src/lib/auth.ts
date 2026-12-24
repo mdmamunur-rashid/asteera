@@ -51,6 +51,13 @@ export function getAllowedPages(s: Session | null, allPages: string[]): string[]
   return filtered.length > 0 ? filtered : assigned;
 }
 
+export function canViewAllOrders(s: Session | null): boolean {
+  if (!s) return false;
+  const role = s.role.toLowerCase();
+  if (role === "admin" || role === "employee") return true;
+  return s.permissions.includes("view-all-orders");
+}
+
 export async function createSession(s: Session) {
   const token = await new SignJWT({ ...s })
     .setProtectedHeader({ alg: "HS256" })

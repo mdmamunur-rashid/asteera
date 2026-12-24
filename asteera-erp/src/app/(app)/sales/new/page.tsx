@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import POSOrderClient from "@/components/POSOrderClient";
@@ -5,7 +6,7 @@ import { getAllowedPages, getSession, resolvePermissions } from "@/lib/auth";
 import { getStockMap } from "@/lib/queries";
 import { getBrandings, normalizeLogoUrl } from "@/lib/settings";
 import { today } from "@/lib/util";
-import { createOrder } from "../actions";
+import { createOrderContinuous } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -28,10 +29,18 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
   const brandNames = getAllowedPages(liveSession, allBrands);
   const requestedValid = pageName && brandNames.some((b) => b.toLowerCase() === pageName.toLowerCase()) ? pageName : "";
   const defaultBrand = requestedValid || brandNames.find((b) => brands.some((br) => br.isDefault === 1 && br.name === b)) || brandNames[0] || "Asteera";
+  const closeHref = pageName ? `/sales?brand=${encodeURIComponent(defaultBrand)}` : "/sales";
 
   return (
     <>
-      <h2>New Order — POS {isMod && <span className="badge info" style={{ fontSize: 12 }}>Moderator Entry ({liveSession?.name})</span>}</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+        <h2 style={{ margin: 0 }}>
+          New Order — POS {isMod && <span className="badge info" style={{ fontSize: 11.5 }}>Moderator: {liveSession?.name}</span>}
+        </h2>
+        <Link href={closeHref} className="btn secondary">
+          ✕ Close Form
+        </Link>
+      </div>
       {error && <div className="err">{error}</div>}
       <POSOrderClient
         products={items.map((i) => ({
@@ -47,7 +56,8 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
         brandNames={brandNames}
         defaultDate={today()}
         defaultPageName={defaultBrand}
-        createAction={createOrder}
+        isModerator={isMod}
+        createAction={createOrderContinuous}
       />
     </>
   );

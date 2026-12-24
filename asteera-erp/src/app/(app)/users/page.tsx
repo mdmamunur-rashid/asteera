@@ -53,6 +53,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   <input type="checkbox" name="allowedPages" value={p} /> <b>{p}</b>
                 </label>
               ))}
+              <label style={{ flexDirection: "row", alignItems: "center", gap: 4, marginLeft: 10, color: "var(--teal-dark)" }}>
+                <input type="checkbox" name="viewAllOrders" value="1" /> <b>Can View All Orders</b>
+              </label>
             </div>
           </div>
           <button className="btn">Create User</button>
@@ -126,6 +129,15 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                     </label>
                   ))}
                   {assignedPages.length === 0 && <small style={{ color: "var(--muted)" }}>(All pages)</small>}
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 8, color: "var(--teal-dark)" }}>
+                    <input
+                      type="checkbox"
+                      name="viewAllOrders"
+                      value="1"
+                      defaultChecked={u.role === "admin" || u.role === "employee" || perms.includes("view-all-orders")}
+                    />{" "}
+                    <b>Can View All Orders</b>
+                  </label>
                 </div>
               </form>
               {!isSelf && (

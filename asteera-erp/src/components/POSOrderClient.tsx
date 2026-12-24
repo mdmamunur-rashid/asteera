@@ -1,5 +1,7 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
+import type { CreateOrderResult } from "@/app/(app)/sales/actions";
 import { detectDistrict } from "@/lib/bd-districts";
 import { ORDER_STATUSES } from "@/lib/util";
 
@@ -74,13 +76,15 @@ export default function POSOrderClient({
   brandNames,
   defaultDate,
   defaultPageName,
+  isModerator = false,
   createAction,
 }: {
   products: POSProduct[];
   brandNames: string[];
   defaultDate: string;
   defaultPageName: string;
-  createAction: (f: FormData) => Promise<void>;
+  isModerator?: boolean;
+  createAction: (f: FormData) => Promise<CreateOrderResult>;
 }) {
   const [search, setSearch] = useState("");
   const [quickSkuQuery, setQuickSkuQuery] = useState("");
@@ -93,7 +97,7 @@ export default function POSOrderClient({
   const [address, setAddress] = useState("");
   const [district, setDistrict] = useState("");
   const [pageName, setPageName] = useState(defaultPageName);
-  const [status, setStatus] = useState("Confirmed");
+  const [status, setStatus] = useState(isModerator ? "New" : "Confirmed");
   const [paymentMode, setPaymentMode] = useState<"COD" | "Paid">("COD");
   const [deliveryCharge, setDeliveryCharge] = useState<number>(0);
   const [deliveryTouched, setDeliveryTouched] = useState(false);
@@ -103,6 +107,53 @@ export default function POSOrderClient({
   const [orderDate, setOrderDate] = useState(defaultDate);
   const [smartPaste, setSmartPaste] = useState("");
   const [pasteSummary, setPasteSummary] = useState("");
+  const [isPending, startTransition] = useTransition();
+  const [sessionCount, setSessionCount] = useState(0);
+  const [toast, setToast] = useState<{ type: "ok" | "err"; text: string; warn?: string; orderId?: number } | null>(null);
+
+  function resetFormForNextOrder() {
+    setCart([]);
+    setCustomerName("");
+    setPhone("");
+    setAddress("");
+    setDistrict("");
+    setPaymentMode("COD");
+    setDeliveryCharge(0);
+    setDeliveryTouched(false);
+    setDiscount(0);
+    setPaid(0);
+    setNote("");
+    setSmartPaste("");
+    setPasteSummary("");
+    setQuickSkuQuery("");
+    setQuickOpen(false);
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (isPending || cart.length === 0 || !customerName.trim()) return;
+    const formData = new FormData(e.currentTarget);
+    startTransition(async () => {
+      try {
+        const res = await createAction(formData);
+        if (res.ok) {
+          setSessionCount((n) => n + 1);
+          setToast({
+            type: "ok",
+            text: `Order #${res.invoiceNo} has been created for ${res.customerName} (${res.pageName || pageName})`,
+            warn: res.dupWarn,
+            orderId: res.id,
+          });
+          resetFormForNextOrder();
+          if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+        } else {
+          setToast({ type: "err", text: res.error || "Failed to create order." });
+        }
+      } catch {
+        setToast({ type: "err", text: "Network or server error while creating order." });
+      }
+    });
+  }
 
   function applySmartPaste(raw: string) {
     setSmartPaste(raw);
@@ -356,7 +407,57 @@ export default function POSOrderClient({
   );
 
   return (
-    <div className="pos-layout">
+    <>
+      {toast && (
+        <div
+          role="status"
+          style={{
+            position: "fixed",
+            top: 14,
+            right: 14,
+            left: "auto",
+            maxWidth: "min(440px, calc(100vw - 28px))",
+            zIndex: 120,
+            padding: "11px 14px",
+            borderRadius: 10,
+            border: toast.type === "ok" ? "1px solid #86efac" : "1px solid #fca5a5",
+            background: toast.type === "ok" ? "#0b2d29" : "#991b1b",
+            color: "#fff",
+            boxShadow: "0 12px 28px rgba(5, 25, 22, 0.28)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.35 }}>
+              {toast.type === "ok" ? "✓ " : "⚠ "}
+              {toast.text}
+            </div>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              style={{ background: "none", border: 0, color: "#f6e7c1", fontSize: 15, cursor: "pointer", padding: 0, lineHeight: 1 }}
+              aria-label="Dismiss notification"
+            >
+              ✕
+            </button>
+          </div>
+          {toast.warn && (
+            <div style={{ fontSize: 11.5, color: "#fde68a" }}>⚠ {toast.warn}</div>
+          )}
+          {toast.orderId && (
+            <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 2, fontSize: 11.5 }}>
+              <Link href={`/sales/${toast.orderId}`} style={{ color: "#f6e7c1", textDecoration: "underline", fontWeight: 700 }}>
+                View Invoice →
+              </Link>
+              <span style={{ opacity: 0.8 }}>Form reset — ready for next order ({sessionCount} created)</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="pos-layout">
       {/* LEFT (Desktop only): Visual POS Product Catalog */}
       <div className="card pos-catalog-desktop">
         <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
@@ -402,7 +503,7 @@ export default function POSOrderClient({
       </div>
 
       {/* RIGHT (Full-page on Mobile): Live Cart, Image SKU Search, Magic Message & Checkout */}
-      <form action={createAction} className="card pos-checkout-panel">
+      <form onSubmit={handleSubmit} className="card pos-checkout-panel">
         <input type="hidden" name="lines" value={serializedLines} />
         <input type="hidden" name="district" value={district} />
         <input type="hidden" name="productSku" value={cart.map((c) => c.sku).join(", ")} />
@@ -686,10 +787,11 @@ export default function POSOrderClient({
           </div>
         </div>
 
-        <button className="btn" style={{ width: "100%", minHeight: 42, fontSize: 14 }} disabled={cart.length === 0 || !customerName.trim()}>
-          Create Order &amp; Invoice
+        <button className="btn" style={{ width: "100%", minHeight: 42, fontSize: 14 }} disabled={isPending || cart.length === 0 || !customerName.trim()}>
+          {isPending ? "Saving Order..." : "Create Order & Next"}
         </button>
       </form>
     </div>
+    </>
   );
 }

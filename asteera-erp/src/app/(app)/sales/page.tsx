@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import DuplicatesModalClient from "@/components/DuplicatesModalClient";
 import SalesTableClient from "@/components/SalesTableClient";
-import { getAllowedPages, getSession, resolvePermissions } from "@/lib/auth";
+import { canViewAllOrders, getAllowedPages, getSession, resolvePermissions } from "@/lib/auth";
 import { loadOrdersView } from "@/lib/sales-list";
 import { getBrandings } from "@/lib/settings";
 import { fmt, ORDER_STATUSES } from "@/lib/util";
@@ -29,6 +29,8 @@ export default async function Sales({
     ? { uid: dbUser.id, name: dbUser.name, role: dbUser.role, permissions: resolvePermissions(dbUser.role, dbUser.permissions) }
     : s;
   const isMod = liveSession?.role?.toLowerCase() === "moderator";
+  const viewAll = canViewAllOrders(liveSession);
+  const restrictToOwner = !viewAll && liveSession ? liveSession.name : "";
 
   const allBrandNames = Array.from(new Set([...brands.map((b) => b.name), "Asteera", "Hayabin"])).filter(
     (b) => b.toLowerCase() !== "website",
@@ -40,7 +42,7 @@ export default async function Sales({
   }
 
   const { from, to, checkDate, countMap, totalCount, dupGroups, unacceptedDupGroups, clientRows, moderatorStats } = await loadOrdersView({
-    q, status, from: rawFrom, to: rawTo, printStatus, brand, courier, moderator,
+    q, status, from: rawFrom, to: rawTo, printStatus, brand, courier, moderator: restrictToOwner || moderator, restrictToOwner,
   });
 
   const blankCount = countMap.get("") ?? 0;
@@ -75,7 +77,10 @@ export default async function Sales({
 
   return (
     <>
-      <h2>Sales / Orders{brand ? ` — ${brand}` : ""}{courier ? ` — ${courier}` : ""}{status === "Hold" ? " — Pickup Failed (Hold)" : ""}</h2>
+      <h2>
+        Sales / Orders{brand ? ` — ${brand}` : ""}{courier ? ` — ${courier}` : ""}{status === "Hold" ? " — Pickup Failed (Hold)" : ""}
+        {restrictToOwner && <span className="badge info" style={{ fontSize: 11.5 }}>My Submitted Orders ({restrictToOwner})</span>}
+      </h2>
 
       {brand && (
         <div className="royal-bar">

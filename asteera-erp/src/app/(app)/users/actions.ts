@@ -23,7 +23,8 @@ export async function createUser(f: FormData) {
   }
   const perms = f.getAll("perms").map(String).filter((p) => (ALL_MODULES as readonly string[]).includes(p));
   const pages = f.getAll("allowedPages").map((p) => String(p).trim()).filter(Boolean).map((p) => `page:${p}`);
-  const finalPerms = [...(perms.length > 0 ? perms : resolvePermissions(role, null)), ...pages];
+  const viewAll = f.get("viewAllOrders") === "1" ? ["view-all-orders"] : [];
+  const finalPerms = [...(perms.length > 0 ? perms : resolvePermissions(role, null)), ...pages, ...viewAll];
 
   try {
     await db.insert(schema.users).values({
@@ -49,7 +50,8 @@ export async function updateUserAccess(f: FormData) {
   const status = str(f, "status") === "Inactive" ? "Inactive" : "Active";
   const perms = f.getAll("perms").map(String).filter((p) => (ALL_MODULES as readonly string[]).includes(p));
   const pages = f.getAll("allowedPages").map((p) => String(p).trim()).filter(Boolean).map((p) => `page:${p}`);
-  const finalPerms = [...(perms.length > 0 ? perms : resolvePermissions(role, null)), ...pages];
+  const viewAll = f.get("viewAllOrders") === "1" ? ["view-all-orders"] : [];
+  const finalPerms = [...(perms.length > 0 ? perms : resolvePermissions(role, null)), ...pages, ...viewAll];
 
   if (!id || !name || (!email && !phone)) {
     redirect("/users?error=Name+and+at+least+email+or+phone+are+required");

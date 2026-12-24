@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { and, asc, desc, eq, like, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
 import LineEditor from "@/components/LineEditor";
 import PrintButton from "@/components/PrintButton";
+import { canViewAllOrders, getSession, resolvePermissions } from "@/lib/auth";
 import { getBrandByName, getBrandings, getSettingsMap, normalizeLogoUrl } from "@/lib/settings";
 import { fmt, last10, ORDER_STATUSES } from "@/lib/util";
 import { markPrinted, payOrder, processReturn, sendToPathao, sendToSteadfast, setOrderStatus, updateOrder } from "../actions";
@@ -17,10 +18,20 @@ export default async function OrderDetail({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ forceBrand?: string; ok?: string; error?: string; warn?: string }>;
 }) {
-  const [{ id: rawId }, { forceBrand, ok, error, warn }] = await Promise.all([params, searchParams]);
+  const [{ id: rawId }, { forceBrand, ok, error, warn }, s] = await Promise.all([params, searchParams, getSession()]);
   const id = Number(rawId);
   const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, id)).limit(1);
   if (!o) notFound();
+
+  if (s) {
+    const [dbUser] = await db.select().from(schema.users).where(eq(schema.users.id, s.uid)).limit(1);
+    const liveSession = dbUser
+      ? { uid: dbUser.id, name: dbUser.name, role: dbUser.role, permissions: resolvePermissions(dbUser.role, dbUser.permissions) }
+      : s;
+    if (!canViewAllOrders(liveSession) && o.initiateBy.trim().toLowerCase() !== liveSession.name.trim().toLowerCase()) {
+      redirect("/sales?error=You+can+only+view+your+own+submitted+orders");
+    }
+  }
 
   const p10 = last10(o.phone);
   const [lines, allItems, brands, activeBrand, cfg, returns, candidateOrders] = await Promise.all([
