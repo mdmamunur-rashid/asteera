@@ -1,6 +1,8 @@
+import { redirect } from "next/navigation";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
+import { canAccess, getDefaultLandingRoute, getSession, resolvePermissions } from "@/lib/auth";
 import { getStockMap } from "@/lib/queries";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
@@ -12,6 +14,16 @@ function bdToday(): string {
 }
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+  const s = await getSession();
+  const [dbUser] = s ? await db.select().from(schema.users).where(eq(schema.users.id, s.uid)).limit(1) : [];
+  const liveSession = s && dbUser
+    ? { uid: dbUser.id, name: dbUser.name, role: dbUser.role, permissions: resolvePermissions(dbUser.role, dbUser.permissions) }
+    : s;
+  if (!canAccess(liveSession, "dashboard")) {
+    const target = getDefaultLandingRoute(liveSession);
+    redirect(target === "/" ? "/profile" : target);
+  }
+
   const { date: dateParam } = await searchParams;
   const reportDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : bdToday();
   const month = reportDate.slice(0, 7);

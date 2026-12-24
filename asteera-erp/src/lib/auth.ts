@@ -20,10 +20,10 @@ export const ROLE_DEFAULTS: Record<string, string[]> = {
 export type Session = { uid: number; name: string; role: string; permissions: string[] };
 
 export function resolvePermissions(role: string, rawJson?: string | null): string[] {
-  if (rawJson) {
+  if (rawJson && rawJson.trim().startsWith("[")) {
     try {
       const arr = JSON.parse(rawJson);
-      if (Array.isArray(arr) && arr.length > 0) return arr.map(String);
+      if (Array.isArray(arr)) return arr.map(String);
     } catch { /* fall through */ }
   }
   return ROLE_DEFAULTS[role.toLowerCase()] ?? ROLE_DEFAULTS.staff;
@@ -56,6 +56,28 @@ export function canViewAllOrders(s: Session | null): boolean {
   const role = s.role.toLowerCase();
   if (role === "admin" || role === "employee") return true;
   return s.permissions.includes("view-all-orders");
+}
+
+export function getDefaultLandingRoute(s: Session | null): string {
+  if (!s) return "/login";
+  if (canAccess(s, "dashboard")) return "/";
+  if (s.role.toLowerCase() === "moderator" && canAccess(s, "sales")) return "/moderator-orders";
+  const order: [string, string][] = [
+    ["sales", "/sales"],
+    ["inventory", "/inventory"],
+    ["expenses", "/expenses"],
+    ["purchases", "/purchases"],
+    ["production", "/production"],
+    ["suppliers", "/suppliers"],
+    ["ledger", "/ledger"],
+    ["users", "/users"],
+    ["settings", "/settings"],
+    ["profile", "/profile"],
+  ];
+  for (const [mod, href] of order) {
+    if (canAccess(s, mod)) return href;
+  }
+  return "/profile";
 }
 
 export async function createSession(s: Session) {

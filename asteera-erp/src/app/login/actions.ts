@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
 import { eq, or } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { createSession, destroySession, resolvePermissions } from "@/lib/auth";
+import { createSession, destroySession, getDefaultLandingRoute, resolvePermissions } from "@/lib/auth";
 import { str } from "@/lib/util";
 
 export async function login(formData: FormData) {
@@ -20,13 +20,14 @@ export async function login(formData: FormData) {
   if (!u || !(await bcrypt.compare(password, u.passwordHash))) redirect("/login?error=Invalid+credentials");
   if (u.status && u.status.toLowerCase() !== "active") redirect("/login?error=Account+is+inactive");
 
-  await createSession({
+  const session = {
     uid: u.id,
     name: u.name,
     role: u.role,
     permissions: resolvePermissions(u.role, u.permissions),
-  });
-  redirect("/");
+  };
+  await createSession(session);
+  redirect(getDefaultLandingRoute(session));
 }
 
 export async function logout() {

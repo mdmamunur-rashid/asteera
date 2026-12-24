@@ -72,11 +72,13 @@ type SystemStats = {
 export default function AppShellClient({
   brandName,
   isAdmin = false,
+  homeHref = "/",
   sidebar,
   children,
 }: {
   brandName: string;
   isAdmin?: boolean;
+  homeHref?: string;
   sidebar: ReactNode;
   children: ReactNode;
 }) {
@@ -97,7 +99,7 @@ export default function AppShellClient({
     if (typeof window !== "undefined" && window.history.length > 1) {
       router.back();
     } else {
-      router.push("/");
+      router.push(homeHref);
     }
   }
 
@@ -353,7 +355,7 @@ export default function AppShellClient({
 
         {/* Mobile Bottom Navigation Bar */}
         <nav className="mobile-bottom-nav noprint" aria-label="Mobile quick navigation">
-          <Link href="/" className={`mbn-item${pathname === "/" ? " active" : ""}`}>
+          <Link href={homeHref} className={`mbn-item${pathname === homeHref ? " active" : ""}`}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" />
             </svg>

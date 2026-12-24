@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import AppShellClient from "@/components/AppShellClient";
 import SidebarNav, { type NavItem } from "@/components/SidebarNav";
-import { canAccess, getSession, resolvePermissions } from "@/lib/auth";
+import { canAccess, getDefaultLandingRoute, getSession, resolvePermissions } from "@/lib/auth";
 import { getDefaultBrand, isStandaloneMode } from "@/lib/settings";
 import { logout } from "../login/actions";
 
@@ -140,8 +140,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     </>
   );
 
+  const homeHref = getDefaultLandingRoute(liveSession);
   return (
-    <AppShellClient brandName={brand.name} isAdmin={liveSession?.role?.toLowerCase() === "admin"} sidebar={sidebar}>
+    <AppShellClient brandName={brand.name} isAdmin={liveSession?.role?.toLowerCase() === "admin"} homeHref={homeHref} sidebar={sidebar}>
       {children}
     </AppShellClient>
   );
