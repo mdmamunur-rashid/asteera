@@ -41,7 +41,7 @@ export async function getCodPercentage(pageName: string, orderId?: number): Prom
  * Fills the COD charge for existing Pathao orders (those from before the webhook recalculation existed).
  * Basis = amount still to be collected (total − paid); a Returned order collects nothing. Webhooks refine it later.
  */
-export async function backfillCodCharges(limit = 400): Promise<{ checked: number; filled: number; skipped: number }> {
+export async function backfillCodCharges(limit = 20000): Promise<{ checked: number; filled: number; skipped: number }> {
   const rows = await db.select({ id: schema.orders.id, pageName: schema.orders.pageName, total: schema.orders.total, paid: schema.orders.paid, status: schema.orders.status })
     .from(schema.orders).where(eq(schema.orders.courier, "Pathao")).orderBy(desc(schema.orders.id)).limit(limit);
   const existing = await getCostMap();
