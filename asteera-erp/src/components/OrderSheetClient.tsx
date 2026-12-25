@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import type { DupOrder } from "@/components/DuplicatesModalClient";
 import { detectDistrict } from "@/lib/bd-districts";
-import { ORDER_STATUSES } from "@/lib/util";
+import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
 
 export type SkuCatalogEntry = {
   sku: string;
@@ -73,7 +73,7 @@ const COLUMNS: ColDef[] = [
   { key: "phone", label: "Phone", width: 165 },
   { key: "address", label: "Customer Address", width: 200 },
   { key: "district", label: "District", width: 105 },
-  { key: "status", label: "Order Status", type: "select", options: ORDER_STATUSES, width: 120 },
+  { key: "status", label: "Order Status", type: "select", options: ALL_STATUSES, width: 120 },
   { key: "courier", label: "Delivery Method", type: "select", options: ["", "Pathao", "Steadfast", "RedX", "Other"], width: 115 },
   { key: "invoiceNo", label: "Order Invoice No.", width: 130 },
   { key: "trackingNo", label: "Courier Tracking No", width: 135 },

@@ -49,6 +49,8 @@ export const FINAL_STATUSES = ["Delivered", "Partial Delivery", "Returned", "Can
 export const webhookOffKey = (brandId: number) => `pathao_wh_off_${brandId}`;
 /** Settings key holding a merchant's JSON {event: status} overrides of the default event -> status mapping. */
 export const webhookMapKey = (brandId: number) => `pathao_wh_map_${brandId}`;
+/** Dropdown value meaning "use Pathao's own stage name (see PATHAO_STAGE_STATUS) as the order status". */
+export const SAME_AS_PATHAO = "__pathao__";
 export const WEBHOOK_LOG_KEY = "pathao_webhook_log";
 
 export function parseStatusMap(raw: string | undefined): Record<string, string> {

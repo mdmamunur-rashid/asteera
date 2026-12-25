@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ORDER_STATUSES } from "@/lib/util";
+import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
 
 export type PhoneMatchItem = {
   id: number;
@@ -305,7 +305,7 @@ export default function SalesTableClient({
                         <input type="hidden" name="returnTo" value={returnTo} />
                         <select name="status" defaultValue={o.status} onChange={(e) => e.currentTarget.form?.requestSubmit()}>
                           {o.status === "" && <option value="">(Blank — Pending)</option>}
-                          {ORDER_STATUSES.map((s) => <option key={s}>{s}</option>)}
+                          {ALL_STATUSES.map((s) => <option key={s}>{s}</option>)}
                         </select>
                       </form>
                     )}

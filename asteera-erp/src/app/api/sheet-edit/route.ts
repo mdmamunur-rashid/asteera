@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getSession } from "@/lib/auth";
 import { detectDistrict } from "@/lib/bd-districts";
-import { ORDER_STATUSES, today } from "@/lib/util";
+import { ALL_STATUSES, today } from "@/lib/util";
 
 const MONTHS: Record<string, string> = {
   jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
           : (district ? (district.toLowerCase().includes("dhaka") ? 70 : 130) : 0);
         const discount = Math.max(0, parseNum(r.discount));
         const rawStatus = String(r.status ?? "").trim();
-        const status = ORDER_STATUSES.includes(rawStatus) || rawStatus === "" ? rawStatus : "";
+        const status = ALL_STATUSES.includes(rawStatus) || rawStatus === "" ? rawStatus : "";
         const rawPay = String(r.paymentMode ?? "").trim().toLowerCase();
         const paymentMode = rawPay === "paid" || (total > 0 && paid >= total) ? "Paid" : "COD";
         const productSku = String(r.productSku ?? "").trim().slice(0, 160);
@@ -189,7 +189,7 @@ export async function POST(req: NextRequest) {
         phone: String(r.phone ?? "").trim(),
         address: String(r.address ?? "").trim(),
         district: String(r.district ?? "").trim() || detectDistrict(String(r.address ?? "")),
-        status: ORDER_STATUSES.includes(st) || st === "" ? st : "Billed",
+        status: ALL_STATUSES.includes(st) || st === "" ? st : "Billed",
         courier: String(r.courier ?? "").trim(),
         invoiceNo: String(r.invoiceNo ?? "").trim(),
         trackingNo: String(r.trackingNo ?? "").trim(),

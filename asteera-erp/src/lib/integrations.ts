@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getBrandByName, getSettingsMap } from "./settings";
+import { IN_COURIER_STATUSES } from "./util";
 
 function normalizeBdPhone(raw: string): string {
   let digits = String(raw || "").replace(/[^\d]/g, "");
@@ -278,7 +279,7 @@ export async function dispatchMany(
           .from(schema.orders)
           .where(eq(schema.orders.id, id))
           .limit(1);
-        if (cur && cur.status === "In Courier" && (cur.trackingNo || "").trim()) {
+        if (cur && IN_COURIER_STATUSES.includes(cur.status) && (cur.trackingNo || "").trim()) {
           results[i] = { id, ok: false, skipped: true, message: `already in courier (${cur.trackingNo})` };
           continue;
         }

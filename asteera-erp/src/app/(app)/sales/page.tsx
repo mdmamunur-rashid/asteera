@@ -7,7 +7,7 @@ import SalesTableClient from "@/components/SalesTableClient";
 import { canViewAllOrders, getAllowedPages, getSession, resolvePermissions } from "@/lib/auth";
 import { loadOrdersView } from "@/lib/sales-list";
 import { getBrandings } from "@/lib/settings";
-import { fmt, ORDER_STATUSES } from "@/lib/util";
+import { ALL_STATUSES, fmt, ORDER_STATUSES } from "@/lib/util";
 import { acceptDuplicate, bulkOrderAction, deleteOrder, markPrinted, sendToPathao, setOrderStatus } from "./actions";
 import { sendToOrderSheet } from "../website-orders/actions";
 
@@ -147,7 +147,7 @@ export default async function Sales({
             Blank / Website ({blankCount})
           </Link>
         )}
-        {ORDER_STATUSES.map((st) => (
+        {ALL_STATUSES.filter((st) => ORDER_STATUSES.includes(st) || (countMap.get(st) ?? 0) > 0 || status === st).map((st) => (
           <Link key={st} href={buildTabHref(st)} className={`tab ${status === st ? "active" : ""}`}>
             {st} ({countMap.get(st) ?? 0})
           </Link>

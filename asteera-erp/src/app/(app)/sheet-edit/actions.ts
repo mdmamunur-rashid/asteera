@@ -5,7 +5,7 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { normalizeLogoUrl } from "@/lib/settings";
-import { ORDER_STATUSES, str } from "@/lib/util";
+import { ALL_STATUSES, str } from "@/lib/util";
 
 function bdToday(): string {
   return new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
@@ -113,7 +113,7 @@ export async function saveSheetChanges(f: FormData) {
           phone: String(r.phone ?? "").trim(),
           address: String(r.address ?? "").trim(),
           district: String(r.district ?? "").trim(),
-          status: st === "" || ORDER_STATUSES.includes(st) ? st : "",
+          status: st === "" || ALL_STATUSES.includes(st) ? st : "",
           courier: String(r.courier ?? "").trim(),
           invoiceNo: String(r.invoiceNo ?? "").trim(),
           trackingNo: String(r.trackingNo ?? "").trim(),

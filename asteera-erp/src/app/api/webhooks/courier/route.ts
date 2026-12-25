@@ -3,10 +3,10 @@ import { desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getBrandByName, getBrandings, getSettingsMap, setSetting } from "@/lib/settings";
 import {
-  FINAL_STATUSES, LEGACY_EVENT_STATUS, PATHAO_EVENT_STATUS, PATHAO_INTEGRATION_SECRET, WEBHOOK_LOG_KEY,
+  FINAL_STATUSES, LEGACY_EVENT_STATUS, SAME_AS_PATHAO, PATHAO_EVENT_STATUS, PATHAO_INTEGRATION_SECRET, WEBHOOK_LOG_KEY,
   parseOffEvents, parseStatusMap, parseWebhookLog, safeEqual, webhookMapKey, webhookOffKey, type WebhookLogEntry,
 } from "@/lib/pathao-webhook";
-import { ORDER_STATUSES } from "@/lib/util";
+import { ORDER_STATUSES, PATHAO_STAGE_STATUS } from "@/lib/util";
 
 const STEADFAST_STATUS_MAP: Record<string, string> = {
   delivered: "Delivered",
@@ -90,7 +90,8 @@ export async function POST(req: NextRequest) {
     }
     // Per-merchant status chosen in Settings (falls back to the default mapping).
     const custom = parseStatusMap(cfg[webhookMapKey(brand.id)])[event];
-    if (custom && ORDER_STATUSES.includes(custom)) targetStatus = custom;
+    if (custom === SAME_AS_PATHAO) targetStatus = PATHAO_STAGE_STATUS[event] ?? targetStatus;
+    else if (custom && ORDER_STATUSES.includes(custom)) targetStatus = custom;
   }
 
   if (order.status === targetStatus) return respond(`unchanged: already ${targetStatus}`, merchantName);

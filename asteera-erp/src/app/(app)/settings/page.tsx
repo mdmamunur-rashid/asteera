@@ -3,8 +3,8 @@ import { canAccess, requireSession } from "@/lib/auth";
 import { getBrandings, getSettingsMap } from "@/lib/settings";
 import IntegrationDocsCard from "@/components/IntegrationDocsCard";
 import LogoUrlInput from "@/components/LogoUrlInput";
-import { PATHAO_EVENTS, WEBHOOK_LOG_KEY, parseOffEvents, parseStatusMap, parseWebhookLog, webhookMapKey, webhookOffKey } from "@/lib/pathao-webhook";
-import { ORDER_STATUSES } from "@/lib/util";
+import { PATHAO_EVENTS, SAME_AS_PATHAO, WEBHOOK_LOG_KEY, parseOffEvents, parseStatusMap, parseWebhookLog, webhookMapKey, webhookOffKey } from "@/lib/pathao-webhook";
+import { ORDER_STATUSES, PATHAO_STAGE_STATUS } from "@/lib/util";
 import SignatureInput from "@/components/SignatureInput";
 import {
   deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, resetStockLedgerSuppliers, runSheetSync,
@@ -249,6 +249,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                             {ORDER_STATUSES.map((st) => (
                               <option key={st} value={st}>{st}{st === e.status ? " (default)" : ""}</option>
                             ))}
+                            <option value={SAME_AS_PATHAO}>Same as Pathao status ({PATHAO_STAGE_STATUS[e.event]})</option>
                           </select>
                         </td>
                       </tr>

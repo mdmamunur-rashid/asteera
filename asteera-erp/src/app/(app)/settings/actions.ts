@@ -7,7 +7,7 @@ import { canAccess, requireSession } from "@/lib/auth";
 import { normalizeLogoUrl, setSetting } from "@/lib/settings";
 import { syncFromGoogleSheets } from "@/lib/sheets-sync";
 import { ORDER_STATUSES, str } from "@/lib/util";
-import { PATHAO_EVENTS, webhookMapKey, webhookOffKey } from "@/lib/pathao-webhook";
+import { PATHAO_EVENTS, SAME_AS_PATHAO, webhookMapKey, webhookOffKey } from "@/lib/pathao-webhook";
 
 async function requireSettingsAccess() {
   const s = await requireSession();
@@ -156,7 +156,7 @@ export async function saveWebhookEvents(f: FormData) {
   const map: Record<string, string> = {};
   for (const e of PATHAO_EVENTS) {
     const st = String(f.get(`st_${e.event}`) ?? "");
-    if (st && st !== e.status && ORDER_STATUSES.includes(st)) map[e.event] = st; // store only changes from the default
+    if (st && st !== e.status && (ORDER_STATUSES.includes(st) || st === SAME_AS_PATHAO)) map[e.event] = st; // store only changes from the default
   }
   await setSetting(webhookOffKey(id), JSON.stringify(off));
   await setSetting(webhookMapKey(id), JSON.stringify(map));

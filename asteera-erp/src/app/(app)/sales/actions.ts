@@ -7,7 +7,7 @@ import { requireSession, extractAllowedPages, resolvePermissions } from "@/lib/a
 import { detectDistrict } from "@/lib/bd-districts";
 import { dispatchMany, dispatchPathao, dispatchSteadfast } from "@/lib/integrations";
 import { nextInvoiceNo } from "@/lib/queries";
-import { last10, num, ORDER_STATUSES, parseLines, str, today } from "@/lib/util";
+import { ALL_STATUSES, last10, num, ORDER_STATUSES, parseLines, str, today } from "@/lib/util";
 
 export type CreateOrderResult = {
   ok: boolean;
@@ -161,7 +161,7 @@ export async function updateOrder(f: FormData) {
   const subtotal = lines.reduce((s, l) => s + l.qty * l.price, 0);
   const delivery = num(f, "deliveryCharge"), discount = num(f, "discount"), returnCost = num(f, "returnCost");
   const total = Math.max(0, subtotal + delivery - discount + returnCost);
-  const status = ORDER_STATUSES.includes(str(f, "status")) ? str(f, "status") : "Billed";
+  const status = ALL_STATUSES.includes(str(f, "status")) ? str(f, "status") : "Billed";
 
   await db.transaction(async (tx) => {
     await tx.update(schema.orders).set({
@@ -192,7 +192,7 @@ export async function setOrderStatus(f: FormData) {
   await requireSession();
   const id = Number(f.get("id")), status = str(f, "status");
   const returnTo = str(f, "returnTo");
-  if (ORDER_STATUSES.includes(status)) {
+  if (ALL_STATUSES.includes(status)) {
     await db.update(schema.orders).set({
       status,
       courier: str(f, "courier") || undefined,

@@ -31,6 +31,34 @@ export function sizeWithLetter(size: string | null | undefined): string {
 }
 
 export const ORDER_STATUSES = ["New", "Confirmed", "Ready to Bill", "Billed", "In Courier", "Delivered", "Partial Delivery", "Returned", "Hold", "Cancelled"];
+/**
+ * Order status written by the Pathao webhook when a merchant picks "Same as Pathao status" for an event.
+ * Labels are kept <= 20 chars (orders.status is varchar(20)).
+ */
+export const PATHAO_STAGE_STATUS: Record<string, string> = {
+  "order.created": "Order Created",
+  "order.pickup-requested": "Pickup Requested",
+  "order.assigned-for-pickup": "Assigned for Pickup",
+  "order.picked": "Picked",
+  "order.at-the-sorting-hub": "At Sorting Hub",
+  "order.in-transit": "In Transit",
+  "order.received-at-last-mile-hub": "At Last Mile Hub",
+  "order.assigned-for-delivery": "Out for Delivery",
+  "order.pickup-failed": "Pickup Failed",
+  "order.pickup-cancelled": "Pickup Cancelled",
+  "order.delivery-failed": "Delivery Failed",
+  "order.on-hold": "Hold",
+  "order.delivered": "Delivered",
+  "order.partial-delivery": "Partial Delivery",
+  "order.returned": "Returned",
+  "order.paid-return": "Paid Return",
+};
+/** Statuses that exist only as mirrored Pathao stages (not in the standard list). */
+export const PATHAO_ONLY_STATUSES = Array.from(new Set(Object.values(PATHAO_STAGE_STATUS))).filter((s) => !ORDER_STATUSES.includes(s));
+/** Standard + mirrored Pathao statuses: use for validating / displaying a status an order may already have. */
+export const ALL_STATUSES = [...ORDER_STATUSES, ...PATHAO_ONLY_STATUSES];
+/** Statuses meaning "already sent to a courier" (used to stop duplicate dispatch). */
+export const IN_COURIER_STATUSES = ["In Courier", ...PATHAO_ONLY_STATUSES];
 /** Statuses that do NOT reduce stock. */
 export const NON_STOCK_STATUSES = ["", "New", "Cancelled", "Returned"];
 export const STAGE_STATUSES = ["Not Started", "In Progress", "Done", "On Hold"];

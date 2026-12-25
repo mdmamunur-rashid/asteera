@@ -7,7 +7,7 @@ import LineEditor from "@/components/LineEditor";
 import PrintButton from "@/components/PrintButton";
 import { canViewAllOrders, getSession, resolvePermissions } from "@/lib/auth";
 import { getBrandByName, getBrandings, getSettingsMap, normalizeLogoUrl } from "@/lib/settings";
-import { fmt, last10, ORDER_STATUSES } from "@/lib/util";
+import { ALL_STATUSES, fmt, last10 } from "@/lib/util";
 import { markPrinted, payOrder, processReturn, sendToPathao, sendToSteadfast, setOrderStatus, updateOrder } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -141,7 +141,7 @@ export default async function OrderDetail({
         </div>
         <form action={setOrderStatus} className="form">
           <input type="hidden" name="id" value={id} />
-          <label>Status<select name="status" defaultValue={o.status}>{ORDER_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
+          <label>Status<select name="status" defaultValue={o.status}>{ALL_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
           <label>Courier<input name="courier" defaultValue={o.courier} /></label>
           <label>Tracking no<input name="trackingNo" defaultValue={o.trackingNo} /></label>
           <button className="btn">Update</button>
@@ -163,7 +163,7 @@ export default async function OrderDetail({
             <label>Phone<input name="phone" defaultValue={o.phone} /></label>
             <label>Address<input name="address" defaultValue={o.address} /></label>
             <label>Page / Brand<input name="pageName" defaultValue={o.pageName} /></label>
-            <label>Status<select name="status" defaultValue={o.status}>{ORDER_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
+            <label>Status<select name="status" defaultValue={o.status}>{ALL_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
             <label>Payment<select name="paymentMode" defaultValue={o.paymentMode}><option>COD</option><option>Paid</option></select></label>
             <label>Delivery Charge<input type="number" step="any" name="deliveryCharge" defaultValue={o.deliveryCharge} /></label>
             <label>Discount<input type="number" step="any" name="discount" defaultValue={o.discount} /></label>
