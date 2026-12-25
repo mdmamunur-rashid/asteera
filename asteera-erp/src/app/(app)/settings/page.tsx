@@ -3,7 +3,8 @@ import { canAccess, requireSession } from "@/lib/auth";
 import { getBrandings, getSettingsMap } from "@/lib/settings";
 import IntegrationDocsCard from "@/components/IntegrationDocsCard";
 import LogoUrlInput from "@/components/LogoUrlInput";
-import { PATHAO_EVENTS, WEBHOOK_LOG_KEY, parseOffEvents, parseWebhookLog, webhookOffKey } from "@/lib/pathao-webhook";
+import { PATHAO_EVENTS, WEBHOOK_LOG_KEY, parseOffEvents, parseStatusMap, parseWebhookLog, webhookMapKey, webhookOffKey } from "@/lib/pathao-webhook";
+import { ORDER_STATUSES } from "@/lib/util";
 import SignatureInput from "@/components/SignatureInput";
 import {
   deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, resetStockLedgerSuppliers, runSheetSync,
@@ -219,7 +220,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <div className="card">
         <h3>Pathao Webhook — Status Handling per Merchant</h3>
         <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 0 }}>
-          Tick the Pathao events that should update the order status for each merchant. Unticked events are received but ignored.
+          For each merchant: tick <b>Use</b> for the Pathao events that should change an order, and pick the <b>order status</b> each one sets
+          (e.g. Picked → In Courier). Unticked events are received but ignored. Click Save on each merchant card.
           Delivered, Partial Delivery, Returned and Cancelled orders are never changed back by a later event. The merchant is
           detected from the Pathao Store ID in the event (or the order&apos;s page). Register the webhook with every event except
           &quot;Payment Invoice&quot;.
@@ -227,20 +229,32 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12 }}>
           {brands.map((b) => {
             const off = parseOffEvents(cfg[webhookOffKey(b.id)]);
+            const map = parseStatusMap(cfg[webhookMapKey(b.id)]);
             return (
               <form key={b.id} action={saveWebhookEvents} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 12 }}>
                 <input type="hidden" name="id" value={b.id} />
                 <b>{b.name}</b>
                 <span className="badge" style={{ marginLeft: 8 }}>Store {b.pathaoStoreId || "—"}</span>
-                <div style={{ display: "flex", flexDirection: "column", gap: 4, margin: "10px 0" }}>
-                  {PATHAO_EVENTS.map((e) => (
-                    <label key={e.event} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-                      <input type="checkbox" name={`ev_${e.event}`} defaultChecked={!off.has(e.event)} />
-                      <span style={{ flex: 1 }}>{e.label}</span>
-                      <span className={`badge ${e.status === "Delivered" ? "ok" : e.status === "Returned" || e.status === "Hold" ? "bad" : "info"}`}>→ {e.status}</span>
-                    </label>
-                  ))}
-                </div>
+                <table style={{ margin: "10px 0", fontSize: 13 }}>
+                  <thead>
+                    <tr><th>Use</th><th>When Pathao reports…</th><th>Set order status to</th></tr>
+                  </thead>
+                  <tbody>
+                    {PATHAO_EVENTS.map((e) => (
+                      <tr key={e.event}>
+                        <td><input type="checkbox" name={`ev_${e.event}`} defaultChecked={!off.has(e.event)} aria-label={`Use ${e.label}`} /></td>
+                        <td>{e.label}</td>
+                        <td>
+                          <select name={`st_${e.event}`} defaultValue={map[e.event] ?? e.status} style={{ padding: "3px 6px" }}>
+                            {ORDER_STATUSES.map((st) => (
+                              <option key={st} value={st}>{st}{st === e.status ? " (default)" : ""}</option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
                 <button className="btn">Save {b.name}</button>
               </form>
             );

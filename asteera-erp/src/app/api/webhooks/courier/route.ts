@@ -4,8 +4,9 @@ import { db, schema } from "@/db";
 import { getBrandByName, getBrandings, getSettingsMap, setSetting } from "@/lib/settings";
 import {
   FINAL_STATUSES, LEGACY_EVENT_STATUS, PATHAO_EVENT_STATUS, PATHAO_INTEGRATION_SECRET, WEBHOOK_LOG_KEY,
-  parseOffEvents, parseWebhookLog, safeEqual, webhookOffKey, type WebhookLogEntry,
+  parseOffEvents, parseStatusMap, parseWebhookLog, safeEqual, webhookMapKey, webhookOffKey, type WebhookLogEntry,
 } from "@/lib/pathao-webhook";
+import { ORDER_STATUSES } from "@/lib/util";
 
 const STEADFAST_STATUS_MAP: Record<string, string> = {
   delivered: "Delivered",
@@ -64,6 +65,7 @@ export async function POST(req: NextRequest) {
   };
 
   if (!nextStatus) return respond("ignored: this event never changes a status");
+  let targetStatus: string = nextStatus;
   if (!consignmentId && !merchantOrderId) return respond("ignored: no consignment / order id in payload");
 
   // Find the order: tracking number first, invoice number only as a fallback.
@@ -86,13 +88,16 @@ export async function POST(req: NextRequest) {
     if (event in PATHAO_EVENT_STATUS && parseOffEvents(cfg[webhookOffKey(brand.id)]).has(event)) {
       return respond(`skipped: "${event}" is switched off for ${brand.name}`, brand.name);
     }
+    // Per-merchant status chosen in Settings (falls back to the default mapping).
+    const custom = parseStatusMap(cfg[webhookMapKey(brand.id)])[event];
+    if (custom && ORDER_STATUSES.includes(custom)) targetStatus = custom;
   }
 
-  if (order.status === nextStatus) return respond(`unchanged: already ${nextStatus}`, merchantName);
+  if (order.status === targetStatus) return respond(`unchanged: already ${targetStatus}`, merchantName);
   if (FINAL_STATUSES.includes(order.status)) {
-    return respond(`skipped: order is already ${order.status} (final), not changed to ${nextStatus}`, merchantName);
+    return respond(`skipped: order is already ${order.status} (final), not changed to ${targetStatus}`, merchantName);
   }
 
-  await db.update(schema.orders).set({ status: nextStatus }).where(eq(schema.orders.id, order.id));
-  return respond(`updated: ${order.status} -> ${nextStatus}`, merchantName);
+  await db.update(schema.orders).set({ status: targetStatus }).where(eq(schema.orders.id, order.id));
+  return respond(`updated: ${order.status} -> ${targetStatus}`, merchantName);
 }

@@ -6,8 +6,8 @@ import { db, schema } from "@/db";
 import { canAccess, requireSession } from "@/lib/auth";
 import { normalizeLogoUrl, setSetting } from "@/lib/settings";
 import { syncFromGoogleSheets } from "@/lib/sheets-sync";
-import { str } from "@/lib/util";
-import { PATHAO_EVENTS, webhookOffKey } from "@/lib/pathao-webhook";
+import { ORDER_STATUSES, str } from "@/lib/util";
+import { PATHAO_EVENTS, webhookMapKey, webhookOffKey } from "@/lib/pathao-webhook";
 
 async function requireSettingsAccess() {
   const s = await requireSession();
@@ -153,7 +153,13 @@ export async function saveWebhookEvents(f: FormData) {
   const id = Number(f.get("id"));
   if (!(id > 0)) redirect("/settings?error=Invalid+merchant");
   const off = PATHAO_EVENTS.filter((e) => f.get(`ev_${e.event}`) !== "on").map((e) => e.event);
+  const map: Record<string, string> = {};
+  for (const e of PATHAO_EVENTS) {
+    const st = String(f.get(`st_${e.event}`) ?? "");
+    if (st && st !== e.status && ORDER_STATUSES.includes(st)) map[e.event] = st; // store only changes from the default
+  }
   await setSetting(webhookOffKey(id), JSON.stringify(off));
+  await setSetting(webhookMapKey(id), JSON.stringify(map));
   revalidatePath("/settings");
   redirect("/settings?ok=Webhook+status+handling+saved");
 }

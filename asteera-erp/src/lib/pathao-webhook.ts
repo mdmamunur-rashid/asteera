@@ -47,7 +47,19 @@ export const FINAL_STATUSES = ["Delivered", "Partial Delivery", "Returned", "Can
 
 /** Settings key holding the JSON list of events a merchant (brand) has switched OFF. Default: everything on. */
 export const webhookOffKey = (brandId: number) => `pathao_wh_off_${brandId}`;
+/** Settings key holding a merchant's JSON {event: status} overrides of the default event -> status mapping. */
+export const webhookMapKey = (brandId: number) => `pathao_wh_map_${brandId}`;
 export const WEBHOOK_LOG_KEY = "pathao_webhook_log";
+
+export function parseStatusMap(raw: string | undefined): Record<string, string> {
+  if (!raw) return {};
+  try {
+    const o = JSON.parse(raw);
+    return o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
 
 export function parseOffEvents(raw: string | undefined): Set<string> {
   if (!raw) return new Set();
