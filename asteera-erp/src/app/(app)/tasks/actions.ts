@@ -35,6 +35,18 @@ export async function updateTaskStatus(f: FormData) {
   revalidatePath("/tasks");
 }
 
+/** An order whose status is "Exchange" shows up on the Tasks page; marking it solved sets "Exchange Resolved". */
+export async function setExchangeStatus(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  const status = str(f, "status");
+  if (id > 0 && ["Exchange", "Exchange Resolved"].includes(status)) {
+    await db.update(schema.orders).set({ status }).where(eq(schema.orders.id, id));
+  }
+  revalidatePath("/tasks");
+  revalidatePath("/sales");
+}
+
 export async function deleteTask(f: FormData) {
   await requireSession();
   const id = Number(f.get("id"));

@@ -5,6 +5,21 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { num, str } from "@/lib/util";
+import { saveReturnCourierCost } from "@/lib/order-costs";
+
+/** Courier cost of returning a Returned / Partial Delivery order (what the courier charges the business). */
+export async function saveReturnCourierCostAction(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  if (!id) redirect("/courier/returns?error=Invalid+order");
+  try {
+    await saveReturnCourierCost(id, num(f, "returnCourierCost"));
+  } catch {
+    redirect("/courier/returns?error=Could+not+save+courier+cost");
+  }
+  revalidatePath("/courier/returns");
+  redirect("/courier/returns?ok=Return+courier+cost+saved");
+}
 
 export async function receiveReturnOrder(f: FormData) {
   await requireSession();

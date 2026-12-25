@@ -2,7 +2,7 @@ import Link from "next/link";
 import { and, asc, desc, eq, like, or, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { today } from "@/lib/util";
-import { createTask, deleteTask, updateTaskStatus } from "./actions";
+import { createTask, deleteTask, setExchangeStatus, updateTaskStatus } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -21,10 +21,11 @@ export default async function TasksPage({
     conds.push(or(like(schema.tasks.title, term), like(schema.tasks.invoiceNo, term), like(schema.tasks.customerName, term), like(schema.tasks.phone, term))!);
   }
 
-  const [rows, allRows, staff] = await Promise.all([
+  const [rows, allRows, staff, exchanges] = await Promise.all([
     db.select().from(schema.tasks).where(conds.length ? and(...conds) : undefined).orderBy(desc(schema.tasks.id)).limit(300),
     db.select({ status: schema.tasks.status, dueDate: schema.tasks.dueDate }).from(schema.tasks),
     db.select({ name: schema.users.name }).from(schema.users).orderBy(asc(schema.users.name)),
+    db.select().from(schema.orders).where(eq(schema.orders.status, "Exchange")).orderBy(desc(schema.orders.id)).limit(200),
   ]);
 
   const pendingCount = allRows.filter((r) => r.status === "Pending").length;
@@ -66,6 +67,37 @@ export default async function TasksPage({
           <button className="btn">Save Task</button>
         </form>
       </details>
+
+      {/* Orders set to status "Exchange" land here until someone marks them Exchange Resolved. */}
+      <div className="card" style={{ borderLeft: "4px solid #ff8c00" }}>
+        <h3 style={{ marginTop: 0 }}>Exchanges to resolve <span className="badge warn">{exchanges.length}</span></h3>
+        {exchanges.length === 0 ? (
+          <p style={{ color: "var(--muted)", margin: 0 }}>No orders are waiting for an exchange. Set an order's status to <b>Exchange</b> and it appears here.</p>
+        ) : (
+          <table>
+            <thead><tr><th>Invoice</th><th>Customer</th><th>Page</th><th>Courier / Tracking</th><th>Exchange status</th></tr></thead>
+            <tbody>
+              {exchanges.map((o) => (
+                <tr key={o.id}>
+                  <td><Link href={`/sales/${o.id}`}><b>{o.invoiceNo}</b></Link><br /><small style={{ color: "var(--muted)" }}>{o.date}</small></td>
+                  <td>{o.customerName}<br /><a href={`tel:${o.phone}`}>{o.phone}</a></td>
+                  <td>{o.pageName || "—"}</td>
+                  <td>{o.courier || "—"}<br /><small>{o.trackingNo || "—"}</small></td>
+                  <td>
+                    <form action={setExchangeStatus} style={{ margin: 0 }}>
+                      <input type="hidden" name="id" value={o.id} />
+                      <select name="status" defaultValue="Exchange" onChange={(e) => e.currentTarget.form?.requestSubmit()}>
+                        <option value="Exchange">Exchange (pending)</option>
+                        <option value="Exchange Resolved">Exchange Resolved</option>
+                      </select>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
 
       <div className="tabs">
         <Link href="/tasks" className={`tab ${!status ? "active" : ""}`}>All ({allRows.length})</Link>

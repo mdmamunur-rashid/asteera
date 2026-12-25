@@ -2,7 +2,8 @@ import Link from "next/link";
 import { desc, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { fmt } from "@/lib/util";
-import { receiveReturnOrder } from "./actions";
+import { getCostMap } from "@/lib/order-costs";
+import { receiveReturnOrder, saveReturnCourierCostAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ export default async function ReturnOrdersPage({
 }) {
   const { filter = "all", ok, error } = await searchParams;
 
-  const [orders, returns] = await Promise.all([
+  const [orders, returns, costMap] = await Promise.all([
     db
       .select()
       .from(schema.orders)
@@ -21,6 +22,7 @@ export default async function ReturnOrdersPage({
       .orderBy(desc(schema.orders.id))
       .limit(300),
     db.select().from(schema.orderReturns).orderBy(desc(schema.orderReturns.id)),
+    getCostMap(),
   ]);
 
   const returnByOrderId = new Map<number, (typeof returns)[number]>();
@@ -86,12 +88,13 @@ export default async function ReturnOrdersPage({
               <th>Return Type</th>
               <th>Return Cost</th>
               <th>Receive Status</th>
+              <th>Courier Cost</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={9} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>
+                <td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>
                   No returned or partial delivery orders found.
                 </td>
               </tr>
@@ -137,6 +140,14 @@ export default async function ReturnOrdersPage({
                     </form>
                   </td>
                 )}
+                <td style={{ minWidth: 170 }}>
+                  <small style={{ color: "var(--muted)" }}>Delivery: ৳ {fmt(costMap.get(r.id)?.courier ?? 0)}</small>
+                  <form action={saveReturnCourierCostAction} style={{ display: "flex", gap: 4, alignItems: "center", margin: "3px 0 0" }}>
+                    <input type="hidden" name="id" value={r.id} />
+                    <input name="returnCourierCost" type="number" step="any" min={0} defaultValue={costMap.get(r.id)?.ret ?? 0} title={r.status === "Partial Delivery" ? "Courier cost of the partial return" : "Courier cost of the return"} style={{ width: 70, padding: "4px 6px", fontSize: 12 }} />
+                    <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 12 }}>Save</button>
+                  </form>
+                </td>
               </tr>
             ))}
           </tbody>

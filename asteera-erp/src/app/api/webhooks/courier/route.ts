@@ -1,12 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { desc, eq } from "drizzle-orm";
-import { db, schema } from "@/db";
-import { getBrandByName, getBrandings, getSettingsMap, setSetting } from "@/lib/settings";
+import { getSettingsMap, setSetting } from "@/lib/settings";
 import {
-  FINAL_STATUSES, LEGACY_EVENT_STATUS, SAME_AS_PATHAO, PATHAO_EVENT_STATUS, PATHAO_INTEGRATION_SECRET, WEBHOOK_LOG_KEY,
-  parseOffEvents, parseStatusMap, parseWebhookLog, safeEqual, webhookMapKey, webhookOffKey, type WebhookLogEntry,
+  LEGACY_EVENT_STATUS, PATHAO_EVENT_STATUS, PATHAO_INTEGRATION_SECRET, WEBHOOK_LOG_KEY,
+  parseWebhookLog, safeEqual, type WebhookLogEntry,
 } from "@/lib/pathao-webhook";
-import { ORDER_STATUSES, PATHAO_STAGE_STATUS } from "@/lib/util";
+import { applyStatusUpdate } from "@/lib/pathao-apply";
 
 const STEADFAST_STATUS_MAP: Record<string, string> = {
   delivered: "Delivered",
@@ -65,40 +63,8 @@ export async function POST(req: NextRequest) {
   };
 
   if (!nextStatus) return respond("ignored: this event never changes a status");
-  let targetStatus: string = nextStatus;
   if (!consignmentId && !merchantOrderId) return respond("ignored: no consignment / order id in payload");
 
-  // Find the order: tracking number first, invoice number only as a fallback.
-  const cols = { id: schema.orders.id, status: schema.orders.status, pageName: schema.orders.pageName };
-  let order: { id: number; status: string; pageName: string } | undefined;
-  if (consignmentId) {
-    [order] = await db.select(cols).from(schema.orders).where(eq(schema.orders.trackingNo, consignmentId)).orderBy(desc(schema.orders.id)).limit(1);
-  }
-  if (!order && merchantOrderId) {
-    [order] = await db.select(cols).from(schema.orders).where(eq(schema.orders.invoiceNo, merchantOrderId)).orderBy(desc(schema.orders.id)).limit(1);
-  }
-  if (!order) return respond("ignored: no matching order");
-
-  // Which merchant? By Pathao store id first, then by the order's page.
-  let merchantName = "";
-  if (isPathao) {
-    const brands = await getBrandings();
-    const brand = (storeId && brands.find((b) => b.pathaoStoreId && String(b.pathaoStoreId).trim() === storeId)) || (await getBrandByName(order.pageName));
-    merchantName = brand.name;
-    if (event in PATHAO_EVENT_STATUS && parseOffEvents(cfg[webhookOffKey(brand.id)]).has(event)) {
-      return respond(`skipped: "${event}" is switched off for ${brand.name}`, brand.name);
-    }
-    // Per-merchant status chosen in Settings (falls back to the default mapping).
-    const custom = parseStatusMap(cfg[webhookMapKey(brand.id)])[event];
-    if (custom === SAME_AS_PATHAO) targetStatus = PATHAO_STAGE_STATUS[event] ?? targetStatus;
-    else if (custom && ORDER_STATUSES.includes(custom)) targetStatus = custom;
-  }
-
-  if (order.status === targetStatus) return respond(`unchanged: already ${targetStatus}`, merchantName);
-  if (FINAL_STATUSES.includes(order.status)) {
-    return respond(`skipped: order is already ${order.status} (final), not changed to ${targetStatus}`, merchantName);
-  }
-
-  await db.update(schema.orders).set({ status: targetStatus }).where(eq(schema.orders.id, order.id));
-  return respond(`updated: ${order.status} -> ${targetStatus}`, merchantName);
+  const r = await applyStatusUpdate({ nextStatus, event, isPathao, consignmentId, merchantOrderId, storeId, cfg });
+  return respond(r.result, r.merchant);
 }

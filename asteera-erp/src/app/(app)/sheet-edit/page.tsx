@@ -6,6 +6,7 @@ import OrderSheetClient, { type OrderSheetRow, type SkuCatalogEntry } from "@/co
 import SheetGridClient, { type SheetColumn } from "@/components/SheetGridClient";
 import { detectDistrict } from "@/lib/bd-districts";
 import { last10 } from "@/lib/util";
+import { getCostMap } from "@/lib/order-costs";
 import { acceptDuplicate, bulkOrderAction, deleteOrder } from "../sales/actions";
 import { generateBills, saveSheetChanges } from "./actions";
 
@@ -22,10 +23,11 @@ export default async function SheetEditPage({
 
   if (tab === "orders") {
     // Website orders (status = '') go directly to Order Sheet; unreviewed moderator entries (status = 'New') wait on brand pages until approved
-    const [orders, allItems] = await Promise.all([
+    const [orders, allItems, costMap] = await Promise.all([
       db.select().from(schema.orders).where(ne(schema.orders.status, "New")).orderBy(desc(schema.orders.id)).limit(500),
       db.select({ sku: schema.items.sku, name: schema.items.name, size: schema.items.size, salePrice: schema.items.salePrice })
         .from(schema.items).orderBy(asc(schema.items.sku)),
+      getCostMap(),
     ]);
 
     const orderIds = orders.map((o) => o.id);
@@ -83,6 +85,7 @@ export default async function SheetEditPage({
         invoiceNo: o.invoiceNo,
         trackingNo: o.trackingNo,
         billDate: o.billDate,
+        courierCost: costMap.get(o.id)?.courier ?? 0,
         courierPaid: o.courierPaid,
         dupAccepted: o.dupAccepted,
       };

@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getBrandByName, getSettingsMap } from "./settings";
 import { IN_COURIER_STATUSES } from "./util";
+import { getOrderLoc } from "./pathao-loc";
+import { saveCourierCosts } from "./order-costs";
 
 function normalizeBdPhone(raw: string): string {
   let digits = String(raw || "").replace(/[^\d]/g, "");
@@ -88,6 +90,48 @@ async function postPathaoOrder(baseUrl: string, token: string, body: string): Pr
     await sleep(1500 * attempt);
   }
   return res as Response;
+}
+
+export type PathaoCallResult = { ok: boolean; status: number; json: Record<string, any>; message: string; storeId: number }; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/**
+ * Authenticated Pathao call (using the page's own merchant login, else the Settings default) for read-only / idempotent
+ * requests: order info, location lists, price calculation. Refreshes the token once on 401 and backs off on 429.
+ * Never use it to create orders.
+ */
+export async function pathaoRequest(pageName: string, method: "GET" | "POST", path: string, body?: unknown | ((storeId: number) => unknown)): Promise<PathaoCallResult> {
+  const s = await getSettingsMap();
+  const baseUrl = (s.pathao_base_url || "https://api-hermes.pathao.com").replace(/\/+$/, "");
+  const brand = await getBrandByName(pageName);
+  const clientId = brand.pathaoClientId || s.pathao_client_id || process.env.PATHAO_CLIENT_ID || "";
+  const clientSecret = brand.pathaoClientSecret || s.pathao_client_secret || process.env.PATHAO_CLIENT_SECRET || "";
+  const username = brand.pathaoUsername || s.pathao_username || process.env.PATHAO_USERNAME || "";
+  const password = brand.pathaoPassword || s.pathao_password || process.env.PATHAO_PASSWORD || "";
+  const storeId = Number(brand.pathaoStoreId || s.pathao_store_id || process.env.PATHAO_STORE_ID || 0);
+  const fail = (message: string): PathaoCallResult => ({ ok: false, status: 0, json: {}, message, storeId });
+  if (!clientId || !clientSecret || !username || !password) return fail("Pathao credentials missing in Settings.");
+
+  const cacheKey = `${baseUrl}|${clientId}|${username}`;
+  const creds = { client_id: clientId, client_secret: clientSecret, username, password, grant_type: "password" };
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const token = await getPathaoToken(baseUrl, cacheKey, creds);
+      if (!token.ok) return fail(token.message);
+      const res = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token.value}` },
+        body: body === undefined ? undefined : JSON.stringify(typeof body === "function" ? (body as (id: number) => unknown)(storeId) : body),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (res.status === 401) { pathaoTokens.delete(cacheKey); continue; }
+      if (res.status === 429) { await sleep(1200 * (attempt + 1)); continue; }
+      const json = await safeJson<Record<string, any>>(res); // eslint-disable-line @typescript-eslint/no-explicit-any
+      return { ok: res.ok, status: res.status, json, message: String(json.message ?? (res.ok ? "ok" : `Pathao error (${res.status})`)), storeId };
+    }
+    return fail("Pathao rejected the request (unauthorised or rate-limited). Try again shortly.");
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "Pathao request failed");
+  }
 }
 
 export async function dispatchSteadfast(orderId: number): Promise<{ ok: boolean; message: string }> {
@@ -206,7 +250,10 @@ export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; me
   try {
     const cacheKey = `${baseUrl}|${clientId}|${username}`;
     const creds = { client_id: clientId, client_secret: clientSecret, username, password, grant_type: "password" };
+    // Saved Pathao delivery location (city/zone/area) for this order, if one was chosen on the order page.
+    const loc = await getOrderLoc(orderId).catch(() => null);
     const orderBody = JSON.stringify({
+      ...(loc ? { recipient_city: loc.cityId, recipient_zone: loc.zoneId, ...(loc.areaId ? { recipient_area: loc.areaId } : {}) } : {}),
       store_id: storeId,
       merchant_order_id: o.invoiceNo,
       recipient_name: o.customerName,
@@ -232,7 +279,7 @@ export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; me
       if (!token.ok) return { ok: false, message: token.message };
       orderRes = await postPathaoOrder(baseUrl, token.value, orderBody);
     }
-    const orderJson = await safeJson<{ data?: { consignment_id?: string }; message?: string }>(orderRes);
+    const orderJson = await safeJson<{ data?: { consignment_id?: string; delivery_fee?: number }; message?: string }>(orderRes);
     if (orderRes.ok && orderJson?.data?.consignment_id) {
       const trackingNo = String(orderJson.data.consignment_id);
       await db.update(schema.orders).set({
@@ -241,6 +288,10 @@ export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; me
         trackingNo,
         paymentMode: cod > 0 ? "COD" : "Paid",
       }).where(eq(schema.orders.id, orderId));
+
+      // Pathao returns what it charges us for this parcel: record it as the order's courier cost.
+      const fee = Number(orderJson.data.delivery_fee) || 0;
+      if (fee > 0) await saveCourierCosts([{ id: orderId, cost: fee }]).catch(() => {});
 
       // Do not make the batch wait for the SMS gateway; failures are non-critical.
       void sendAsteeraSMS(

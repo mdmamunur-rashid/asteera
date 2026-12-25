@@ -5,6 +5,7 @@ import { db, schema } from "@/db";
 import { getSession } from "@/lib/auth";
 import { detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, today } from "@/lib/util";
+import { saveCourierCosts } from "@/lib/order-costs";
 
 const MONTHS: Record<string, string> = {
   jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest) {
     const allItems = await db.select().from(schema.items);
     const itemBySku = new Map(allItems.map((i) => [i.sku.trim().toLowerCase(), i]));
     const createdRows: Record<string, unknown>[] = [];
+    const costsToSave: { id: number; cost: number }[] = [];
     const fallbackDate = today();
 
     await db.transaction(async (tx) => {
@@ -93,6 +95,7 @@ export async function POST(req: NextRequest) {
         const invoiceNo = String(r.invoiceNo ?? "").trim().slice(0, 30);
         const trackingNo = String(r.trackingNo ?? "").trim().slice(0, 80);
         const courierPaid = Math.max(0, parseNum(r.courierPaid));
+        const courierCost = Math.max(0, parseNum(r.courierCost));
 
         const [inserted] = await tx.insert(schema.orders).values({
           invoiceNo, date, customerName, phone, address, pageName, status, paymentMode,
@@ -100,6 +103,7 @@ export async function POST(req: NextRequest) {
           queryNo, websiteOrderNo, initiateBy, productNameList, productSku, productQty,
           size, district, billDate, courierPaid,
         }).returning({ id: schema.orders.id });
+        if (courierCost > 0) costsToSave.push({ id: inserted.id, cost: courierCost });
 
         if (productSku) {
           const skus = productSku.split(/[,/]+/).map((x) => x.trim()).filter(Boolean);
@@ -144,12 +148,14 @@ export async function POST(req: NextRequest) {
           invoiceNo,
           trackingNo,
           billDate,
+          courierCost,
           courierPaid,
           dupAccepted: 0,
         });
       }
     });
 
+    await saveCourierCosts(costsToSave).catch(() => {});
     revalidatePath("/sales");
     revalidatePath("/wholesale");
     revalidatePath("/sheet-edit");
@@ -164,6 +170,7 @@ export async function POST(req: NextRequest) {
   }
 
   const savedIds: number[] = [];
+  const costUpdates: { id: number; cost: number }[] = [];
   await db.transaction(async (tx) => {
     for (const r of rows) {
       const id = Number(r.id);
@@ -197,8 +204,10 @@ export async function POST(req: NextRequest) {
         courierPaid: Number(r.courierPaid) || 0,
       }).where(eq(schema.orders.id, id));
       savedIds.push(id);
+      if (r.courierCost !== undefined) costUpdates.push({ id, cost: Number(r.courierCost) || 0 });
     }
   });
+  await saveCourierCosts(costUpdates).catch(() => {});
 
   revalidatePath("/sales");
   revalidatePath("/wholesale");

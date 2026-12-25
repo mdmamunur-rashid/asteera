@@ -43,7 +43,7 @@ export const LEGACY_EVENT_STATUS: Record<string, string> = {
 export const PATHAO_EVENT_STATUS: Record<string, string> = Object.fromEntries(PATHAO_EVENTS.map((e) => [e.event, e.status]));
 
 /** The webhook never overwrites these: a late "in-transit" must not undo a delivery/return/cancel. */
-export const FINAL_STATUSES = ["Delivered", "Partial Delivery", "Returned", "Cancelled"];
+export const FINAL_STATUSES = ["Delivered", "Partial Delivery", "Returned", "Exchange Resolved", "Cancelled"];
 
 /** Settings key holding the JSON list of events a merchant (brand) has switched OFF. Default: everything on. */
 export const webhookOffKey = (brandId: number) => `pathao_wh_off_${brandId}`;
@@ -89,4 +89,32 @@ export function safeEqual(a: string, b: string): boolean {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/**
+ * Maps a Pathao order-status text from the order-info API (e.g. "Pickup Requested", "In_Transit") to a webhook event
+ * name so the sync follows the same rules as live webhook events. Returns null when the text is not recognised.
+ */
+export function pathaoStatusToEvent(raw: string): string | null {
+  const s = String(raw ?? "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  if (!s) return null;
+  if (/paid return/.test(s)) return "order.paid-return";
+  if (/exchange/.test(s)) return null;
+  if (/partial/.test(s)) return "order.partial-delivery";
+  if (/return/.test(s)) return "order.returned";
+  if (/(deliver.*fail|fail.*deliver)/.test(s)) return "order.delivery-failed";
+  if (/(assign.*deliver|out for deliver)/.test(s)) return "order.assigned-for-delivery";
+  if (/deliver/.test(s)) return "order.delivered";
+  if (/hold/.test(s)) return "order.on-hold";
+  if (/(pick.*fail|fail.*pick)/.test(s)) return "order.pickup-failed";
+  if (/pick.*cancel/.test(s)) return "order.pickup-cancelled";
+  if (/cancel/.test(s)) return "order.cancelled";
+  if (/last mile/.test(s)) return "order.received-at-last-mile-hub";
+  if (/sort/.test(s)) return "order.at-the-sorting-hub";
+  if (/transit/.test(s)) return "order.in-transit";
+  if (/assign.*pick/.test(s)) return "order.assigned-for-pickup";
+  if (/request/.test(s)) return "order.pickup-requested";
+  if (/pick/.test(s)) return "order.picked";
+  if (/(pending|creat)/.test(s)) return "order.created";
+  return null;
 }

@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { DupOrder } from "@/components/DuplicatesModalClient";
-import { detectDistrict } from "@/lib/bd-districts";
+import { BD_DISTRICTS, detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
 
 export type SkuCatalogEntry = {
@@ -39,6 +39,7 @@ export type OrderSheetRow = {
   invoiceNo: string;
   trackingNo: string;
   billDate: string;
+  courierCost: number;
   courierPaid: number;
   dupAccepted: number;
 };
@@ -78,6 +79,7 @@ const COLUMNS: ColDef[] = [
   { key: "invoiceNo", label: "Order Invoice No.", width: 130 },
   { key: "trackingNo", label: "Courier Tracking No", width: 135 },
   { key: "billDate", label: "Bill Date", type: "date", width: 120 },
+  { key: "courierCost", label: "Courier Cost", type: "number", width: 95 },
   { key: "courierPaid", label: "Courier Paid", type: "number", width: 95 },
 ];
 
@@ -130,6 +132,7 @@ const HEADER_ALIASES: Record<string, keyof OrderSheetRow> = {
   "courier tracking no": "trackingNo", "tracking no": "trackingNo", "tracking": "trackingNo",
   "bill date": "billDate",
   "courier paid": "courierPaid",
+  "courier cost": "courierCost", "courier charge": "courierCost",
 };
 
 function parseDelimitedText(text: string): string[][] {
@@ -177,7 +180,7 @@ function parsePastedAppendRows(rawText: string, defaultPageName: string): Partia
       if (!key) return;
       const val = rawCell.trim();
       if (key === "phone") obj[key] = normalizePhonePaste(val);
-      else if (key === "total" || key === "deliveryCharge" || key === "paid" || key === "discount" || key === "courierPaid") {
+      else if (key === "total" || key === "deliveryCharge" || key === "paid" || key === "discount" || key === "courierPaid" || key === "courierCost") {
         const n = Number(val.replace(/[^\d.-]/g, ""));
         if (val !== "" && Number.isFinite(n)) obj[key] = n;
       } else {
@@ -291,6 +294,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
               cursor: "cell",
               ...stickyStyle,
               ...(isPhoneCol && isDup ? { background: "#fee2e2" } : {}),
+              ...(c.key === "district" && !String(r.district ?? "").trim() ? { background: "#fef3c7" } : {}),
               ...(inSel ? { background: "#dbeafe" } : {}),
               ...(inFillPreview ? { background: "#eff6ff", outline: "1px dashed #2563eb" } : {}),
               ...selBorders,
@@ -313,6 +317,39 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                 >
                   {c.options?.map((o) => <option key={o} value={o}>{o || "—"}</option>)}
                 </select>
+              ) : c.key === "district" ? (
+                <>
+                  <input
+                    autoFocus
+                    list="bd-districts-list"
+                    placeholder="Type or pick a district"
+                    defaultValue={String(r.district ?? "")}
+                    onBlur={(e) => {
+                      const typed = e.target.value.trim();
+                      const hit = BD_DISTRICTS.find((d) => d.toLowerCase() === typed.toLowerCase());
+                      const nextVal = hit ?? typed;
+                      if (nextVal !== String(r.district ?? "")) onUpdateCell(r.id, c.key, nextVal);
+                      onStopEdit(0);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        const typed = e.currentTarget.value.trim();
+                        const hit = BD_DISTRICTS.find((d) => d.toLowerCase() === typed.toLowerCase());
+                        const nextVal = hit ?? typed;
+                        if (nextVal !== String(r.district ?? "")) onUpdateCell(r.id, c.key, nextVal);
+                        onStopEdit(1);
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        onStopEdit(0);
+                      }
+                    }}
+                    style={{ width: "100%", height: "100%", padding: "0 6px", fontSize: 12, border: "none", borderRadius: 0, background: "#fff", outline: "none" }}
+                  />
+                  <datalist id="bd-districts-list">
+                    {BD_DISTRICTS.map((d) => <option key={d} value={d} />)}
+                  </datalist>
+                </>
               ) : (
                 <input
                   autoFocus
