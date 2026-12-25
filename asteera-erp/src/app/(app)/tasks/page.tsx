@@ -86,10 +86,11 @@ export default async function TasksPage({
                   <td>
                     <form action={setExchangeStatus} style={{ margin: 0 }}>
                       <input type="hidden" name="id" value={o.id} />
-                      <select name="status" defaultValue="Exchange" onChange={(e) => e.currentTarget.form?.requestSubmit()}>
+                      <select name="status" defaultValue="Exchange">
                         <option value="Exchange">Exchange (pending)</option>
                         <option value="Exchange Resolved">Exchange Resolved</option>
                       </select>
+                      <button className="btn secondary" style={{ padding: "4px 10px", fontSize: 12, marginLeft: 6 }}>Update</button>
                     </form>
                   </td>
                 </tr>
@@ -140,11 +141,12 @@ export default async function TasksPage({
                   <td>
                     <form action={updateTaskStatus} style={{ margin: 0 }}>
                       <input type="hidden" name="id" value={t.id} />
-                      <select name="status" defaultValue={t.status} onChange={(e) => e.currentTarget.form?.requestSubmit()}>
+                      <select name="status" defaultValue={t.status}>
                         <option>Pending</option>
                         <option>In Progress</option>
                         <option>Done</option>
                       </select>
+                      <button className="btn secondary" style={{ padding: "4px 10px", fontSize: 12, marginLeft: 6 }}>Update</button>
                     </form>
                   </td>
                   <td><small>{t.notes}</small></td>
