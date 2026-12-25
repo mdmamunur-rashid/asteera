@@ -30,8 +30,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
 
       {/* 1. Google Sheets Sync & Standalone Disconnect */}
-      <div className="card" style={{ borderLeft: `4px solid ${standalone ? "#10b981" : "#ff8c00"}` }}>
-        <h3>Google Sheets Sync &amp; Standalone Mode</h3>
+      <details className="card" style={{ borderLeft: `4px solid ${standalone ? "#10b981" : "#ff8c00"}` }}>
+        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
+          Google Sheets Sync &amp; Standalone Mode
+          <span className={`badge ${standalone ? "ok" : "warn"}`}>{standalone ? "Standalone" : "Sheets connected"}</span>
+          <span aria-hidden>▾</span>
+        </summary>
+        <div style={{ marginTop: 12 }}>
         {standalone ? (
           <>
             <p><span className="badge ok">Standalone Mode Active</span> Google Sheets are disconnected. The ERP runs 100% independently on Supabase PostgreSQL.</p>
@@ -52,10 +57,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </div>
           </>
         )}
-      </div>
+        </div>
+      </details>
 
-      <div className="card" style={{ borderLeft: "4px solid #dc2626" }}>
-        <h3 style={{ color: "#b91c1c" }}>Danger Zone — Delete All Order Data</h3>
+      <details className="card" style={{ borderLeft: "4px solid #dc2626" }}>
+        <summary className="btn danger" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
+          Danger Zone — Delete All Order Data <span aria-hidden>▾</span>
+        </summary>
+        <div style={{ marginTop: 12 }}>
         <p style={{ fontSize: 13 }}>
           Permanently deletes <b>every order</b>, order line, return record and courier issue, and disconnects Google Sheets
           (clears the Sheet IDs). Products, stock purchases, expenses and settings are kept. <b>This cannot be undone.</b>
@@ -80,7 +89,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </label>
           <button className="btn danger">Delete All Stock, Ledger &amp; Suppliers</button>
         </form>
-      </div>
+        </div>
+      </details>
 
       {/* 2. Brandings & Logo Selection */}
       <div className="card">
