@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 
 /** Per-cell formatting and notes of the Order Sheet. Own table, created on first use. */
-export type CellFmt = { b?: 1; i?: 1; c?: string; bg?: string; al?: "left" | "center" | "right"; nf?: "comma" | "taka" };
+export type CellFmt = { b?: 1; i?: 1; u?: 1; c?: string; bg?: string; al?: "left" | "center" | "right"; nf?: "comma" | "taka" };
 export type CellMeta = { fmt?: CellFmt; note?: string; noteBy?: string; noteAt?: string };
 export type MetaMap = Record<number, Record<string, CellMeta>>;
 
@@ -44,6 +44,7 @@ export function cleanFmt(f: unknown): CellFmt {
   const o: CellFmt = {};
   if (x.b) o.b = 1;
   if (x.i) o.i = 1;
+  if (x.u) o.u = 1;
   if (typeof x.c === "string" && COLOR.test(x.c)) o.c = x.c;
   if (typeof x.bg === "string" && COLOR.test(x.bg)) o.bg = x.bg;
   if (x.al === "left" || x.al === "center" || x.al === "right") o.al = x.al;

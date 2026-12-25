@@ -488,6 +488,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                   color: isPhoneCol && isDup ? "#b91c1c" : fm?.c,
                   fontWeight: c.key === "cod" || (isPhoneCol && isDup) || fm?.b ? 700 : undefined,
                   fontStyle: fm?.i ? "italic" : undefined,
+                  textDecoration: fm?.u ? "underline" : undefined,
                 }}
                 title={cm?.note ? `📝 ${cm.note}\n— ${cm.noteBy ?? ""} ${cm.noteAt ?? ""}` : rowFormulas?.[String(c.key)] ? `ƒx ${toA1(rowFormulas[String(c.key)])}${rowErrors?.[String(c.key)] ? "  →  " + rowErrors[String(c.key)] : ""}` : String(r[c.key] ?? "")}
               >
@@ -836,25 +837,55 @@ export default function OrderSheetClient({
     return next;
   }, [skuMap]);
 
-  const pushUndo = useCallback(() => {
-    setUndoStack((prev) => [...prev.slice(-20), { rows, dirty: Array.from(dirtyIds), formulas }]);
-  }, [rows, dirtyIds, formulas]);
+  // Undo / redo keep whole-sheet snapshots; the ref lets pushUndo stay stable.
+  type Snap = { rows: OrderSheetRow[]; dirty: number[]; formulas: FormulaMap };
+  const stateRef = useRef<Snap>({ rows, dirty: [], formulas });
+  stateRef.current = { rows, dirty: Array.from(dirtyIds), formulas };
+  const [redoStack, setRedoStack] = useState<Snap[]>([]);
 
-  const undo = useCallback(() => {
-    setUndoStack((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      setRows(last.rows);
-      setFormulas(last.formulas);
-      setDirtyIds(new Set([...last.dirty, ...Object.keys(last.formulas).map(Number), ...Object.keys(formulasRef.current).map(Number)]));
-      return prev.slice(0, -1);
-    });
+  const pushUndo = useCallback(() => {
+    const snap = stateRef.current;
+    setUndoStack((prev) => [...prev.slice(-20), snap]);
+    setRedoStack([]);
   }, []);
 
+  /** Puts a snapshot back and marks what changed as edited, so auto-save writes the restored values too. */
+  const restore = useCallback((snap: Snap) => {
+    const cur = stateRef.current;
+    const old = new Map(snap.rows.map((r) => [r.id, r]));
+    const changed = new Set<number>(cur.dirty);
+    for (const r of cur.rows) {
+      const o = old.get(r.id);
+      if ((o && o !== r) || JSON.stringify(cur.formulas[r.id] ?? {}) !== JSON.stringify(snap.formulas[r.id] ?? {})) changed.add(r.id);
+    }
+    setRows(cur.rows.map((r) => old.get(r.id) ?? r));
+    setFormulas(snap.formulas);
+    setDirtyIds(changed);
+  }, []);
+
+  const undo = useCallback(() => {
+    const last = undoStack[undoStack.length - 1];
+    if (!last) return;
+    const now = stateRef.current;
+    setUndoStack((p) => p.slice(0, -1));
+    setRedoStack((p) => [...p.slice(-20), now]);
+    restore(last);
+  }, [undoStack, restore]);
+
+  const redo = useCallback(() => {
+    const next = redoStack[redoStack.length - 1];
+    if (!next) return;
+    const now = stateRef.current;
+    setRedoStack((p) => p.slice(0, -1));
+    setUndoStack((p) => [...p.slice(-20), now]);
+    restore(next);
+  }, [redoStack, restore]);
+
   const updateCell = useCallback((id: number, key: keyof OrderSheetRow, rawValue: string | number) => {
+    pushUndo();
     setRows((prev) => prev.map((r) => (r.id === id ? applyRowFormula(r, key, rawValue) : r)));
     setDirtyIds((prev) => new Set(prev).add(id));
-  }, [applyRowFormula]);
+  }, [applyRowFormula, pushUndo]);
 
   function coerceColValue(col: ColDef, raw: string): string | number {
     if (col.type === "number") {
@@ -1053,7 +1084,6 @@ export default function OrderSheetClient({
       return;
     }
     if (hadFormula) {
-      pushUndo();
       setFormulas((prev) => {
         const row = { ...(prev[id] ?? {}) };
         delete row[String(key)];
@@ -1275,6 +1305,21 @@ export default function OrderSheetClient({
   }
 
   function handleGridKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    // Alignment: Ctrl+E centre, Ctrl+R right, Ctrl+L left (browsers do not let a page take over Ctrl+W).
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (k === "e" || k === "r" || k === "l" || k === "w")) {
+      e.preventDefault(); // also while typing, so Ctrl+R does not reload the page
+      if (!editing) formatSelection({ al: k === "e" ? "center" : k === "r" ? "right" : "left" });
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (k === "b" || k === "i" || k === "u")) {
+      e.preventDefault(); // Ctrl+U would otherwise open the page source
+      if (editing || !sel) return;
+      const n = normSel(sel);
+      const cur = meta[visibleRows[n.minR]?.id ?? -1]?.[String(COLUMNS[n.minC]?.key)]?.fmt ?? {};
+      formatSelection({ [k]: cur[k] ? undefined : 1 });
+      return;
+    }
     if (editing) return;
     const active = document.activeElement as HTMLElement | null;
     if (active && (active.tagName === "INPUT" || active.tagName === "SELECT" || active.tagName === "TEXTAREA")) return;
@@ -1289,6 +1334,11 @@ export default function OrderSheetClient({
       }
       return;
     }
+    if ((e.ctrlKey || e.metaKey) && (k === "y" || (k === "z" && e.shiftKey))) {
+      e.preventDefault();
+      redo();
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       undo();
@@ -1299,19 +1349,16 @@ export default function OrderSheetClient({
       void copySelectionToClipboard();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "d" || e.key.toLowerCase() === "r") && sel) {
+    if ((e.ctrlKey || e.metaKey) && k === "d" && sel) {
       e.preventDefault();
-      const down = e.key.toLowerCase() === "d";
       const { minR, maxR, minC, maxC } = normSel(sel);
       const targets: PasteTarget[] = [];
-      for (let r = down ? minR + 1 : minR; r <= maxR && r < visibleRows.length; r++) {
-        for (let c = down ? minC : minC + 1; c <= maxC && c < COLUMNS.length; c++) {
-          targets.push({ r, c, src: down ? sourceCell(minR, c) : sourceCell(r, minC) });
-        }
+      for (let r = minR + 1; r <= maxR && r < visibleRows.length; r++) {
+        for (let c = minC; c <= maxC && c < COLUMNS.length; c++) targets.push({ r, c, src: sourceCell(minR, c) });
       }
       if (targets.length > 0) {
         pasteCells(targets);
-        setCopyToast(down ? `Filled down ${maxR - minR} row(s)` : `Filled right ${maxC - minC} column(s)`);
+        setCopyToast(`Filled down ${maxR - minR} row(s)`);
         setTimeout(() => setCopyToast(""), 1800);
       }
       return;
@@ -1532,6 +1579,13 @@ export default function OrderSheetClient({
       savingInFlightRef.current = false;
     }
   }, [applyCharges]);
+
+  useEffect(() => {
+    if (dirtyIds.size === 0) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirtyIds]);
 
   // Debounced auto-save: saves dirty rows in place without page reload or scroll jump
   useEffect(() => {
@@ -1784,13 +1838,14 @@ export default function OrderSheetClient({
         const btn = (active: boolean): React.CSSProperties => ({ padding: "1px 8px", fontSize: 12, border: "1px solid #cbd5e1", borderRadius: 4, background: active ? "#dbeafe" : "#fff", cursor: "pointer", minWidth: 26 });
         return (
           <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap", fontSize: 11.5, color: "#475569", opacity: norm ? 1 : 0.45, pointerEvents: norm ? undefined : "none" }}>
-            <button type="button" style={{ ...btn(!!first.b), fontWeight: 700 }} title="Bold" onClick={() => formatSelection({ b: first.b ? undefined : 1 })}>B</button>
-            <button type="button" style={{ ...btn(!!first.i), fontStyle: "italic" }} title="Italic" onClick={() => formatSelection({ i: first.i ? undefined : 1 })}>I</button>
+            <button type="button" style={{ ...btn(!!first.b), fontWeight: 700 }} title="Bold (Ctrl+B)" onClick={() => formatSelection({ b: first.b ? undefined : 1 })}>B</button>
+            <button type="button" style={{ ...btn(!!first.i), fontStyle: "italic" }} title="Italic (Ctrl+I)" onClick={() => formatSelection({ i: first.i ? undefined : 1 })}>I</button>
+            <button type="button" style={{ ...btn(!!first.u), textDecoration: "underline" }} title="Underline (Ctrl+U)" onClick={() => formatSelection({ u: first.u ? undefined : 1 })}>U</button>
             <label title="Text colour">A <input type="color" value={first.c ?? "#000000"} onChange={(e) => formatSelection({ c: e.target.value })} style={{ width: 24, height: 20, padding: 0, border: "none", verticalAlign: "middle" }} /></label>
             <label title="Fill colour">▧ <input type="color" value={first.bg ?? "#ffffff"} onChange={(e) => formatSelection({ bg: e.target.value })} style={{ width: 24, height: 20, padding: 0, border: "none", verticalAlign: "middle" }} /></label>
-            <button type="button" style={btn(first.al === "left")} title="Align left" onClick={() => formatSelection({ al: "left" })}>⬅</button>
-            <button type="button" style={btn(first.al === "center")} title="Align centre" onClick={() => formatSelection({ al: "center" })}>↔</button>
-            <button type="button" style={btn(first.al === "right")} title="Align right" onClick={() => formatSelection({ al: "right" })}>➡</button>
+            <button type="button" style={btn(first.al === "left")} title="Align left (Ctrl+L)" onClick={() => formatSelection({ al: "left" })}>⬅</button>
+            <button type="button" style={btn(first.al === "center")} title="Align centre (Ctrl+E)" onClick={() => formatSelection({ al: "center" })}>↔</button>
+            <button type="button" style={btn(first.al === "right")} title="Align right (Ctrl+R)" onClick={() => formatSelection({ al: "right" })}>➡</button>
             <select value={first.nf ?? ""} onChange={(e) => formatSelection({ nf: (e.target.value || undefined) as CellFmt["nf"] })} style={{ height: 24, fontSize: 11.5 }} title="Number format">
               <option value="">Number: plain</option>
               <option value="comma">1,000</option>
