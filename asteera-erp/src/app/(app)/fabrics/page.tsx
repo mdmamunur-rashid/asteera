@@ -66,6 +66,9 @@ export default async function FabricPurchasePage({
 
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Record Fabric Purchase</h3>
+        {fabrics.length === 0 && (
+          <div className="err" style={{ marginBottom: 10 }}>No fabrics yet — the Fabric list is empty. Add your fabric names first with <b>+ Add New Fabric Type</b> below.</div>
+        )}
         <form action={buyFabric} className="form" style={{ marginBottom: 12 }}>
           <label>Date<input type="date" name="date" defaultValue={today()} /></label>
           <label>Fabric
@@ -85,7 +88,7 @@ export default async function FabricPurchasePage({
           <button className="btn">Record Purchase</button>
         </form>
 
-        <details>
+        <details open={fabrics.length === 0}>
           <summary style={{ fontSize: 13, cursor: "pointer", color: "var(--teal)", fontWeight: 600 }}>+ Add New Fabric Type</summary>
           <form action={createFabric} className="form" style={{ marginTop: 10 }}>
             <input type="hidden" name="returnTo" value="/fabrics" />
