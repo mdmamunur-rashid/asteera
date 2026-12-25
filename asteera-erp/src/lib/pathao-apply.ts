@@ -6,6 +6,7 @@ import {
 } from "./pathao-webhook";
 import { ORDER_STATUSES, PATHAO_STAGE_STATUS } from "./util";
 import { recalcCodCharge } from "./pathao-cost";
+import { saveOrderCosts } from "./order-costs";
 
 export type ApplyInput = {
   /** Default status for this event (before per-merchant overrides). */
@@ -20,13 +21,16 @@ export type ApplyInput = {
   orderId?: number;
   /** collected_amount from the webhook payload (delivered / partial delivery / exchange / paid return). */
   collectedAmount?: number;
+  /** delivery_fee from the webhook payload, when Pathao sends it. */
+  deliveryFee?: number;
 };
 
 /** For events that never change a status (order.updated, order.exchanged ...): still refresh the COD charge. */
-export async function refreshCodForEvent(i: { event: string; consignmentId: string; merchantOrderId: string; collectedAmount?: number }): Promise<void> {
+export async function refreshCodForEvent(i: { event: string; consignmentId: string; merchantOrderId: string; collectedAmount?: number; deliveryFee?: number }): Promise<void> {
   let id: number | undefined;
   if (i.consignmentId) [{ id } = { id: undefined }] = await db.select({ id: schema.orders.id }).from(schema.orders).where(eq(schema.orders.trackingNo, i.consignmentId)).orderBy(desc(schema.orders.id)).limit(1);
   if (!id && i.merchantOrderId) [{ id } = { id: undefined }] = await db.select({ id: schema.orders.id }).from(schema.orders).where(eq(schema.orders.invoiceNo, i.merchantOrderId)).orderBy(desc(schema.orders.id)).limit(1);
+  if (id && i.deliveryFee) await saveOrderCosts([{ id, deliveryFee: i.deliveryFee }]).catch(() => {});
   if (id) await recalcCodCharge(id, i.event, i.collectedAmount);
 }
 
@@ -50,6 +54,7 @@ export async function applyStatusUpdate(i: ApplyInput): Promise<{ result: string
   if (!order) return { result: "ignored: no matching order", merchant: "", changed: false };
 
   // Every Pathao event refreshes the order's COD charge (collected amount × cod_percentage), whatever the status outcome.
+  if (i.isPathao && i.deliveryFee) void saveOrderCosts([{ id: order.id, deliveryFee: i.deliveryFee }]).catch(() => {});
   if (i.isPathao) void recalcCodCharge(order.id, i.event, i.collectedAmount);
 
   let merchant = "";

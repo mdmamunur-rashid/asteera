@@ -64,12 +64,14 @@ export async function POST(req: NextRequest) {
 
   if (!consignmentId && !merchantOrderId) return respond("ignored: no consignment / order id in payload");
 
+  const feeNum = Number(body.delivery_fee);
+  const deliveryFee = Number.isFinite(feeNum) && feeNum > 0 ? feeNum : undefined;
   const collected = body.collected_amount === undefined || body.collected_amount === null || body.collected_amount === "" ? undefined : Number(body.collected_amount);
   if (!nextStatus) {
     // No status change for this event, but the courier charges still follow it (e.g. order.exchanged carries collected_amount).
-    if (isPathao) void refreshCodForEvent({ event, consignmentId, merchantOrderId, collectedAmount: Number.isFinite(collected) ? collected : undefined }).catch(() => {});
+    if (isPathao) void refreshCodForEvent({ event, consignmentId, merchantOrderId, deliveryFee, collectedAmount: Number.isFinite(collected) ? collected : undefined }).catch(() => {});
     return respond("ignored: this event never changes a status");
   }
-  const r = await applyStatusUpdate({ nextStatus, event, isPathao, consignmentId, merchantOrderId, storeId, cfg, collectedAmount: Number.isFinite(collected) ? collected : undefined });
+  const r = await applyStatusUpdate({ nextStatus, event, isPathao, consignmentId, merchantOrderId, storeId, cfg, deliveryFee, collectedAmount: Number.isFinite(collected) ? collected : undefined });
   return respond(r.result, r.merchant);
 }
