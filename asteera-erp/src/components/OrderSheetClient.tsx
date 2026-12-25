@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { DupOrder } from "@/components/DuplicatesModalClient";
 import { BD_DISTRICTS, detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
-import { backfillCodChargesInline } from "@/app/(app)/sales/pathao-actions";
+import { backfillCodChargesInline, syncAllPathaoInline } from "@/app/(app)/sales/pathao-actions";
 
 export type SkuCatalogEntry = {
   sku: string;
@@ -1266,6 +1266,20 @@ export default function OrderSheetClient({
             style={{ border: "1px dashed #94a3b8", background: "#f8fafc", color: "#475569", borderRadius: 4, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}
           >+ {c.label}</button>
         ))}
+        <button
+          type="button"
+          disabled={codBusy}
+          title="Fetch the latest status of open Pathao orders. Reloads the sheet."
+          onClick={async () => {
+            if (!window.confirm("Sync Pathao statuses? Unsaved edits in the sheet will be lost on reload — save first.")) return;
+            setCodBusy(true);
+            const r = await syncAllPathaoInline();
+            setCodBusy(false);
+            window.alert(r.message);
+            if (r.ok) window.location.reload();
+          }}
+          style={{ border: "1px solid #94a3b8", background: "#fff", borderRadius: 4, fontSize: 11, padding: "1px 8px", cursor: "pointer", fontWeight: 600 }}
+        >Sync Pathao statuses</button>
         <button
           type="button"
           disabled={codBusy}

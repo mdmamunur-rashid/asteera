@@ -48,6 +48,20 @@ export async function backfillCodChargesAction(f: FormData) {
   redirect(withMsg(back(f, "/sales"), "ok", msg));
 }
 
+/** Syncs open Pathao orders and returns the result (used by the order sheet button, no redirect). */
+export async function syncAllPathaoInline(): Promise<{ ok: boolean; message: string }> {
+  await requireSession();
+  try {
+    const r = await syncAllPathao(60);
+    revalidatePath("/sales");
+    return r.checked === 0
+      ? { ok: true, message: "No open Pathao orders to sync." }
+      : { ok: !(r.failed && r.failed === r.checked), message: `Pathao sync: checked ${r.checked}, updated ${r.changed}${r.failed ? `, ${r.failed} could not be checked (${r.samples.join(" | ")})` : ""}.` };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "Sync failed" };
+  }
+}
+
 /** Same as above but returns the result (used by the order sheet button, no redirect). */
 export async function backfillCodChargesInline(): Promise<{ ok: boolean; message: string }> {
   await requireSession();
