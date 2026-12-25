@@ -4,6 +4,7 @@ import { getBrandByName, getSettingsMap } from "./settings";
 import { IN_COURIER_STATUSES } from "./util";
 import { getOrderLoc } from "./pathao-loc";
 import { saveOrderCosts } from "./order-costs";
+import { tracked } from "./edit-log";
 
 function normalizeBdPhone(raw: string): string {
   let digits = String(raw || "").replace(/[^\d]/g, "");
@@ -164,12 +165,12 @@ export async function dispatchSteadfast(orderId: number): Promise<{ ok: boolean;
     const json = (await res.json()) as { status?: number; consignment?: { consignment_id?: string | number }; message?: string };
     if (res.ok && json?.status === 200 && json?.consignment?.consignment_id) {
       const trackingNo = String(json.consignment.consignment_id);
-      await db.update(schema.orders).set({
+      await tracked("Courier dispatch", "courier", [orderId], () => db.update(schema.orders).set({
         status: "In Courier",
         courier: "Steadfast",
         trackingNo,
         paymentMode: cod > 0 ? "COD" : "Paid",
-      }).where(eq(schema.orders.id, orderId));
+      }).where(eq(schema.orders.id, orderId)));
 
       const brand = await getBrandByName(o.pageName);
       void sendAsteeraSMS(
@@ -282,12 +283,12 @@ export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; me
     const orderJson = await safeJson<{ data?: { consignment_id?: string; delivery_fee?: number }; message?: string }>(orderRes);
     if (orderRes.ok && orderJson?.data?.consignment_id) {
       const trackingNo = String(orderJson.data.consignment_id);
-      await db.update(schema.orders).set({
+      await tracked("Courier dispatch", "courier", [orderId], () => db.update(schema.orders).set({
         status: "In Courier",
         courier: "Pathao",
         trackingNo,
         paymentMode: cod > 0 ? "COD" : "Paid",
-      }).where(eq(schema.orders.id, orderId));
+      }).where(eq(schema.orders.id, orderId)));
 
       // Pathao returns its delivery fee for this parcel: keep it as a reference value (the COD charge is added by the webhooks).
       const fee = Number(orderJson.data.delivery_fee) || 0;

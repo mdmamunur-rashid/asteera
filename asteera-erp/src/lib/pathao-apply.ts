@@ -7,6 +7,7 @@ import {
 import { ORDER_STATUSES, PATHAO_STAGE_STATUS } from "./util";
 import { recalcCodCharge } from "./pathao-cost";
 import { saveOrderCosts } from "./order-costs";
+import { tracked } from "./edit-log";
 
 export type ApplyInput = {
   /** Default status for this event (before per-merchant overrides). */
@@ -75,6 +76,6 @@ export async function applyStatusUpdate(i: ApplyInput): Promise<{ result: string
   if (FINAL_STATUSES.includes(order.status)) {
     return { result: `skipped: order is already ${order.status} (final), not changed to ${target}`, merchant, changed: false };
   }
-  await db.update(schema.orders).set({ status: target }).where(eq(schema.orders.id, order.id));
+  await tracked("Pathao (webhook/sync)", "courier status", [order.id], () => db.update(schema.orders).set({ status: target }).where(eq(schema.orders.id, order.id)));
   return { result: `updated: ${order.status} -> ${target}`, merchant, changed: true };
 }

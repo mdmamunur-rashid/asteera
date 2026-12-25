@@ -8,6 +8,7 @@ import { detectDistrict } from "@/lib/bd-districts";
 import { dispatchMany, dispatchPathao, dispatchSteadfast } from "@/lib/integrations";
 import { nextInvoiceNo } from "@/lib/queries";
 import { ALL_STATUSES, last10, num, ORDER_STATUSES, parseLines, str, today } from "@/lib/util";
+import { logRowEvent, snapshotOrders, tracked } from "@/lib/edit-log";
 
 export type CreateOrderResult = {
   ok: boolean;
@@ -152,7 +153,7 @@ export async function createOrder(f: FormData) {
 }
 
 export async function updateOrder(f: FormData) {
-  await requireSession();
+  const sess = await requireSession();
   const id = Number(f.get("id"));
   const customerName = str(f, "customerName");
   const lines = parseLines(str(f, "lines"));
@@ -163,7 +164,7 @@ export async function updateOrder(f: FormData) {
   const total = Math.max(0, subtotal + delivery - discount + returnCost);
   const status = ALL_STATUSES.includes(str(f, "status")) ? str(f, "status") : "Billed";
 
-  await db.transaction(async (tx) => {
+  await tracked(sess.name, "order page", [id], () => db.transaction(async (tx) => {
     await tx.update(schema.orders).set({
       date: str(f, "date") || today(),
       customerName,
@@ -181,7 +182,7 @@ export async function updateOrder(f: FormData) {
     }).where(eq(schema.orders.id, id));
     await tx.delete(schema.orderLines).where(eq(schema.orderLines.orderId, id));
     await tx.insert(schema.orderLines).values(lines.map((l) => ({ orderId: id, itemId: l.itemId, qty: l.qty, price: l.price })));
-  });
+  }));
 
   revalidatePath("/sales");
   revalidatePath(`/sales/${id}`);
@@ -189,15 +190,15 @@ export async function updateOrder(f: FormData) {
 }
 
 export async function setOrderStatus(f: FormData) {
-  await requireSession();
+  const sess = await requireSession();
   const id = Number(f.get("id")), status = str(f, "status");
   const returnTo = str(f, "returnTo");
   if (ALL_STATUSES.includes(status)) {
-    await db.update(schema.orders).set({
+    await tracked(sess.name, "sales list", [id], () => db.update(schema.orders).set({
       status,
       courier: str(f, "courier") || undefined,
       trackingNo: str(f, "trackingNo") || undefined,
-    }).where(eq(schema.orders.id, id));
+    }).where(eq(schema.orders.id, id)));
   }
   revalidatePath("/sales");
   revalidatePath("/wholesale");
@@ -206,9 +207,9 @@ export async function setOrderStatus(f: FormData) {
 }
 
 export async function payOrder(f: FormData) {
-  await requireSession();
+  const sess = await requireSession();
   const id = Number(f.get("id")), amount = num(f, "amount");
-  if (amount > 0) await db.update(schema.orders).set({ paid: sql`${schema.orders.paid} + ${amount}` }).where(eq(schema.orders.id, id));
+  if (amount > 0) await tracked(sess.name, "order page", [id], () => db.update(schema.orders).set({ paid: sql`${schema.orders.paid} + ${amount}` }).where(eq(schema.orders.id, id)));
   revalidatePath(`/sales/${id}`);
   redirect(`/sales/${id}`);
 }
@@ -261,7 +262,7 @@ export async function sendToPathao(f: FormData) {
 }
 
 export async function bulkOrderAction(f: FormData) {
-  await requireSession();
+  const sess = await requireSession();
   const ids = f.getAll("ids").map(Number).filter((n) => n > 0);
   const action = str(f, "bulkAction");
   const rawReturn = str(f, "returnTo");
@@ -273,10 +274,10 @@ export async function bulkOrderAction(f: FormData) {
   }
   if (action === "send_to_sheet") {
     const targetPage = str(f, "targetPageName");
-    await db.update(schema.orders).set({
+    await tracked(sess.name, "bulk action", ids, () => db.update(schema.orders).set({
       status: "Confirmed",
       ...(targetPage ? { pageName: targetPage } : {}),
-    }).where(inArray(schema.orders.id, ids));
+    }).where(inArray(schema.orders.id, ids)));
     revalidatePath("/sales");
     revalidatePath("/website-orders");
     revalidatePath("/sheet-edit");
@@ -295,7 +296,7 @@ export async function bulkOrderAction(f: FormData) {
     redirect(`${backTo}?ok=${encodeURIComponent(`Sent ${okCount}/${ids.length} to Pathao${errors.length ? ` — Failed: ${errors.slice(0, 2).join("; ")}` : ""}`)}`);
   }
   if (ORDER_STATUSES.includes(action)) {
-    await db.update(schema.orders).set({ status: action }).where(inArray(schema.orders.id, ids));
+    await tracked(sess.name, "bulk action", ids, () => db.update(schema.orders).set({ status: action }).where(inArray(schema.orders.id, ids)));
     revalidatePath("/sales");
     revalidatePath("/wholesale");
     redirect(`${backTo}?ok=${encodeURIComponent(`Updated ${ids.length} order(s) to ${action}`)}`);
@@ -318,16 +319,18 @@ export async function acceptDuplicate(f: FormData) {
 }
 
 export async function deleteOrder(f: FormData) {
-  await requireSession();
+  const sess = await requireSession();
   const id = Number(f.get("id"));
   const rawReturn = str(f, "returnTo");
   const backTo = rawReturn.startsWith("/") ? rawReturn : "/sales";
   if (id > 0) {
+    const delSnap = await snapshotOrders([id]);
     await db.transaction(async (tx) => {
       await tx.delete(schema.orderLines).where(eq(schema.orderLines.orderId, id));
       await tx.delete(schema.orderReturns).where(eq(schema.orderReturns.orderId, id));
       await tx.delete(schema.orders).where(eq(schema.orders.id, id));
     });
+    await logRowEvent(sess.name, "order deleted", delSnap, "row deleted");
   }
   revalidatePath("/sales");
   revalidatePath("/wholesale");

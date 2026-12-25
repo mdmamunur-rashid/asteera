@@ -7,6 +7,7 @@ import { detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, today } from "@/lib/util";
 import { saveOrderCosts } from "@/lib/order-costs";
 import { saveCustomCellsFromRows } from "@/lib/order-custom";
+import { logDiff, logRowEvent, snapshotOrders } from "@/lib/edit-log";
 
 const MONTHS: Record<string, string> = {
   jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
@@ -164,6 +165,7 @@ export async function POST(req: NextRequest) {
 
     await saveOrderCosts(costsToSave).catch(() => {});
     await saveCustomCellsFromRows(customToSave).catch(() => {});
+    await logRowEvent(s.name, "order sheet (paste)", await snapshotOrders(createdRows.map((x) => Number(x.id)).filter((n) => n > 0)), "row created");
     revalidatePath("/sales");
     revalidatePath("/wholesale");
     revalidatePath("/sheet-edit");
@@ -178,6 +180,7 @@ export async function POST(req: NextRequest) {
   }
 
   const savedIds: number[] = [];
+  const beforeSnap = await snapshotOrders(rows.map((x) => Number(x.id)).filter((n) => n > 0));
   const costUpdates: { id: number; courier?: number; deliveryFee?: number; codCharge?: number }[] = [];
   const customUpdates: { id: number; row: Record<string, unknown> }[] = [];
   await db.transaction(async (tx) => {
@@ -224,6 +227,7 @@ export async function POST(req: NextRequest) {
   });
   await saveOrderCosts(costUpdates).catch(() => {});
   await saveCustomCellsFromRows(customUpdates).catch(() => {});
+  await logDiff(s.name, "order sheet", beforeSnap, await snapshotOrders(savedIds));
 
   revalidatePath("/sales");
   revalidatePath("/wholesale");

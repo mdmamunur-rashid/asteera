@@ -8,6 +8,7 @@ import { normalizeLogoUrl } from "@/lib/settings";
 import { ALL_STATUSES, str } from "@/lib/util";
 import { saveOrderCosts } from "@/lib/order-costs";
 import { saveCustomCellsFromRows } from "@/lib/order-custom";
+import { logDiff, snapshotOrders } from "@/lib/edit-log";
 
 function bdToday(): string {
   return new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
@@ -67,7 +68,7 @@ export async function generateBills() {
 }
 
 export async function saveSheetChanges(f: FormData) {
-  await requireSession();
+  const sess = await requireSession();
   const tab = str(f, "tab");
   const raw = str(f, "changes");
   let rows: Record<string, unknown>[] = [];
@@ -101,6 +102,7 @@ export async function saveSheetChanges(f: FormData) {
   } else if (tab === "orders") {
     const costUpdates: { id: number; courier?: number; deliveryFee?: number; codCharge?: number }[] = [];
     const customUpdates: { id: number; row: Record<string, unknown> }[] = [];
+    const beforeSnap = await snapshotOrders(rows.map((x) => Number(x.id)).filter((n) => n > 0));
     await db.transaction(async (tx) => {
       for (const r of rows) {
         const id = Number(r.id);
@@ -144,6 +146,7 @@ export async function saveSheetChanges(f: FormData) {
     });
     await saveOrderCosts(costUpdates).catch(() => {});
     await saveCustomCellsFromRows(customUpdates).catch(() => {});
+    await logDiff(sess.name, "order sheet", beforeSnap, await snapshotOrders(customUpdates.map((x) => x.id)));
     revalidatePath("/sales");
     revalidatePath("/wholesale");
   } else if (tab === "purchases") {

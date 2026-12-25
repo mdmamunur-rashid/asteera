@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { DupOrder } from "@/components/DuplicatesModalClient";
 import { BD_DISTRICTS, detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
+import HistoryRestoreButton from "@/components/HistoryRestoreButton";
 import { backfillCodChargesInline, syncAllPathaoInline } from "@/app/(app)/sales/pathao-actions";
 
 export type SkuCatalogEntry = {
@@ -530,6 +531,11 @@ export default function OrderSheetClient({
   const [page, setPage] = useState<number>(1);
   const [dupPopupPhone10, setDupPopupPhone10] = useState<string | null>(null);
   const [dupListOpen, setDupListOpen] = useState(false);
+  // Edit history of the selected cell / row (like Google Sheets version history).
+  const [hist, setHist] = useState<{ scope: "cell" | "row" | "all"; orderId: number; field: string; address: string; label: string } | null>(null);
+  const [histRows, setHistRows] = useState<{ id: number; at: string; user: string; ref: string; field: string; label: string; oldValue: string; newValue: string; source: string; entityId: number }[]>([]);
+  const [histBusy, setHistBusy] = useState(false);
+  const [histQ, setHistQ] = useState("");
   // Phones with 2+ open (not accepted) orders, for the Find Duplicates list.
   const [dupSearch, setDupSearch] = useState("");
   const allDupGroups = useMemo(() => Object.entries(dupOrdersByPhone10)
@@ -585,6 +591,21 @@ export default function OrderSheetClient({
     for (const item of skuCatalog) m.set(item.sku.trim().toLowerCase(), item);
     return m;
   }, [skuCatalog]);
+
+  useEffect(() => {
+    if (!hist) return;
+    let alive = true;
+    setHistBusy(true);
+    const p = new URLSearchParams({ limit: "150" });
+    if (hist.scope !== "all" && hist.orderId > 0) p.set("orderId", String(hist.orderId));
+    if (hist.scope === "cell") p.set("field", hist.field);
+    fetch("/api/history?" + p.toString(), { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j: { ok?: boolean; rows?: typeof histRows }) => { if (alive) setHistRows(j.ok && j.rows ? j.rows : []); })
+      .catch(() => { if (alive) setHistRows([]); })
+      .finally(() => { if (alive) setHistBusy(false); });
+    return () => { alive = false; };
+  }, [hist?.scope, hist?.orderId, hist?.field]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const phoneCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1278,6 +1299,23 @@ export default function OrderSheetClient({
         ))}
         <button
           type="button"
+          className="btn secondary"
+          title="Who changed this cell, when, and what it was before (select a cell first)"
+          style={{ padding: "5px 12px", fontSize: 13, fontWeight: 700 }}
+          onClick={() => {
+            const row = sel ? visibleRows[sel.r1] : undefined;
+            const col = sel ? COLUMNS[sel.c1] : undefined;
+            if (row && col) {
+              const letter = (n: number) => { let s = ""; for (let x = n + 1; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s; return s; };
+              const offset = pageSize > 0 ? (safePage - 1) * pageSize : 0;
+              setHist({ scope: "cell", orderId: row.id, field: String(col.key), address: `${letter(sel!.c1)}${offset + sel!.r1 + 1}`, label: col.label });
+            } else {
+              setHist({ scope: "all", orderId: 0, field: "", address: "", label: "" });
+            }
+          }}
+        >🕘 History</button>
+        <button
+          type="button"
           className={`btn ${dupGroups.length ? "danger" : "secondary"}`}
           onClick={() => setDupListOpen(true)}
           title="List customers (by phone) who have more than one order"
@@ -1568,6 +1606,56 @@ export default function OrderSheetClient({
                 {appending ? "Appending..." : `Append ${parsedPasteRows.length} Row(s) to Order Sheet`}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {hist && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.6)", zIndex: 195, display: "flex", justifyContent: "center", alignItems: "flex-start", padding: 24, overflowY: "auto" }}
+          onClick={(e) => { if (e.target === e.currentTarget) setHist(null); }}
+        >
+          <div style={{ background: "#fff", borderRadius: 12, maxWidth: 900, width: "100%", padding: 18, boxShadow: "0 20px 50px rgba(0,0,0,.3)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+              <h3 style={{ margin: 0, color: "var(--teal)" }}>
+                🕘 Edit history{hist.scope === "cell" ? ` — cell ${hist.address} (${hist.label})` : hist.scope === "row" ? ` — whole row (order #${hist.orderId})` : " — latest changes"}
+              </h3>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                {hist.orderId > 0 && (
+                  <>
+                    <button type="button" className={`btn ${hist.scope === "cell" ? "" : "secondary"}`} style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setHist({ ...hist, scope: "cell" })}>This cell</button>
+                    <button type="button" className={`btn ${hist.scope === "row" ? "" : "secondary"}`} style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setHist({ ...hist, scope: "row" })}>This row</button>
+                  </>
+                )}
+                <button type="button" className={`btn ${hist.scope === "all" ? "" : "secondary"}`} style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setHist({ ...hist, scope: "all" })}>Everything</button>
+                <Link href="/history" className="btn secondary" style={{ padding: "4px 10px", fontSize: 12 }}>Full history & search →</Link>
+                <button type="button" className="btn secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setHist(null)}>Close ✕</button>
+              </div>
+            </div>
+            <input value={histQ} onChange={(e) => setHistQ(e.target.value)} placeholder="Search these changes: person, value, column…" style={{ width: "100%", marginBottom: 10 }} />
+            {histBusy ? <p style={{ color: "var(--muted)" }}>Loading…</p> : (() => {
+              const q = histQ.trim().toLowerCase();
+              const list = q ? histRows.filter((r) => `${r.user} ${r.ref} ${r.label} ${r.oldValue} ${r.newValue} ${r.source}`.toLowerCase().includes(q)) : histRows;
+              return list.length === 0 ? <p style={{ color: "var(--muted)" }}>No edits recorded here yet. Changes made from now on are tracked.</p> : (
+                <div style={{ maxHeight: "60vh", overflowY: "auto" }}>
+                  <table>
+                    <thead><tr><th>When</th><th>Who</th>{hist.scope !== "cell" && <th>Order / cell</th>}<th>Before</th><th>After</th><th /></tr></thead>
+                    <tbody>
+                      {list.map((r) => (
+                        <tr key={r.id}>
+                          <td style={{ whiteSpace: "nowrap" }}>{new Date(r.at).toLocaleString("en-GB", { timeZone: "Asia/Dhaka", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true })}</td>
+                          <td><b>{r.user || "—"}</b><br /><small style={{ color: "var(--muted)" }}>{r.source}</small></td>
+                          {hist.scope !== "cell" && <td><b>{r.ref}</b><br /><span className="badge info">{r.label}</span></td>}
+                          <td style={{ color: "#b91c1c", maxWidth: 200, wordBreak: "break-word" }}>{r.field === "_row" ? "" : (r.oldValue || <i style={{ color: "var(--muted)" }}>blank</i>)}</td>
+                          <td style={{ color: "#15803d", fontWeight: 600, maxWidth: 200, wordBreak: "break-word" }}>{r.newValue || <i style={{ color: "var(--muted)" }}>blank</i>}</td>
+                          <td>{r.field !== "_row" && <HistoryRestoreButton id={r.id} label={`${r.label}: "${r.newValue}" → "${r.oldValue}". Unsaved edits in the sheet will be lost.`} onDone={() => window.location.reload()} />}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

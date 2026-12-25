@@ -43,6 +43,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/courier/returns": "Courier Returns",
   "/courier/issues": "Issues & Resolution",
   "/issues": "Issues & Resolution",
+  "/history": "Edit History",
   "/courier/payment-csv": "Courier Payment CSV",
   "/marketing/automation": "Marketing Automation",
   "/marketing/sms": "SMS Marketing",

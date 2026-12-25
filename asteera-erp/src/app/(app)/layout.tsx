@@ -39,6 +39,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     { href: "/cash-flow", label: "Cash Flow", mod: "cash-flow" },
     { href: "/p-demand", label: "P. Demand", mod: "p-demand" },
     { href: "/issues", label: "Issues & Resolution", mod: "issues" },
+    { href: "/history", label: "Edit History", mod: "history" },
     {
       label: "Material Production", mod: "production",
       children: [
@@ -95,6 +96,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     "sheet-edit": "sales",
     tasks: "sales",
     issues: "sales",
+    history: "sales",
     "cash-flow": "expenses",
     "p-demand": "production",
     courier: "sales",
