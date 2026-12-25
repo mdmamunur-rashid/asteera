@@ -38,6 +38,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     { href: "/expenses", label: "Expenses", mod: "expenses" },
     { href: "/cash-flow", label: "Cash Flow", mod: "cash-flow" },
     { href: "/p-demand", label: "P. Demand", mod: "p-demand" },
+    { href: "/issues", label: "Issues & Resolution", mod: "issues" },
     {
       label: "Material Production", mod: "production",
       children: [
@@ -53,7 +54,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         { href: "/courier/dispatch?courier=Steadfast", label: "Steadfast Orders (Billed)" },
         { href: "/sales?status=Hold", label: "Pickup Failed" },
         { href: "/courier/returns", label: "Return order" },
-        { href: "/courier/issues", label: "Courier Issues" },
         { href: "/courier/payment-csv", label: "Courier payment CSV" },
       ],
     },
@@ -94,6 +94,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     "moderator-orders": "sales",
     "sheet-edit": "sales",
     tasks: "sales",
+    issues: "sales",
     "cash-flow": "expenses",
     "p-demand": "production",
     courier: "sales",
