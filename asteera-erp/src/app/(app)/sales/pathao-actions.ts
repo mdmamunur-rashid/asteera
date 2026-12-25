@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth";
 import { syncAllPathao, syncPathaoOrder } from "@/lib/pathao-sync";
+import { backfillCodCharges } from "@/lib/pathao-cost";
 import { clearOrderLoc, saveOrderLoc, type OrderLoc } from "@/lib/pathao-loc";
 
 const back = (f: FormData, fallback: string) => {
@@ -31,6 +32,20 @@ export async function syncAllPathaoStatuses(f: FormData) {
     ? "No open Pathao orders to sync."
     : `Pathao sync: checked ${r.checked}, updated ${r.changed}${r.failed ? `, ${r.failed} could not be checked (${r.samples.join(" | ")})` : ""}.`;
   redirect(withMsg(back(f, "/sales"), r.failed && r.failed === r.checked ? "error" : "ok", msg));
+}
+
+/** Fills the COD charge column for existing Pathao orders (collected amount × Pathao cod_percentage). */
+export async function backfillCodChargesAction(f: FormData) {
+  await requireSession();
+  let msg = "";
+  try {
+    const r = await backfillCodCharges(400);
+    msg = `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped: already set, nothing to collect, or Pathao price plan unavailable).`;
+  } catch (e) {
+    redirect(withMsg(back(f, "/sales"), "error", e instanceof Error ? e.message : "Could not fill COD charges"));
+  }
+  revalidatePath("/sheet-edit");
+  redirect(withMsg(back(f, "/sales"), "ok", msg));
 }
 
 /** Saves (or clears, when loc is null) the Pathao city/zone/area chosen for an order. Used when the order is dispatched. */

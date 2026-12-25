@@ -440,7 +440,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                 title={String(r[c.key] ?? "")}
               >
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {String(r[c.key] ?? "") || (c.type === "select" ? "—" : "")}
+                  {(c.key === "courierFee" || c.key === "codCharge" || c.key === "courierCost" || c.key === "courierPaid") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : ""))}
                 </span>
                 {c.type === "select" && (
                   <span

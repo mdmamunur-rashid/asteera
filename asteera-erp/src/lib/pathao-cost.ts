@@ -1,9 +1,9 @@
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getBrandByName } from "./settings";
 import { pathaoRequest } from "./integrations";
 import { getOrderLoc } from "./pathao-loc";
-import { saveOrderCosts } from "./order-costs";
+import { getCostMap, saveOrderCosts } from "./order-costs";
 
 // Pathao's COD percentage belongs to the merchant's price plan, not to the parcel: cache it per page.
 const pctCache = new Map<string, { pct: number; exp: number }>();
@@ -35,6 +35,28 @@ export async function getCodPercentage(pageName: string, orderId?: number): Prom
   if (!r.ok || !Number.isFinite(pct)) return null;
   pctCache.set(key, { pct, exp: Date.now() + PCT_TTL });
   return pct;
+}
+
+/**
+ * Fills the COD charge for existing Pathao orders (those from before the webhook recalculation existed).
+ * Basis = amount still to be collected (total − paid); a Returned order collects nothing. Webhooks refine it later.
+ */
+export async function backfillCodCharges(limit = 400): Promise<{ checked: number; filled: number; skipped: number }> {
+  const rows = await db.select({ id: schema.orders.id, pageName: schema.orders.pageName, total: schema.orders.total, paid: schema.orders.paid, status: schema.orders.status })
+    .from(schema.orders).where(eq(schema.orders.courier, "Pathao")).orderBy(desc(schema.orders.id)).limit(limit);
+  const existing = await getCostMap();
+  const items: { id: number; codCharge: number }[] = [];
+  let skipped = 0;
+  for (const o of rows) {
+    if ((existing.get(o.id)?.codCharge ?? 0) > 0) { skipped++; continue; } // keep values already set by webhooks or by hand
+    const basis = o.status === "Returned" ? 0 : Math.max(0, o.total - o.paid);
+    if (basis <= 0) { skipped++; continue; }
+    const pct = await getCodPercentage(o.pageName, o.id);
+    if (pct === null) { skipped++; continue; }
+    items.push({ id: o.id, codCharge: Math.round(basis * pct * 100) / 100 });
+  }
+  await saveOrderCosts(items);
+  return { checked: rows.length, filled: items.length, skipped };
 }
 
 /**
