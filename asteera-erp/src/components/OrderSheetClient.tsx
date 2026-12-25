@@ -665,6 +665,27 @@ export default function OrderSheetClient({
     saveLayout({ ...layout, order, hidden: layout.hidden.filter((k) => k !== key), custom });
   }, [fullOrder, layout, saveLayout]);
 
+  /** Scrolls a cell into the part of the grid not covered by the frozen header and columns. */
+  const revealCell = useCallback((r: number, c: number) => {
+    const box = scrollContainerRef.current;
+    const cell = box?.querySelector<HTMLElement>(`[data-cell-r="${r}"][data-cell-c="${c}"]`);
+    if (!box || !cell) return;
+    const view = box.getBoundingClientRect();
+    const at = cell.getBoundingClientRect();
+    const top = view.top + (box.querySelector("thead")?.getBoundingClientRect().height ?? 0) + 1;
+    const bottom = view.top + box.clientHeight;
+    if (at.top < top) box.scrollTop -= top - at.top;
+    else if (at.bottom > bottom) box.scrollTop += at.bottom - bottom;
+    if (getComputedStyle(cell).position === "sticky") return; // a frozen column is always in view
+    let left = view.left;
+    cell.parentElement?.querySelectorAll<HTMLElement>("td").forEach((td) => {
+      if (getComputedStyle(td).position === "sticky") left = Math.max(left, td.getBoundingClientRect().right);
+    });
+    const right = view.left + box.clientWidth;
+    if (at.left < left) box.scrollLeft -= left - at.left;
+    else if (at.right > right) box.scrollLeft += Math.min(at.right - right, at.left - left);
+  }, []);
+
   const skuMap = useMemo(() => {
     const m = new Map<string, SkuCatalogEntry>();
     for (const item of skuCatalog) m.set(item.sku.trim().toLowerCase(), item);
@@ -958,8 +979,8 @@ export default function OrderSheetClient({
     setEditing(null);
     setSel({ r1: rowIdx, c1: m.ci, r2: rowIdx, c2: m.ci });
     setFind((p) => ({ ...p, at }));
-    setTimeout(() => document.querySelector(`[data-cell-r="${rowIdx}"][data-cell-c="${m.ci}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }), 60);
-  }, [findMatches]);
+    setTimeout(() => revealCell(rowIdx, m.ci), 60);
+  }, [findMatches, revealCell]);
 
   const replaceMatches = useCallback((onlyAt: number | null) => {
     const list = onlyAt === null ? findMatches : findMatches.slice(onlyAt, onlyAt + 1);
@@ -1379,8 +1400,15 @@ export default function OrderSheetClient({
       if (e.shiftKey) setSel({ r1: sel.r1, c1: sel.c1, r2: nr, c2: nc });
       else setSel({ r1: nr, c1: nc, r2: nr, c2: nc });
 
-      const targetEl = scrollContainerRef.current?.querySelector(`[data-cell-r="${nr}"][data-cell-c="${nc}"]`) as HTMLElement | null;
-      targetEl?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      revealCell(nr, nc);
+      return;
+    }
+
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const nc = Math.max(0, Math.min(COLUMNS.length - 1, sel.c1 + (e.shiftKey ? -1 : 1)));
+      setSel({ r1: sel.r1, c1: nc, r2: sel.r1, c2: nc });
+      revealCell(sel.r1, nc);
       return;
     }
 
@@ -1454,11 +1482,12 @@ export default function OrderSheetClient({
       setSel((prev) => {
         if (!prev) return prev;
         const nr = Math.max(0, Math.min(visibleRows.length - 1, prev.r1 + moveRowDelta));
+        setTimeout(() => revealCell(nr, prev.c1), 0);
         return { r1: nr, c1: prev.c1, r2: nr, c2: prev.c1 };
       });
     }
     gridRef.current?.focus({ preventScroll: true });
-  }, [visibleRows.length]);
+  }, [visibleRows.length, revealCell]);
 
   const selectedSet = new Set(selectedIds);
   const allVisibleChecked = filteredRows.length > 0 && filteredRows.every((r) => selectedSet.has(r.id));
