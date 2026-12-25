@@ -571,13 +571,12 @@ export default function OrderSheetClient({
   formulasRef.current = formulas;
   const colPosRef = useRef(new Map<string, number>());
   const rowPosRef = useRef(new Map<number, number>());
-  const [colMenuOpen, setColMenuOpen] = useState(false);
+  // Menu opened by clicking a column header: insert a column left or right of it.
+  const [colMenu, setColMenu] = useState<{ key: string; x: number; y: number; side: "left" | "right" | null } | null>(null);
   const [codBusy, setCodBusy] = useState(false);
   /** First character typed on a focused cell: starts editing and replaces the old value, like Google Sheets. */
   const [editSeed, setEditSeed] = useState<string | null>(null);
   const [newColName, setNewColName] = useState("");
-  const [colPick, setColPick] = useState("__new__");
-  const [colBefore, setColBefore] = useState("__end__");
   // Visible columns drive everything in the grid (selection, paste, fill, export); hidden ones are kept for re-adding.
   const { visible: COLUMNS, hidden: hiddenCols, all: allCols } = useMemo(() => resolveColumns(layout), [layout]);
   const [undoStack, setUndoStack] = useState<{ rows: OrderSheetRow[]; dirty: number[]; formulas: FormulaMap }[]>([]);
@@ -1616,56 +1615,50 @@ export default function OrderSheetClient({
           aria-label="Sync Pathao statuses"
           style={{ border: "1px solid #94a3b8", background: "#fff", borderRadius: 4, fontSize: 15, lineHeight: 1, padding: "2px 8px", cursor: codBusy ? "wait" : "pointer", opacity: codBusy ? 0.5 : 1 }}
         >⟳</button>
-        <button
-          type="button"
-          title="Add a blank column or restore a hidden one at any position"
-          onClick={() => setColMenuOpen((v) => !v)}
-          style={{ border: "1px solid #94a3b8", background: "#fff", borderRadius: 4, fontSize: 11, padding: "1px 8px", cursor: "pointer", fontWeight: 600 }}
-        >＋ Column</button>
-        {colMenuOpen && (
-          <div style={{ position: "absolute", top: 38, right: 0, zIndex: 30, width: 280, background: "#fff", border: "1px solid #cbd5e1", borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,.15)", padding: 12, display: "flex", flexDirection: "column", gap: 8, fontSize: 12 }}>
-            <label>Column
-              <select value={colPick} onChange={(e) => setColPick(e.target.value)} style={{ width: "100%", padding: "4px 6px" }}>
-                <option value="__new__">New blank column…</option>
-                {hiddenCols.map((c) => <option key={String(c.key)} value={String(c.key)}>Restore: {c.label}</option>)}
-              </select>
-            </label>
-            {colPick === "__new__" && (
-              <label>Column name
-                <input value={newColName} onChange={(e) => setNewColName(e.target.value)} placeholder="e.g. Packed by" style={{ width: "100%", padding: "4px 6px" }} />
-              </label>
-            )}
-            <label>Insert before
-              <select value={colBefore} onChange={(e) => setColBefore(e.target.value)} style={{ width: "100%", padding: "4px 6px" }}>
-                {COLUMNS.map((c) => <option key={String(c.key)} value={String(c.key)}>{c.label}</option>)}
-                <option value="__end__">At the end</option>
-              </select>
-            </label>
-            <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-              <button type="button" className="btn secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setColMenuOpen(false)}>Close</button>
-              <button
-                type="button"
-                className="btn"
-                style={{ padding: "4px 10px", fontSize: 12 }}
-                disabled={colPick === "__new__" && !newColName.trim()}
-                onClick={() => {
-                  if (colPick === "__new__") {
-                    const key = `custom_${Date.now().toString(36)}`;
-                    addColumn(key, colBefore, newColName.trim().slice(0, 60));
-                    setNewColName("");
-                  } else {
-                    addColumn(colPick, colBefore);
-                    setColPick("__new__");
-                  }
-                  setColMenuOpen(false);
-                }}
-              >Add column</button>
-            </div>
-          </div>
-        )}
         </div>
         </div>
       </div>
+
+      {colMenu && (() => {
+        const i = COLUMNS.findIndex((c) => String(c.key) === colMenu.key);
+        const before = colMenu.side === "left" ? colMenu.key : String(COLUMNS[i + 1]?.key ?? "__end__");
+        const close = () => setColMenu(null);
+        const addNew = () => {
+          const name = newColName.trim().slice(0, 60);
+          if (!name) return;
+          addColumn(`custom_${Date.now().toString(36)}`, before, name);
+          close();
+        };
+        const item: React.CSSProperties = { display: "block", width: "100%", textAlign: "left", border: "none", background: "transparent", padding: "6px 8px", cursor: "pointer", borderRadius: 4, fontSize: 12 };
+        return (
+          <>
+            <div style={{ position: "fixed", inset: 0, zIndex: 890 }} onClick={close} />
+            <div
+              style={{ position: "fixed", top: colMenu.y, left: colMenu.x, zIndex: 900, width: 240, maxHeight: "60vh", overflowY: "auto", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,.18)", padding: 6, fontSize: 12 }}
+              onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") close(); }}
+            >
+              {colMenu.side === null ? (
+                <>
+                  <button type="button" style={item} onClick={() => setColMenu({ ...colMenu, side: "left" })}>⬅ Insert column left</button>
+                  <button type="button" style={item} onClick={() => setColMenu({ ...colMenu, side: "right" })}>➡ Insert column right</button>
+                </>
+              ) : (
+                <>
+                  <b style={{ display: "block", padding: "2px 4px 6px" }}>Insert {colMenu.side} of {COLUMNS[i]?.label}</b>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <input autoFocus value={newColName} placeholder="New column name" onChange={(e) => setNewColName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addNew(); } }} style={{ flex: 1, minWidth: 0 }} />
+                    <button type="button" className="btn" style={{ padding: "3px 10px", fontSize: 12 }} disabled={!newColName.trim()} onClick={addNew}>Add</button>
+                  </div>
+                  {hiddenCols.length > 0 && <div style={{ padding: "8px 4px 2px", color: "#64748b" }}>Or bring back a hidden column:</div>}
+                  {hiddenCols.map((h) => (
+                    <button key={String(h.key)} type="button" style={item} onClick={() => { addColumn(String(h.key), before); close(); }}>{h.label}</button>
+                  ))}
+                </>
+              )}
+            </div>
+          </>
+        );
+      })()}
 
       {find.open && (
         <div style={{ position: "fixed", top: 70, right: 24, zIndex: 900, background: "#fff", border: "1px solid #cbd5e1", borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,.18)", padding: 10, width: 330, fontSize: 12 }}>
@@ -1762,7 +1755,15 @@ export default function OrderSheetClient({
               {COLUMNS.map((c, ci) => (
                 <th
                   key={String(c.key)}
+                  title="Click to insert a column left or right"
+                  onClick={(e) => {
+                    if ((e.target as HTMLElement).closest("button")) return;
+                    const box = e.currentTarget.getBoundingClientRect();
+                    setNewColName("");
+                    setColMenu({ key: String(c.key), x: Math.max(8, Math.min(box.left, window.innerWidth - 248)), y: box.bottom + 2, side: null });
+                  }}
                   style={{
+                    cursor: "pointer",
                     position: "sticky",
                     top: 0,
                     left: c.stickyLeft,
@@ -1803,7 +1804,7 @@ export default function OrderSheetClient({
                   )}
                   <button
                     type="button"
-                    title="Hide this column (it can be added back from the top right)"
+                    title="Hide this column (it can be added back from the header menu)"
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={() => hideColumn(String(c.key))}
                     style={{ marginLeft: 6, border: "none", background: "transparent", color: "#94a3b8", cursor: "pointer", fontSize: 12, lineHeight: 1, padding: 0 }}
