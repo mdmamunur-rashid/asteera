@@ -49,11 +49,25 @@ export async function getCostMap(): Promise<Map<number, OrderCost>> {
 
 const n = (v: unknown) => Math.max(0, Number(v) || 0);
 
+async function feeParts(id: number): Promise<{ fee: number; cod: number; cost: number }> {
+  const r = (Array.from(await db.execute(sql`SELECT delivery_fee, cod_charge, courier_cost FROM order_costs WHERE order_id = ${id}`)) as Record<string, unknown>[])[0];
+  return { fee: Number(r?.delivery_fee) || 0, cod: Number(r?.cod_charge) || 0, cost: Number(r?.courier_cost) || 0 };
+}
+
+/** Sets the courier cost of orders that have a delivery fee but no cost yet. */
+export async function fillCourierCosts(): Promise<void> {
+  await ensureTable();
+  await db.execute(sql`UPDATE order_costs SET courier_cost = delivery_fee + cod_charge WHERE courier_cost = 0 AND delivery_fee > 0`);
+}
+
 /** Upserts only the fields that are provided. */
-export async function saveOrderCosts(items: { id: number; courier?: number; deliveryFee?: number; codCharge?: number; feeEstimated?: boolean }[]): Promise<void> {
+export async function saveOrderCosts(items: { id: number; courier?: number; deliveryFee?: number; codCharge?: number; feeEstimated?: boolean; actualCost?: boolean }[]): Promise<void> {
   if (items.length === 0) return;
   await ensureTable();
   for (const it of items) {
+    // Courier cost = Pathao delivery fee + COD charge, unless this save carries the courier's real total (payment CSV).
+    const derive = !it.actualCost && (it.deliveryFee !== undefined || it.codCharge !== undefined);
+    const before = derive ? await feeParts(it.id) : null;
     if (it.courier !== undefined) {
       await db.execute(sql`INSERT INTO order_costs (order_id, courier_cost) VALUES (${it.id}, ${n(it.courier)}) ON CONFLICT (order_id) DO UPDATE SET courier_cost = EXCLUDED.courier_cost`);
     }
@@ -67,6 +81,13 @@ export async function saveOrderCosts(items: { id: number; courier?: number; deli
     }
     if (it.codCharge !== undefined) {
       await db.execute(sql`INSERT INTO order_costs (order_id, cod_charge) VALUES (${it.id}, ${n(it.codCharge)}) ON CONFLICT (order_id) DO UPDATE SET cod_charge = EXCLUDED.cod_charge`);
+    }
+    if (before) {
+      // Only when a part actually changed (or no cost is set), so a hand-typed or CSV cost survives ordinary re-saves.
+      const after = await feeParts(it.id);
+      if (after.fee > 0 && (after.fee !== before.fee || after.cod !== before.cod || after.cost === 0)) {
+        await db.execute(sql`UPDATE order_costs SET courier_cost = delivery_fee + cod_charge WHERE order_id = ${it.id}`);
+      }
     }
   }
 }

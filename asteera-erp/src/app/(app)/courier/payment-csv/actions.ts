@@ -96,7 +96,7 @@ export async function applyCourierSettlement(f: FormData) {
   try {
     await saveOrderCosts(valid.map((r) => ({
       id: Number(r.orderId),
-      ...(Number(r.fee) > 0 ? { courier: Number(r.fee) } : {}),
+      ...(Number(r.fee) > 0 ? { courier: Number(r.fee), actualCost: true } : {}),
       ...(Number(r.deliveryFee) > 0 ? { deliveryFee: Number(r.deliveryFee), feeEstimated: false } : {}),
       ...(Number(r.codFee) > 0 ? { codCharge: Number(r.codFee) } : {}),
     })).filter((x) => x.courier !== undefined || x.deliveryFee !== undefined || x.codCharge !== undefined));

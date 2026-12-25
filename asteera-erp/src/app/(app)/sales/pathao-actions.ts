@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth";
 import { estimateDeliveryFees, syncAllPathao, syncPathaoOrder } from "@/lib/pathao-sync";
+import { fillCourierCosts } from "@/lib/order-costs";
 import { backfillCodCharges } from "@/lib/pathao-cost";
 import { clearCancelledCharges, getCharges, type Charge } from "@/lib/auto-charges";
 import { clearOrderLoc, saveOrderLoc, type OrderLoc } from "@/lib/pathao-loc";
@@ -56,6 +57,7 @@ export async function fillMissingCharges(): Promise<Charge[]> {
     await clearCancelledCharges();
     await backfillCodCharges(20000);
     await estimateDeliveryFees(20);
+    await fillCourierCosts();
     return await getCharges();
   } catch {
     return [];

@@ -1560,16 +1560,16 @@ export default function OrderSheetClient({
   }
 
   /** Puts server-calculated Pathao charges into the grid without marking rows as edited. */
-  const applyCharges = useCallback((list?: { id: number; codCharge: number; courierFee: number; feeEst: number }[]) => {
+  const applyCharges = useCallback((list?: { id: number; codCharge: number; courierFee: number; courierCost: number; feeEst: number }[]) => {
     if (!list || list.length === 0) return;
     const byId = new Map(list.map((c) => [c.id, c]));
     setRows((prev) => {
       let changed = false;
       const next = prev.map((r) => {
         const c = byId.get(r.id);
-        if (!c || (Number(r.codCharge) === c.codCharge && Number(r.courierFee) === c.courierFee && r.feeEst === c.feeEst)) return r;
+        if (!c || (Number(r.codCharge) === c.codCharge && Number(r.courierFee) === c.courierFee && Number(r.courierCost) === c.courierCost && r.feeEst === c.feeEst)) return r;
         changed = true;
-        return { ...r, codCharge: c.codCharge, courierFee: c.courierFee, feeEst: c.feeEst };
+        return { ...r, codCharge: c.codCharge, courierFee: c.courierFee, courierCost: c.courierCost, feeEst: c.feeEst };
       });
       return changed ? next : prev;
     });
@@ -1589,7 +1589,7 @@ export default function OrderSheetClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ changes: rowsToSave.map((r) => ({ ...r, formulas: formulasRef.current[r.id] ?? {} })) }),
       });
-      const json = (await res.json()) as { ok?: boolean; savedIds?: number[]; charges?: { id: number; codCharge: number; courierFee: number; feeEst: number }[] };
+      const json = (await res.json()) as { ok?: boolean; savedIds?: number[]; charges?: { id: number; codCharge: number; courierFee: number; courierCost: number; feeEst: number }[] };
       if (!res.ok || !json.ok) {
         setSaveStatus("error");
       } else {
