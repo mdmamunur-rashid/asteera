@@ -588,10 +588,10 @@ export default function OrderSheetClient({
   const [dirtyIds, setDirtyIds] = useState<Set<number>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [filters, setFilters] = useState<Record<string, string>>({});
-  const [pageSize, setPageSize] = useState<number>(-1); // -1 = fit the screen, 0 = all
-  const [fit, setFit] = useState<{ height: number; rows: number }>({ height: 420, rows: 12 });
-  const effSize = pageSize === -1 ? fit.rows : pageSize;
-  const [page, setPage] = useState<number>(1);
+  // All orders are listed; only this many are drawn at first and more are added while scrolling.
+  const CHUNK = 100;
+  const [shown, setShown] = useState(CHUNK);
+  const [gridHeight, setGridHeight] = useState(420);
   const [dupPopupPhone10, setDupPopupPhone10] = useState<string | null>(null);
   const [dupListOpen, setDupListOpen] = useState(false);
   // Edit history of the selected cell / row (like Google Sheets version history).
@@ -710,13 +710,9 @@ export default function OrderSheetClient({
     return out;
   }, [rows, filters, sort]);
 
-  const totalPages = effSize <= 0 ? 1 : Math.max(1, Math.ceil(filteredRows.length / effSize));
-  const safePage = Math.min(page, totalPages);
   const visibleRows = useMemo(() => {
-    if (effSize <= 0) return filteredRows;
-    const start = (safePage - 1) * effSize;
-    return filteredRows.slice(start, start + effSize);
-  }, [filteredRows, effSize, safePage]);
+    return shown >= filteredRows.length ? filteredRows : filteredRows.slice(0, shown);
+  }, [filteredRows, shown]);
 
   // Size the grid to the space left on screen, so the sheet fits the display at any resolution.
   useEffect(() => {
@@ -729,10 +725,7 @@ export default function OrderSheetClient({
         ? box.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop
         : box.getBoundingClientRect().top + window.scrollY;
       const height = Math.max(260, Math.floor((bounded ? main.clientHeight : window.innerHeight) - top - 34));
-      const head = box.querySelector("thead")?.getBoundingClientRect().height || 62;
-      const rowH = box.querySelector("tbody tr")?.getBoundingClientRect().height || 31;
-      const rowCount = Math.max(5, Math.floor((height - head - 18) / rowH));
-      setFit((p) => (p.height === height && p.rows === rowCount ? p : { height, rows: rowCount }));
+      setGridHeight(height);
     };
     measure();
     window.addEventListener("resize", measure);
@@ -919,14 +912,13 @@ export default function OrderSheetClient({
     if (findMatches.length === 0) return;
     const at = ((n % findMatches.length) + findMatches.length) % findMatches.length;
     const m = findMatches[at];
-    const pg = effSize <= 0 ? 1 : Math.floor(m.ri / effSize) + 1;
-    const rowIdx = effSize <= 0 ? m.ri : m.ri - (pg - 1) * effSize;
-    setPage(pg);
+    const rowIdx = m.ri;
+    setShown((n) => Math.max(n, m.ri + 30));
     setEditing(null);
     setSel({ r1: rowIdx, c1: m.ci, r2: rowIdx, c2: m.ci });
     setFind((p) => ({ ...p, at }));
     setTimeout(() => document.querySelector(`[data-cell-r="${rowIdx}"][data-cell-c="${m.ci}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }), 60);
-  }, [findMatches, effSize]);
+  }, [findMatches]);
 
   const replaceMatches = useCallback((onlyAt: number | null) => {
     const list = onlyAt === null ? findMatches : findMatches.slice(onlyAt, onlyAt + 1);
@@ -1244,9 +1236,10 @@ export default function OrderSheetClient({
 
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
       e.preventDefault();
-      if (visibleRows.length > 0) {
-        setSel({ r1: 0, c1: 0, r2: visibleRows.length - 1, c2: COLUMNS.length - 1 });
-        setCopyToast(`Selected all ${visibleRows.length} visible row(s) — Ctrl+C to copy`);
+      if (filteredRows.length > 0) {
+        setShown(filteredRows.length);
+        setSel({ r1: 0, c1: 0, r2: filteredRows.length - 1, c2: COLUMNS.length - 1 });
+        setCopyToast(`Selected all ${filteredRows.length} row(s) — Ctrl+C to copy`);
         setTimeout(() => setCopyToast(""), 2000);
       }
       return;
@@ -1375,20 +1368,21 @@ export default function OrderSheetClient({
     gridRef.current?.focus({ preventScroll: true });
   }, [visibleRows.length]);
 
-  const allVisibleChecked = visibleRows.length > 0 && visibleRows.every((r) => selectedIds.includes(r.id));
+  const selectedSet = new Set(selectedIds);
+  const allVisibleChecked = filteredRows.length > 0 && filteredRows.every((r) => selectedSet.has(r.id));
 
   const toggleAll = useCallback(() => {
     if (allVisibleChecked) {
-      const vis = new Set(visibleRows.map((r) => r.id));
+      const vis = new Set(filteredRows.map((r) => r.id));
       setSelectedIds((prev) => prev.filter((id) => !vis.has(id)));
     } else {
       setSelectedIds((prev) => {
         const next = new Set(prev);
-        for (const r of visibleRows) next.add(r.id);
+        for (const r of filteredRows) next.add(r.id);
         return Array.from(next);
       });
     }
-  }, [allVisibleChecked, visibleRows]);
+  }, [allVisibleChecked, filteredRows]);
 
   const toggleOne = useCallback((id: number) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -1434,7 +1428,6 @@ export default function OrderSheetClient({
         setRows((prev) => [...json.createdRows!.slice().reverse(), ...prev]);
         setPasteModalOpen(false);
         setPasteText("");
-        setPage(1);
         setCopyToast(`Appended ${json.createdRows.length} row(s) ✓`);
         setTimeout(() => setCopyToast(""), 3500);
       }
@@ -1579,7 +1572,7 @@ export default function OrderSheetClient({
             <button type="button" className="btn secondary" onClick={undo}>Undo (Ctrl+Z)</button>
           )}
           {hasFilters && (
-            <button type="button" className="btn danger" onClick={() => { setFilters({}); setPage(1); }}>
+            <button type="button" className="btn danger" onClick={() => { setFilters({}); setShown(CHUNK); }}>
               Clear Filters ({filteredRows.length}/{rows.length})
             </button>
           )}
@@ -1590,25 +1583,6 @@ export default function OrderSheetClient({
       <div className="toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
 
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <select
-            value={pageSize}
-            onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); setSel(null); setEditing(null); }}
-            style={{ padding: "5px 8px", fontSize: 12 }}
-            title="Rows per page"
-          >
-            <option value={-1}>Fit screen ({fit.rows} rows)</option>
-            <option value={50}>50 rows</option>
-            <option value={100}>100 rows</option>
-            <option value={250}>250 rows</option>
-            <option value={0}>All ({filteredRows.length})</option>
-          </select>
-          {totalPages > 1 && (
-            <>
-              <button type="button" className="btn secondary" style={{ padding: "5px 9px", fontSize: 12 }} disabled={safePage <= 1} onClick={() => { setPage(safePage - 1); setSel(null); setEditing(null); }}>◀</button>
-              <small style={{ color: "var(--muted)", fontWeight: 600 }}>Page {safePage}/{totalPages}</small>
-              <button type="button" className="btn secondary" style={{ padding: "5px 9px", fontSize: 12 }} disabled={safePage >= totalPages} onClick={() => { setPage(safePage + 1); setSel(null); setEditing(null); }}>▶</button>
-            </>
-          )}
         <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", marginLeft: "auto", position: "relative" }}>
         {hiddenCols.map((c) => (
           <button
@@ -1629,8 +1603,7 @@ export default function OrderSheetClient({
             const col = sel ? COLUMNS[sel.c1] : undefined;
             if (row && col) {
               const letter = (n: number) => { let s = ""; for (let x = n + 1; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s; return s; };
-              const offset = effSize > 0 ? (safePage - 1) * effSize : 0;
-              setHist({ scope: "cell", orderId: row.id, field: String(col.key), address: `${letter(sel!.c1)}${offset + sel!.r1 + 1}`, label: col.label });
+              setHist({ scope: "cell", orderId: row.id, field: String(col.key), address: `${letter(sel!.c1)}${(rowPosRef.current.get(row.id) ?? 0) + 1}`, label: col.label });
             } else {
               setHist({ scope: "all", orderId: 0, field: "", address: "", label: "" });
             }
@@ -1786,8 +1759,12 @@ export default function OrderSheetClient({
       </div>
       <div
         ref={scrollContainerRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 800) setShown((n) => (n < filteredRows.length ? n + CHUNK : n));
+        }}
         className="card"
-        style={{ padding: 0, height: fit.height, margin: 0, overflow: "auto", position: "relative", border: "1px solid #cbd5e1", borderRadius: 4, userSelect: isSelecting || fillTargetR !== null ? "none" : undefined }}
+        style={{ padding: 0, height: gridHeight, margin: 0, overflow: "auto", position: "relative", border: "1px solid #cbd5e1", borderRadius: 4, userSelect: isSelecting || fillTargetR !== null ? "none" : undefined }}
       >
         <table style={{ fontSize: 12, borderCollapse: "separate", borderSpacing: 0 }}>
           <thead>
@@ -1874,7 +1851,7 @@ export default function OrderSheetClient({
                   {c.type === "select" ? (
                     <select
                       value={filters[String(c.key)] ?? ""}
-                      onChange={(e) => { setFilters((p) => ({ ...p, [String(c.key)]: e.target.value })); setPage(1); }}
+                      onChange={(e) => { setFilters((p) => ({ ...p, [String(c.key)]: e.target.value })); setShown(CHUNK); }}
                       style={{ width: "100%", height: 26, padding: "0 4px", fontSize: 11, border: "none", borderRadius: 0, background: "transparent", outline: "none" }}
                     >
                       <option value="">All</option>
@@ -1883,7 +1860,7 @@ export default function OrderSheetClient({
                   ) : (
                     <input
                       value={filters[String(c.key)] ?? ""}
-                      onChange={(e) => { setFilters((p) => ({ ...p, [String(c.key)]: e.target.value })); setPage(1); }}
+                      onChange={(e) => { setFilters((p) => ({ ...p, [String(c.key)]: e.target.value })); setShown(CHUNK); }}
                       placeholder="Filter..."
                       style={{ width: "100%", height: 26, padding: "0 6px", fontSize: 11, border: "none", borderRadius: 0, background: "transparent", outline: "none" }}
                     />

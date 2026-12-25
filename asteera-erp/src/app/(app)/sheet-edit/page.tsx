@@ -28,7 +28,7 @@ export default async function SheetEditPage({
   if (tab === "orders") {
     // Website orders (status = '') go directly to Order Sheet; unreviewed moderator entries (status = 'New') wait on brand pages until approved
     const [orders, allItems, costMap, customMap, settingsMap, initialFormulas, initialMeta] = await Promise.all([
-      db.select().from(schema.orders).where(ne(schema.orders.status, "New")).orderBy(desc(schema.orders.id)).limit(500),
+      db.select().from(schema.orders).where(ne(schema.orders.status, "New")).orderBy(desc(schema.orders.id)),
       db.select({ sku: schema.items.sku, name: schema.items.name, size: schema.items.size, salePrice: schema.items.salePrice })
         .from(schema.items).orderBy(asc(schema.items.sku)),
       getCostMap(),
