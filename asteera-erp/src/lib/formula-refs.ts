@@ -16,7 +16,7 @@ export const letterIndex = (s: string): number => {
 };
 
 const A1 = /(?<![A-Za-z0-9_.{@#])(\$?)([A-Za-z]{1,3})(\$?)(\d{1,6})(?![A-Za-z0-9_(@}])/g;
-const STABLE = /\{([A-Za-z0-9_]+)@(\d+)\}/g;
+const STABLE = /\{([A-Za-z0-9_]+)@(\d+)([cr]*)\}/g; // flags: c = column is $absolute, r = row is $absolute
 
 /** Applies `fn` to the parts of a formula that are not inside "string literals". */
 function outsideStrings(formula: string, fn: (part: string) => string): string {
@@ -25,18 +25,18 @@ function outsideStrings(formula: string, fn: (part: string) => string): string {
 
 /** Typed A1 text -> stable tokens. Unknown cells become #REF!. */
 export function a1ToStable(formula: string, visibleKeys: string[], rowIds: number[]): string {
-  return outsideStrings(formula, (p) => p.replace(A1, (_m, _d1, letters: string, _d2, num: string) => {
+  return outsideStrings(formula, (p) => p.replace(A1, (_m, d1: string, letters: string, d2: string, num: string) => {
     const key = visibleKeys[letterIndex(letters)];
     const id = rowIds[Number(num) - 1];
-    return key !== undefined && id !== undefined ? `{${key}@${id}}` : "#REF!";
+    return key !== undefined && id !== undefined ? `{${key}@${id}${d1 ? "c" : ""}${d2 ? "r" : ""}}` : "#REF!";
   }));
 }
 
 /** Stable tokens -> A1 text for the formula bar (columns that are hidden stay as tokens). */
 export function stableToA1(formula: string, colPos: Map<string, number>, rowPos: Map<number, number>): string {
-  return outsideStrings(formula, (p) => p.replace(STABLE, (m, key: string, id: string) => {
+  return outsideStrings(formula, (p) => p.replace(STABLE, (m, key: string, id: string, flags: string) => {
     const c = colPos.get(key), r = rowPos.get(Number(id));
-    return c === undefined || r === undefined ? m : `${colLetter(c)}${r + 1}`;
+    return c === undefined || r === undefined ? m : `${flags.includes("c") ? "$" : ""}${colLetter(c)}${flags.includes("r") ? "$" : ""}${r + 1}`;
   }));
 }
 
@@ -45,5 +45,17 @@ export function stableToInternal(formula: string, colPos: Map<string, number>, r
   return outsideStrings(formula, (p) => p.replace(STABLE, (_m, key: string, id: string) => {
     const c = colPos.get(key), r = rowPos.get(Number(id));
     return c === undefined || r === undefined ? "#REF!" : `${colLetter(c)}${r + 1}`;
+  }));
+}
+
+/** Moves the relative references of a copied formula by `dr` rows and `dc` visible columns, like Excel. $ parts stay. */
+export function shiftStable(formula: string, dr: number, dc: number, visibleKeys: string[], rowIds: number[]): string {
+  const rowPos = new Map(rowIds.map((id, i) => [id, i]));
+  return outsideStrings(formula, (p) => p.replace(STABLE, (m, key: string, id: string, flags: string) => {
+    const c = visibleKeys.indexOf(key), r = rowPos.get(Number(id));
+    if (c < 0 || r === undefined) return m;
+    const nextKey = visibleKeys[flags.includes("c") ? c : c + dc];
+    const nextId = rowIds[flags.includes("r") ? r : r + dr];
+    return nextKey === undefined || nextId === undefined ? "#REF!" : `{${nextKey}@${nextId}${flags}}`;
   }));
 }

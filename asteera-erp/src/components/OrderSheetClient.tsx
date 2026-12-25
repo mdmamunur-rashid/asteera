@@ -7,7 +7,7 @@ import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
 import HistoryRestoreButton from "@/components/HistoryRestoreButton";
 import FormulaBar from "@/components/FormulaBar";
 import type { CellFmt, CellMeta, MetaMap } from "@/lib/order-cell-meta";
-import { a1ToStable, colLetter, stableToA1 } from "@/lib/formula-refs";
+import { a1ToStable, colLetter, shiftStable, stableToA1 } from "@/lib/formula-refs";
 import { evaluateFormulas, type FormulaMap } from "@/lib/sheet-formulas";
 import { fillMissingCharges, syncAllPathaoInline } from "@/app/(app)/sales/pathao-actions";
 
@@ -258,6 +258,10 @@ function nfText(txt: string, nf?: "comma" | "taka"): string {
   const t = new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 }).format(n);
   return nf === "taka" ? `৳ ${t}` : t;
 }
+
+/** A copied cell: its value, plus its formula and position when it has one. */
+type SourceCell = { value: string; formula?: string; rowPos: number; colIdx: number };
+type PasteTarget = { r: number; c: number; src: SourceCell };
 
 type RowViewProps = {
   columns: ColDef[];
@@ -610,6 +614,9 @@ export default function OrderSheetClient({
   const [isSelecting, setIsSelecting] = useState(false);
   const [fillTargetR, setFillTargetR] = useState<number | null>(null);
   const [copyToast, setCopyToast] = useState("");
+  /** What was last copied inside the sheet, so formulas travel with a paste. */
+  const clipRef = useRef<{ text: string; cells: SourceCell[][] } | null>(null);
+  const pasteCellsRef = useRef<(targets: PasteTarget[]) => void>(() => {});
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
@@ -853,6 +860,16 @@ export default function OrderSheetClient({
   const applyBatchUpdates = useCallback((updates: { id: number; key: keyof OrderSheetRow; value: string | number }[]) => {
     if (updates.length === 0) return;
     pushUndo();
+    setFormulas((prev) => {
+      let next = prev;
+      for (const u of updates) {
+        if (!next[u.id]?.[String(u.key)]) continue;
+        const row = { ...next[u.id] };
+        delete row[String(u.key)];
+        next = { ...next, [u.id]: row };
+      }
+      return next;
+    });
     const byId = new Map<number, { key: keyof OrderSheetRow; value: string | number }[]>();
     for (const u of updates) {
       const arr = byId.get(u.id) ?? [];
@@ -1041,34 +1058,20 @@ export default function OrderSheetClient({
     function onMouseUp() {
       if (fillTargetR !== null && sel) {
         const { minR, maxR, minC, maxC } = normSel(sel);
-        const updates: { id: number; key: keyof OrderSheetRow; value: string | number }[] = [];
         const srcHeight = maxR - minR + 1;
+        const targets: PasteTarget[] = [];
+        const fillRow = (r: number) => {
+          const srcR = minR + (((r - minR) % srcHeight) + srcHeight) % srcHeight;
+          for (let c = minC; c <= maxC && c < COLUMNS.length; c++) targets.push({ r, c, src: sourceCell(srcR, c) });
+        };
         if (fillTargetR > maxR) {
-          for (let r = maxR + 1; r <= fillTargetR && r < visibleRows.length; r++) {
-            const srcR = minR + ((r - minR) % srcHeight);
-            const targetRow = visibleRows[r];
-            const srcRow = visibleRows[srcR];
-            for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
-              const col = COLUMNS[c];
-              if (col.key === "cod") continue;
-              updates.push({ id: targetRow.id, key: col.key, value: srcRow[col.key] });
-            }
-          }
+          for (let r = maxR + 1; r <= fillTargetR && r < visibleRows.length; r++) fillRow(r);
           setSel({ r1: minR, c1: minC, r2: fillTargetR, c2: maxC });
         } else if (fillTargetR < minR) {
-          for (let r = fillTargetR; r < minR && r >= 0; r++) {
-            const srcR = minR + (((r - minR) % srcHeight + srcHeight) % srcHeight);
-            const targetRow = visibleRows[r];
-            const srcRow = visibleRows[srcR];
-            for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
-              const col = COLUMNS[c];
-              if (col.key === "cod") continue;
-              updates.push({ id: targetRow.id, key: col.key, value: srcRow[col.key] });
-            }
-          }
+          for (let r = Math.max(0, fillTargetR); r < minR; r++) fillRow(r);
           setSel({ r1: fillTargetR, c1: minC, r2: maxR, c2: maxC });
         }
-        applyBatchUpdates(updates);
+        pasteCellsRef.current(targets);
       }
       setIsSelecting(false);
       setFillTargetR(null);
@@ -1138,62 +1141,91 @@ export default function OrderSheetClient({
     };
   }, [isSelecting, fillTargetR]);
 
+  function sourceCell(r: number, c: number): SourceCell {
+    const row = visibleRows[r], col = COLUMNS[c];
+    return {
+      value: String(row?.[col.key] ?? ""),
+      formula: row ? formulasRef.current[row.id]?.[String(col.key)] : undefined,
+      rowPos: row ? rowPosRef.current.get(row.id) ?? 0 : 0,
+      colIdx: c,
+    };
+  }
+
+  /** Writes copied cells: formulas are shifted to their new place like Excel, plain values are copied. */
+  function pasteCells(targets: PasteTarget[]) {
+    const keys = COLUMNS.map((c) => String(c.key));
+    const ids = rows.map((r) => r.id);
+    const updates: { id: number; key: keyof OrderSheetRow; value: string | number }[] = [];
+    const newFormulas: { id: number; key: string; formula: string }[] = [];
+    for (const t of targets) {
+      const row = visibleRows[t.r], col = COLUMNS[t.c];
+      if (!row || !col || col.key === "cod") continue;
+      const canCompute = col.type !== "select";
+      if (t.src.formula && canCompute) {
+        const rowPos = rowPosRef.current.get(row.id) ?? 0;
+        newFormulas.push({ id: row.id, key: String(col.key), formula: shiftStable(t.src.formula, rowPos - t.src.rowPos, t.c - t.src.colIdx, keys, ids) });
+      } else if (!t.src.formula && canCompute && t.src.value.trim().startsWith("=")) {
+        newFormulas.push({ id: row.id, key: String(col.key), formula: a1ToStable(t.src.value.trim(), keys, ids) });
+      } else {
+        updates.push({ id: row.id, key: col.key, value: coerceColValue(col, t.src.value) });
+      }
+    }
+    if (updates.length > 0) applyBatchUpdates(updates);
+    else if (newFormulas.length > 0) pushUndo();
+    if (newFormulas.length === 0) return;
+    setFormulas((prev) => {
+      const next = { ...prev };
+      for (const f of newFormulas) next[f.id] = { ...(next[f.id] ?? {}), [f.key]: f.formula };
+      return next;
+    });
+    setDirtyIds((prev) => {
+      const next = new Set(prev);
+      for (const f of newFormulas) next.add(f.id);
+      return next;
+    });
+  }
+  pasteCellsRef.current = pasteCells;
+
   async function copySelectionToClipboard() {
     if (!sel) return;
     const { minR, maxR, minC, maxC } = normSel(sel);
-    const lines: string[] = [];
+    const cells: SourceCell[][] = [];
     for (let r = minR; r <= maxR && r < visibleRows.length; r++) {
-      const cells: string[] = [];
-      for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
-        cells.push(String(visibleRows[r][COLUMNS[c].key] ?? ""));
-      }
-      lines.push(cells.join("\t"));
+      const line: SourceCell[] = [];
+      for (let c = minC; c <= maxC && c < COLUMNS.length; c++) line.push(sourceCell(r, c));
+      cells.push(line);
     }
+    const text = cells.map((line) => line.map((x) => x.value).join("\t")).join("\n");
+    clipRef.current = { text, cells };
+    const withFormulas = cells.some((line) => line.some((x) => x.formula));
     try {
-      await navigator.clipboard.writeText(lines.join("\n"));
-      setCopyToast(`Copied ${maxR - minR + 1}×${maxC - minC + 1} cell(s)`);
-      setTimeout(() => setCopyToast(""), 1800);
+      await navigator.clipboard.writeText(text);
     } catch {
-      // Clipboard blocked
+      // Clipboard blocked: pasting inside the sheet still works
     }
+    setCopyToast(`Copied ${maxR - minR + 1}×${maxC - minC + 1} cell(s)${withFormulas ? " with formulas" : ""}`);
+    setTimeout(() => setCopyToast(""), 1800);
   }
 
   function applyPastedText(text: string) {
     if (!sel || !text) return;
     const { minR, maxR, minC, maxC } = normSel(sel);
-    const parsedRows = text
-      .replace(/\r\n/g, "\n")
-      .replace(/\n$/, "")
-      .split("\n")
-      .map((line) => line.split("\t"));
-
-    const updates: { id: number; key: keyof OrderSheetRow; value: string | number }[] = [];
-    const isSingleVal = parsedRows.length === 1 && parsedRows[0].length === 1;
-
-    if (isSingleVal && (maxR > minR || maxC > minC)) {
-      const rawVal = parsedRows[0][0];
-      for (let r = minR; r <= maxR && r < visibleRows.length; r++) {
-        for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
-          const col = COLUMNS[c];
-          if (col.key === "cod") continue;
-          updates.push({ id: visibleRows[r].id, key: col.key, value: coerceColValue(col, rawVal) });
-        }
+    const clean = text.replace(/\r\n/g, "\n").replace(/\n$/, "");
+    const own = clipRef.current && clipRef.current.text === clean ? clipRef.current.cells : null;
+    const block: SourceCell[][] = own ?? clean.split("\n").map((line) => line.split("\t").map((value) => ({ value, rowPos: 0, colIdx: 0 })));
+    const h = block.length, w = Math.max(...block.map((l) => l.length));
+    // A selection bigger than the copied block is filled with repeats of it.
+    const height = maxR > minR && (maxR - minR + 1) % h === 0 ? maxR - minR + 1 : h;
+    const width = maxC > minC && (maxC - minC + 1) % w === 0 ? maxC - minC + 1 : w;
+    const targets: PasteTarget[] = [];
+    for (let r = 0; r < height && minR + r < visibleRows.length; r++) {
+      for (let c = 0; c < width && minC + c < COLUMNS.length; c++) {
+        const src = block[r % h][c % w];
+        if (src) targets.push({ r: minR + r, c: minC + c, src });
       }
-    } else {
-      for (let rOff = 0; rOff < parsedRows.length && minR + rOff < visibleRows.length; rOff++) {
-        const targetRow = visibleRows[minR + rOff];
-        for (let cOff = 0; cOff < parsedRows[rOff].length && minC + cOff < COLUMNS.length; cOff++) {
-          const col = COLUMNS[minC + cOff];
-          if (col.key === "cod") continue;
-          updates.push({ id: targetRow.id, key: col.key, value: coerceColValue(col, parsedRows[rOff][cOff]) });
-        }
-      }
-      const endR = Math.min(visibleRows.length - 1, minR + parsedRows.length - 1);
-      const maxCols = Math.max(...parsedRows.map((p) => p.length));
-      const endC = Math.min(COLUMNS.length - 1, minC + maxCols - 1);
-      setSel({ r1: minR, c1: minC, r2: endR, c2: endC });
     }
-    applyBatchUpdates(updates);
+    setSel({ r1: minR, c1: minC, r2: Math.min(visibleRows.length - 1, minR + height - 1), c2: Math.min(COLUMNS.length - 1, minC + width - 1) });
+    pasteCells(targets);
   }
 
   function handleGridKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
@@ -1220,21 +1252,19 @@ export default function OrderSheetClient({
       void copySelectionToClipboard();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && sel) {
+    if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "d" || e.key.toLowerCase() === "r") && sel) {
       e.preventDefault();
+      const down = e.key.toLowerCase() === "d";
       const { minR, maxR, minC, maxC } = normSel(sel);
-      if (maxR > minR) {
-        const updates: { id: number; key: keyof OrderSheetRow; value: string | number }[] = [];
-        const srcRow = visibleRows[minR];
-        for (let r = minR + 1; r <= maxR && r < visibleRows.length; r++) {
-          for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
-            const col = COLUMNS[c];
-            if (col.key === "cod") continue;
-            updates.push({ id: visibleRows[r].id, key: col.key, value: srcRow[col.key] });
-          }
+      const targets: PasteTarget[] = [];
+      for (let r = down ? minR + 1 : minR; r <= maxR && r < visibleRows.length; r++) {
+        for (let c = down ? minC : minC + 1; c <= maxC && c < COLUMNS.length; c++) {
+          targets.push({ r, c, src: down ? sourceCell(minR, c) : sourceCell(r, minC) });
         }
-        applyBatchUpdates(updates);
-        setCopyToast(`Filled down ${maxR - minR} row(s)`);
+      }
+      if (targets.length > 0) {
+        pasteCells(targets);
+        setCopyToast(down ? `Filled down ${maxR - minR} row(s)` : `Filled right ${maxC - minC} column(s)`);
         setTimeout(() => setCopyToast(""), 1800);
       }
       return;
