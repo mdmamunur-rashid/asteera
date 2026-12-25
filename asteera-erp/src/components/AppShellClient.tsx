@@ -67,6 +67,7 @@ function getPageTitle(pathname: string): string {
 type SystemStats = {
   ram: { totalGb: number; usedGb: number; availGb: number; pct: number };
   disk: { totalGb: number; usedGb: number; freeGb: number; pct: number };
+  online: { count: number; users: { name: string; role: string }[] };
 };
 
 export default function AppShellClient({
@@ -157,9 +158,9 @@ export default function AppShellClient({
       try {
         const res = await fetch("/api/system-stats", { cache: "no-store" });
         if (res.ok && active) {
-          const data = (await res.json()) as { ok?: boolean; ram?: SystemStats["ram"]; disk?: SystemStats["disk"] };
+          const data = (await res.json()) as { ok?: boolean; ram?: SystemStats["ram"]; disk?: SystemStats["disk"]; online?: SystemStats["online"] };
           if (data.ok && data.ram && data.disk) {
-            setSysStats({ ram: data.ram, disk: data.disk });
+            setSysStats({ ram: data.ram, disk: data.disk, online: data.online ?? { count: 1, users: [] } });
           }
         }
       } catch {
@@ -167,9 +168,20 @@ export default function AppShellClient({
       }
     };
     load();
-    const timer = setInterval(load, 30000);
+    const timer = setInterval(load, 10000); // 10s keeps the online-user count live
     return () => { active = false; clearInterval(timer); };
   }, [isAdmin]);
+
+  // Presence heartbeat for every signed-in user (only while the tab is visible).
+  useEffect(() => {
+    const ping = () => {
+      if (document.visibilityState === "visible") fetch("/api/presence", { method: "POST", cache: "no-store" }).catch(() => {});
+    };
+    ping();
+    const timer = setInterval(ping, 15000);
+    document.addEventListener("visibilitychange", ping);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", ping); };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -273,8 +285,11 @@ export default function AppShellClient({
               {isAdmin && sysStats && (
                 <div
                   className="sys-stats-pill"
-                  title={`Server RAM: ${sysStats.ram.usedGb} / ${sysStats.ram.totalGb} GB (${sysStats.ram.availGb} GB free) | Disk: ${sysStats.disk.usedGb} / ${sysStats.disk.totalGb} GB (${sysStats.disk.freeGb} GB free)`}
+                  title={`Online now: ${sysStats.online.users.map((u) => u.name).join(", ") || "—"}\nServer RAM: ${sysStats.ram.usedGb} / ${sysStats.ram.totalGb} GB (${sysStats.ram.availGb} GB free) | Disk: ${sysStats.disk.usedGb} / ${sysStats.disk.totalGb} GB (${sysStats.disk.freeGb} GB free)`}
                 >
+                  <span className="sys-dot ok" />
+                  <span><b>{sysStats.online.count}</b> online</span>
+                  <span className="sys-sep">·</span>
                   <span className={`sys-dot ${sysStats.ram.pct >= 85 ? "bad" : sysStats.ram.pct >= 70 ? "warn" : "ok"}`} />
                   <span>RAM <b>{sysStats.ram.usedGb}/{sysStats.ram.totalGb}G</b></span>
                   <span className="sys-sep">·</span>

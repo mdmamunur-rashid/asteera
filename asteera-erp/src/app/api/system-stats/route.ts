@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { listOnline, touchPresence } from "@/lib/presence";
 
 export const dynamic = "force-dynamic";
 
@@ -68,8 +69,10 @@ export async function GET() {
   }
   const ram = readRamGiB();
   const disk = readDiskGiB();
+  touchPresence(session.uid, session.name, session.role);
+  const online = listOnline();
   return NextResponse.json(
-    { ok: true, ram, disk },
+    { ok: true, ram, disk, online },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
