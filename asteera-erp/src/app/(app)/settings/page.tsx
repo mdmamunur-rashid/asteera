@@ -317,7 +317,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </div>
 
       {/* 5. API & Integration Documentation */}
-      <IntegrationDocsCard hasApiKey={Boolean((cfg.website_api_key || process.env.WEBSITE_API_KEY || "").trim())} />
+      <details style={{ margin: "12px 0" }}>
+        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
+          API &amp; Integration Documentation (Website Orders, Webhooks) <span aria-hidden>▾</span>
+        </summary>
+        <div style={{ marginTop: 12 }}>
+          <IntegrationDocsCard hasApiKey={Boolean((cfg.website_api_key || process.env.WEBSITE_API_KEY || "").trim())} />
+        </div>
+      </details>
     </>
   );
 }
