@@ -27,5 +27,6 @@ export async function POST(req: NextRequest) {
     finalPrice: Number(d.final_price ?? d.price ?? 0),
     codPercentage: Number(d.cod_percentage ?? 0),
     codEnabled: Boolean(d.cod_enabled),
+    raw: r.json, // exact Pathao response, shown in the order page so the fields can be checked
   });
 }

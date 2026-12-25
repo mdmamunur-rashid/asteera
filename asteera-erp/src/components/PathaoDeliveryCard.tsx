@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 type Item = { id: number; name: string; home?: boolean };
 type Loc = { cityId: number; zoneId: number; areaId: number | null; cityName: string; zoneName: string; areaName: string };
-type Price = { price: number; discount: number; additional: number; finalPrice: number; codPercentage: number; codEnabled: boolean };
+type Price = { raw?: unknown; price: number; discount: number; additional: number; finalPrice: number; codPercentage: number; codEnabled: boolean };
 
 async function loadList(page: string, kind: "cities" | "zones" | "areas", id?: number): Promise<Item[]> {
   const q = new URLSearchParams({ page, kind, ...(id ? { id: String(id) } : {}) });
@@ -116,6 +116,10 @@ export default function PathaoDeliveryCard({
             ? <> · COD fee {(price.codPercentage * 100).toFixed(2).replace(/\.?0+$/, "")}% ≈ ৳ {codFee} on ৳ {cod}</>
             : <> · COD not available here</>}
           <br /><small style={{ color: "var(--muted)" }}>Estimate from Pathao&apos;s price plan for this page&apos;s store.</small>
+          <details style={{ marginTop: 6 }}>
+            <summary style={{ cursor: "pointer", fontSize: 12 }}>Raw Pathao response</summary>
+            <pre style={{ fontSize: 11, whiteSpace: "pre-wrap", margin: "6px 0 0" }}>{JSON.stringify(price.raw, null, 2)}</pre>
+          </details>
         </div>
       )}
       {msg && <div style={{ marginTop: 8, fontSize: 13, color: msg.ok ? "#166534" : "#b91c1c" }}>{msg.text}</div>}
