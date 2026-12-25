@@ -21,6 +21,7 @@ function ensureTable(): Promise<void> {
     )`);
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC(12,2) NOT NULL DEFAULT 0`);
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS cod_charge NUMERIC(12,2) NOT NULL DEFAULT 0`);
+    await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS cod_checked_at BIGINT NOT NULL DEFAULT 0`);
   })().catch((e) => { ensured = null; throw e; });
   return ensured;
 }
@@ -62,6 +63,22 @@ export async function saveOrderCosts(items: { id: number; courier?: number; deli
       await db.execute(sql`INSERT INTO order_costs (order_id, cod_charge) VALUES (${it.id}, ${n(it.codCharge)}) ON CONFLICT (order_id) DO UPDATE SET cod_charge = EXCLUDED.cod_charge`);
     }
   }
+}
+
+/** When (ms) each order's COD charge was last successfully checked. Orders never checked are absent. */
+export async function getCodCheckedMap(): Promise<Map<number, number>> {
+  const m = new Map<number, number>();
+  try {
+    await ensureTable();
+    const rows = Array.from(await db.execute(sql`SELECT order_id, cod_checked_at FROM order_costs WHERE cod_checked_at > 0`)) as Record<string, unknown>[];
+    for (const r of rows) m.set(Number(r.order_id), Number(r.cod_checked_at) || 0);
+  } catch { /* ignore */ }
+  return m;
+}
+
+export async function markCodChecked(orderId: number): Promise<void> {
+  await ensureTable();
+  await db.execute(sql`INSERT INTO order_costs (order_id, cod_checked_at) VALUES (${orderId}, ${Date.now()}) ON CONFLICT (order_id) DO UPDATE SET cod_checked_at = EXCLUDED.cod_checked_at`);
 }
 
 /** Kept for callers that only set the courier cost. */

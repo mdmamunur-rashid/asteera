@@ -38,14 +38,11 @@ export async function syncAllPathaoStatuses(f: FormData) {
 export async function backfillCodChargesAction(f: FormData) {
   await requireSession();
   let msg = "";
-  let wait = 0;
   try {
     const r = await backfillCodCharges(20000);
-    if (r.waitMin) { wait = r.waitMin; } else msg = `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped: already set, nothing to collect, or Pathao price plan unavailable).`;
   } catch (e) {
     redirect(withMsg(back(f, "/sales"), "error", e instanceof Error ? e.message : "Could not fill COD charges"));
   }
-  if (wait) redirect(withMsg(back(f, "/sales"), "error", `COD was checked successfully less than an hour ago. Try again in ${wait} min.`));
   revalidatePath("/sheet-edit");
   redirect(withMsg(back(f, "/sales"), "ok", msg));
 }
@@ -69,7 +66,6 @@ export async function backfillCodChargesInline(): Promise<{ ok: boolean; message
   await requireSession();
   try {
     const r = await backfillCodCharges(20000);
-    if (r.waitMin) return { ok: false, message: `COD was checked successfully less than an hour ago. Try again in ${r.waitMin} min.` };
     return { ok: true, message: `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped).` };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Could not fill COD charges" };
