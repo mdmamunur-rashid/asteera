@@ -23,24 +23,22 @@ function ensureTable(): Promise<void> {
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS cod_charge NUMERIC(12,2) NOT NULL DEFAULT 0`);
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS fee_estimated SMALLINT NOT NULL DEFAULT 0`);
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS cod_checked_at BIGINT NOT NULL DEFAULT 0`);
-    await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS collected NUMERIC(12,2) NOT NULL DEFAULT 0`);
   })().catch((e) => { ensured = null; throw e; });
   return ensured;
 }
 
-export type OrderCost = { courier: number; ret: number; deliveryFee: number; codCharge: number; feeEstimated: boolean; collected: number };
+export type OrderCost = { courier: number; ret: number; deliveryFee: number; codCharge: number; feeEstimated: boolean };
 
 /** All saved costs. Returns an empty map (never throws) so screens still load if the table is unavailable. */
 export async function getCostMap(): Promise<Map<number, OrderCost>> {
   const m = new Map<number, OrderCost>();
   try {
     await ensureTable();
-    const rows = Array.from(await db.execute(sql`SELECT order_id, courier_cost, return_courier_cost, delivery_fee, cod_charge, fee_estimated, collected FROM order_costs`)) as Record<string, unknown>[];
+    const rows = Array.from(await db.execute(sql`SELECT order_id, courier_cost, return_courier_cost, delivery_fee, cod_charge, fee_estimated FROM order_costs`)) as Record<string, unknown>[];
     for (const r of rows) {
       m.set(Number(r.order_id), {
         courier: Number(r.courier_cost) || 0, ret: Number(r.return_courier_cost) || 0,
         deliveryFee: Number(r.delivery_fee) || 0, codCharge: Number(r.cod_charge) || 0, feeEstimated: Number(r.fee_estimated) === 1,
-        collected: Number(r.collected) || 0,
       });
     }
   } catch {
@@ -63,7 +61,7 @@ export async function fillCourierCosts(): Promise<void> {
 }
 
 /** Upserts only the fields that are provided. */
-export async function saveOrderCosts(items: { id: number; courier?: number; deliveryFee?: number; codCharge?: number; feeEstimated?: boolean; actualCost?: boolean; collected?: number }[]): Promise<void> {
+export async function saveOrderCosts(items: { id: number; courier?: number; deliveryFee?: number; codCharge?: number; feeEstimated?: boolean; actualCost?: boolean }[]): Promise<void> {
   if (items.length === 0) return;
   await ensureTable();
   for (const it of items) {
@@ -83,9 +81,6 @@ export async function saveOrderCosts(items: { id: number; courier?: number; deli
     }
     if (it.codCharge !== undefined) {
       await db.execute(sql`INSERT INTO order_costs (order_id, cod_charge) VALUES (${it.id}, ${n(it.codCharge)}) ON CONFLICT (order_id) DO UPDATE SET cod_charge = EXCLUDED.cod_charge`);
-    }
-    if (it.collected !== undefined) {
-      await db.execute(sql`INSERT INTO order_costs (order_id, collected) VALUES (${it.id}, ${n(it.collected)}) ON CONFLICT (order_id) DO UPDATE SET collected = EXCLUDED.collected`);
     }
     if (before) {
       // Only when a part actually changed (or no cost is set), so a hand-typed or CSV cost survives ordinary re-saves.

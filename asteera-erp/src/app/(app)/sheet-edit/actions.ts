@@ -140,7 +140,6 @@ export async function saveSheetChanges(f: FormData) {
         costUpdates.push({
           id,
           ...(r.courierCost !== undefined ? { courier: Number(r.courierCost) || 0 } : {}),
-          ...(r.collectedAmount !== undefined ? { collected: Number(r.collectedAmount) || 0 } : {}),
           ...(r.courierFee !== undefined ? { deliveryFee: Number(r.courierFee) || 0 } : {}),
           ...(r.codCharge !== undefined ? { codCharge: Number(r.codCharge) || 0 } : {}),
         });

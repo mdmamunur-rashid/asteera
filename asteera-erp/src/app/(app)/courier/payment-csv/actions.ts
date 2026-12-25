@@ -99,8 +99,7 @@ export async function applyCourierSettlement(f: FormData) {
       ...(Number(r.fee) > 0 ? { courier: Number(r.fee), actualCost: true } : {}),
       ...(Number(r.deliveryFee) > 0 ? { deliveryFee: Number(r.deliveryFee), feeEstimated: false } : {}),
       ...(Number(r.codFee) > 0 ? { codCharge: Number(r.codFee) } : {}),
-      ...(Number(r.collected) > 0 ? { collected: Number(r.collected) } : {}),
-    })).filter((x) => x.courier !== undefined || x.deliveryFee !== undefined || x.codCharge !== undefined || x.collected !== undefined));
+    })).filter((x) => x.courier !== undefined || x.deliveryFee !== undefined || x.codCharge !== undefined));
     for (const r of valid) {
       if ((r.nextStatus === "Returned" || r.nextStatus === "Partial Delivery") && Number(r.fee) > 0) await saveReturnCourierCost(Number(r.orderId), Number(r.fee));
     }

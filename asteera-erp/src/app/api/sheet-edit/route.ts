@@ -160,7 +160,6 @@ export async function POST(req: NextRequest) {
           codCharge,
           courierCost,
           courierPayable: 0,
-          collectedAmount: 0,
           courierPaid,
           dupAccepted: 0,
         });
@@ -173,7 +172,7 @@ export async function POST(req: NextRequest) {
     await logRowEvent(s.name, "order sheet (paste)", await snapshotOrders(createdIds), "row created");
     for (const c of await autoCharges(createdIds)) {
       const row = createdRows.find((x) => Number(x.id) === c.id);
-      if (row) Object.assign(row, { codCharge: c.codCharge, courierFee: c.courierFee, courierCost: c.courierCost, collectedAmount: c.collectedAmount, feeEst: c.feeEst });
+      if (row) Object.assign(row, { codCharge: c.codCharge, courierFee: c.courierFee, courierCost: c.courierCost, feeEst: c.feeEst });
     }
     revalidatePath("/sales");
     revalidatePath("/wholesale");
@@ -228,7 +227,6 @@ export async function POST(req: NextRequest) {
       costUpdates.push({
         id,
         ...(r.courierCost !== undefined ? { courier: Number(r.courierCost) || 0 } : {}),
-        ...(r.collectedAmount !== undefined ? { collected: Number(r.collectedAmount) || 0 } : {}),
         ...(r.courierFee !== undefined ? { deliveryFee: Number(r.courierFee) || 0 } : {}),
         ...(r.codCharge !== undefined ? { codCharge: Number(r.codCharge) || 0 } : {}),
       });

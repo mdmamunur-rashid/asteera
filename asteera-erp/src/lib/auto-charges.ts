@@ -5,7 +5,7 @@ import { estimateDeliveryFees } from "./pathao-sync";
 import { getCostMap, markCodChecked, saveOrderCosts } from "./order-costs";
 import type { Snapshot } from "./edit-log";
 
-export type Charge = { id: number; codCharge: number; courierFee: number; courierCost: number; feeEst: number; collectedAmount: number };
+export type Charge = { id: number; codCharge: number; courierFee: number; courierCost: number; feeEst: number };
 
 /** Orders that are new, or whose price / courier changed (or were just returned). A hand-typed COD charge is left alone. */
 export function chargeIds(before: Snapshot, after: Snapshot): number[] {
@@ -26,7 +26,7 @@ export async function getCharges(ids?: number[]): Promise<Charge[]> {
   const costs = await getCostMap();
   return (ids ?? [...costs.keys()]).map((id) => {
     const c = costs.get(id);
-    return { id, codCharge: c?.codCharge ?? 0, courierFee: c?.deliveryFee ?? 0, courierCost: c?.courier ?? 0, collectedAmount: c?.collected ?? 0, feeEst: c?.feeEstimated ? 1 : 0 };
+    return { id, codCharge: c?.codCharge ?? 0, courierFee: c?.deliveryFee ?? 0, courierCost: c?.courier ?? 0, feeEst: c?.feeEstimated ? 1 : 0 };
   });
 }
 

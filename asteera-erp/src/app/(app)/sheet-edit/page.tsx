@@ -110,7 +110,6 @@ export default async function SheetEditPage({
         codCharge: costMap.get(o.id)?.codCharge ?? 0,
         courierCost: costMap.get(o.id)?.courier ?? 0,
         courierPayable: 0, // worked out in the sheet
-        collectedAmount: costMap.get(o.id)?.collected ?? 0,
         ...(customMap.get(o.id) ?? {}),
         courierPaid: o.courierPaid,
         dupAccepted: o.dupAccepted,

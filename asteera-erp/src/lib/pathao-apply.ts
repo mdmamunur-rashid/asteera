@@ -32,7 +32,6 @@ export async function refreshCodForEvent(i: { event: string; consignmentId: stri
   if (i.consignmentId) [{ id } = { id: undefined }] = await db.select({ id: schema.orders.id }).from(schema.orders).where(eq(schema.orders.trackingNo, i.consignmentId)).orderBy(desc(schema.orders.id)).limit(1);
   if (!id && i.merchantOrderId) [{ id } = { id: undefined }] = await db.select({ id: schema.orders.id }).from(schema.orders).where(eq(schema.orders.invoiceNo, i.merchantOrderId)).orderBy(desc(schema.orders.id)).limit(1);
   if (id && i.deliveryFee) await saveOrderCosts([{ id, deliveryFee: i.deliveryFee }]).catch(() => {});
-  if (id && i.collectedAmount) await saveOrderCosts([{ id, collected: i.collectedAmount }]).catch(() => {});
   if (id) await recalcCodCharge(id, i.event, i.collectedAmount);
 }
 
@@ -57,7 +56,6 @@ export async function applyStatusUpdate(i: ApplyInput): Promise<{ result: string
 
   // Every Pathao event refreshes the order's COD charge (collected amount × cod_percentage), whatever the status outcome.
   if (i.isPathao && i.deliveryFee) void saveOrderCosts([{ id: order.id, deliveryFee: i.deliveryFee }]).catch(() => {});
-  if (i.isPathao && i.collectedAmount) void saveOrderCosts([{ id: order.id, collected: i.collectedAmount }]).catch(() => {});
   if (i.isPathao) void recalcCodCharge(order.id, i.event, i.collectedAmount);
 
   let merchant = "";
