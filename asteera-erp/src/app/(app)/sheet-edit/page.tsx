@@ -2,11 +2,13 @@ import Link from "next/link";
 import { asc, desc, eq, inArray, like, ne, or } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { DupOrder } from "@/components/DuplicatesModalClient";
-import OrderSheetClient, { type OrderSheetRow, type SkuCatalogEntry } from "@/components/OrderSheetClient";
+import OrderSheetClient, { type OrderSheetRow, type SheetLayout, type SkuCatalogEntry } from "@/components/OrderSheetClient";
 import SheetGridClient, { type SheetColumn } from "@/components/SheetGridClient";
 import { detectDistrict } from "@/lib/bd-districts";
 import { last10 } from "@/lib/util";
 import { getCostMap } from "@/lib/order-costs";
+import { getCustomCells, SHEET_LAYOUT_KEY } from "@/lib/order-custom";
+import { getSettingsMap } from "@/lib/settings";
 import { acceptDuplicate, bulkOrderAction, deleteOrder } from "../sales/actions";
 import { generateBills, saveSheetChanges } from "./actions";
 
@@ -23,12 +25,19 @@ export default async function SheetEditPage({
 
   if (tab === "orders") {
     // Website orders (status = '') go directly to Order Sheet; unreviewed moderator entries (status = 'New') wait on brand pages until approved
-    const [orders, allItems, costMap] = await Promise.all([
+    const [orders, allItems, costMap, customMap, settingsMap] = await Promise.all([
       db.select().from(schema.orders).where(ne(schema.orders.status, "New")).orderBy(desc(schema.orders.id)).limit(500),
       db.select({ sku: schema.items.sku, name: schema.items.name, size: schema.items.size, salePrice: schema.items.salePrice })
         .from(schema.items).orderBy(asc(schema.items.sku)),
       getCostMap(),
+      getCustomCells(),
+      getSettingsMap(),
     ]);
+    let initialLayout: SheetLayout = { order: [], hidden: [], custom: [] };
+    try {
+      const raw = JSON.parse(settingsMap[SHEET_LAYOUT_KEY] || "{}");
+      initialLayout = { order: Array.isArray(raw.order) ? raw.order : [], hidden: Array.isArray(raw.hidden) ? raw.hidden : [], custom: Array.isArray(raw.custom) ? raw.custom : [] };
+    } catch { /* default layout */ }
 
     const orderIds = orders.map((o) => o.id);
     const lines = orderIds.length > 0
@@ -85,7 +94,10 @@ export default async function SheetEditPage({
         invoiceNo: o.invoiceNo,
         trackingNo: o.trackingNo,
         billDate: o.billDate,
+        courierFee: costMap.get(o.id)?.deliveryFee ?? 0,
+        codCharge: costMap.get(o.id)?.codCharge ?? 0,
         courierCost: costMap.get(o.id)?.courier ?? 0,
+        ...(customMap.get(o.id) ?? {}),
         courierPaid: o.courierPaid,
         dupAccepted: o.dupAccepted,
       };
@@ -147,6 +159,7 @@ export default async function SheetEditPage({
         {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
         <OrderSheetClient
           initialRows={initialRows}
+          initialLayout={initialLayout}
           skuCatalog={skuCatalog}
           dupOrdersByPhone10={dupOrdersByPhone10}
           saveAction={saveSheetChanges}

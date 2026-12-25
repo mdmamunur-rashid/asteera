@@ -39,9 +39,13 @@ export type OrderSheetRow = {
   invoiceNo: string;
   trackingNo: string;
   billDate: string;
+  courierFee: number;
+  codCharge: number;
   courierCost: number;
   courierPaid: number;
   dupAccepted: number;
+  /** Values of user-created blank columns. */
+  [custom: `custom_${string}`]: string | number;
 };
 
 type ColDef = {
@@ -53,7 +57,7 @@ type ColDef = {
   stickyLeft?: number;
 };
 
-const COLUMNS: ColDef[] = [
+export const BASE_COLUMNS: ColDef[] = [
   { key: "queryNo", label: "Query No", width: 82, stickyLeft: 36 },
   { key: "websiteOrderNo", label: "Website Order No", width: 120, stickyLeft: 118 },
   { key: "initiateBy", label: "Initiate By", width: 100 },
@@ -79,9 +83,44 @@ const COLUMNS: ColDef[] = [
   { key: "invoiceNo", label: "Order Invoice No.", width: 130 },
   { key: "trackingNo", label: "Courier Tracking No", width: 135 },
   { key: "billDate", label: "Bill Date", type: "date", width: 120 },
+  { key: "courierFee", label: "Pathao Delivery Fee", type: "number", width: 120 },
+  { key: "codCharge", label: "COD Charge", type: "number", width: 95 },
   { key: "courierCost", label: "Courier Cost", type: "number", width: 95 },
   { key: "courierPaid", label: "Courier Paid", type: "number", width: 95 },
 ];
+
+/** Which columns the sheet shows, in what order, and which are hidden / user-created. Shared by everyone. */
+export type SheetLayout = { order: string[]; hidden: string[]; custom: { key: string; label: string }[] };
+
+function resolveColumns(layout: SheetLayout): { visible: ColDef[]; hidden: ColDef[]; all: ColDef[] } {
+  const customDefs: ColDef[] = layout.custom.map((c) => ({ key: c.key as keyof OrderSheetRow, label: c.label, width: 140 }));
+  const known = new Map<string, ColDef>([...BASE_COLUMNS, ...customDefs].map((c) => [String(c.key), c]));
+  const order: string[] = layout.order.filter((k, i, a) => known.has(k) && a.indexOf(k) === i);
+  // Base columns missing from the saved order (never saved, or newly added by an update) go after their default predecessor.
+  BASE_COLUMNS.forEach((b, i) => {
+    const k = String(b.key);
+    if (order.includes(k)) return;
+    let at = 0;
+    for (let j = i - 1; j >= 0; j--) {
+      const pos = order.indexOf(String(BASE_COLUMNS[j].key));
+      if (pos >= 0) { at = pos + 1; break; }
+    }
+    order.splice(at, 0, k);
+  });
+  for (const c of customDefs) if (!order.includes(String(c.key))) order.push(String(c.key));
+  const hiddenSet = new Set(layout.hidden);
+  const all = order.map((k) => known.get(k)!);
+  const visible = all.filter((c) => !hiddenSet.has(String(c.key)));
+  // The first two visible columns stay pinned to the left (row-number cell is 36px wide).
+  let left = 36;
+  const pinned = visible.map((c, i) => {
+    const { stickyLeft: _drop, ...rest } = c;
+    void _drop;
+    if (i < 2) { const col: ColDef = { ...rest, stickyLeft: left }; left += c.width; return col; }
+    return rest as ColDef;
+  });
+  return { visible: pinned, hidden: all.filter((c) => hiddenSet.has(String(c.key))), all };
+}
 
 type SelRange = { r1: number; c1: number; r2: number; c2: number };
 
@@ -133,6 +172,7 @@ const HEADER_ALIASES: Record<string, keyof OrderSheetRow> = {
   "bill date": "billDate",
   "courier paid": "courierPaid",
   "courier cost": "courierCost", "courier charge": "courierCost",
+  "pathao delivery fee": "courierFee", "delivery fee": "courierFee", "cod charge": "codCharge",
 };
 
 function parseDelimitedText(text: string): string[][] {
@@ -160,7 +200,7 @@ function parseDelimitedText(text: string): string[][] {
   return rows.filter((r) => r.some((cell) => cell.trim() !== ""));
 }
 
-function parsePastedAppendRows(rawText: string, defaultPageName: string): Partial<OrderSheetRow>[] {
+function parsePastedAppendRows(rawText: string, defaultPageName: string, columns: ColDef[]): Partial<OrderSheetRow>[] {
   const grid = parseDelimitedText(rawText);
   if (grid.length === 0) return [];
 
@@ -170,7 +210,7 @@ function parsePastedAppendRows(rawText: string, defaultPageName: string): Partia
   const hasHeader = headerMatches >= 2;
   const colKeys: (keyof OrderSheetRow | null)[] = hasHeader
     ? firstMapped
-    : COLUMNS.map((c) => c.key);
+    : columns.map((c) => c.key);
   const dataRows = hasHeader ? grid.slice(1) : grid;
 
   return dataRows.map((cells) => {
@@ -180,7 +220,7 @@ function parsePastedAppendRows(rawText: string, defaultPageName: string): Partia
       if (!key) return;
       const val = rawCell.trim();
       if (key === "phone") obj[key] = normalizePhonePaste(val);
-      else if (key === "total" || key === "deliveryCharge" || key === "paid" || key === "discount" || key === "courierPaid" || key === "courierCost") {
+      else if (key === "total" || key === "deliveryCharge" || key === "paid" || key === "discount" || key === "courierPaid" || key === "courierCost" || key === "courierFee" || key === "codCharge") {
         const n = Number(val.replace(/[^\d.-]/g, ""));
         if (val !== "" && Number.isFinite(n)) obj[key] = n;
       } else {
@@ -198,6 +238,7 @@ function parsePastedAppendRows(rawText: string, defaultPageName: string): Partia
 }
 
 type RowViewProps = {
+  columns: ColDef[];
   r: OrderSheetRow;
   idx: number;
   dirty: boolean;
@@ -224,6 +265,7 @@ type RowViewProps = {
 };
 
 const OrderSheetRowView = React.memo(function OrderSheetRowView({
+  columns,
   r,
   idx,
   dirty,
@@ -256,7 +298,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
       <td style={{ position: "sticky", left: 0, zIndex: 2, background: rowBg, textAlign: "center", padding: 0, height: 30, borderRight: "1px solid #d1d5db", borderBottom: "1px solid #d1d5db" }}>
         <input type="checkbox" checked={checked} onChange={() => onToggleCheck(r.id)} />
       </td>
-      {COLUMNS.map((c, cIdx) => {
+      {columns.map((c, cIdx) => {
         const stickyStyle = c.stickyLeft !== undefined
           ? { position: "sticky" as const, left: c.stickyLeft, zIndex: 2, background: rowBg }
           : {};
@@ -441,6 +483,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
 
 export default function OrderSheetClient({
   initialRows,
+  initialLayout,
   skuCatalog,
   dupOrdersByPhone10,
   saveAction,
@@ -449,6 +492,7 @@ export default function OrderSheetClient({
   deleteAction,
 }: {
   initialRows: OrderSheetRow[];
+  initialLayout: SheetLayout;
   skuCatalog: SkuCatalogEntry[];
   dupOrdersByPhone10: Record<string, DupOrder[]>;
   saveAction: (f: FormData) => Promise<void>;
@@ -457,6 +501,13 @@ export default function OrderSheetClient({
   deleteAction: (f: FormData) => Promise<void>;
 }) {
   const [rows, setRows] = useState<OrderSheetRow[]>(initialRows);
+  const [layout, setLayout] = useState<SheetLayout>(initialLayout);
+  const [colMenuOpen, setColMenuOpen] = useState(false);
+  const [newColName, setNewColName] = useState("");
+  const [colPick, setColPick] = useState("__new__");
+  const [colBefore, setColBefore] = useState("__end__");
+  // Visible columns drive everything in the grid (selection, paste, fill, export); hidden ones are kept for re-adding.
+  const { visible: COLUMNS, hidden: hiddenCols, all: allCols } = useMemo(() => resolveColumns(layout), [layout]);
   const [undoStack, setUndoStack] = useState<{ rows: OrderSheetRow[]; dirty: number[] }[]>([]);
   const [dirtyIds, setDirtyIds] = useState<Set<number>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -479,6 +530,29 @@ export default function OrderSheetClient({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
   const savingInFlightRef = useRef(false);
+
+  const saveLayout = useCallback((next: SheetLayout) => {
+    setLayout(next);
+    setSel(null);
+    setEditing(null);
+    void fetch("/api/sheet-layout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) }).catch(() => {});
+  }, []);
+
+  const fullOrder = useCallback(() => allCols.map((c) => String(c.key)), [allCols]);
+
+  const hideColumn = useCallback((key: string) => {
+    if (COLUMNS.length <= 1) return;
+    saveLayout({ ...layout, order: fullOrder(), hidden: [...new Set([...layout.hidden, key])] });
+  }, [COLUMNS.length, layout, fullOrder, saveLayout]);
+
+  /** Re-adds a hidden column, or creates a new blank one, before the chosen column (or at the end). */
+  const addColumn = useCallback((key: string, before: string, label?: string) => {
+    let order = fullOrder().filter((k) => k !== key);
+    const at = before === "__end__" ? -1 : order.indexOf(before);
+    if (at < 0) order.push(key); else order.splice(at, 0, key);
+    const custom = label ? [...layout.custom, { key, label }] : layout.custom;
+    saveLayout({ order, hidden: layout.hidden.filter((k) => k !== key), custom });
+  }, [fullOrder, layout, saveLayout]);
 
   const skuMap = useMemo(() => {
     const m = new Map<string, SkuCatalogEntry>();
@@ -695,7 +769,7 @@ export default function OrderSheetClient({
     }
     window.addEventListener("mouseup", onMouseUp);
     return () => window.removeEventListener("mouseup", onMouseUp);
-  }, [fillTargetR, sel, visibleRows, applyBatchUpdates]);
+  }, [fillTargetR, sel, visibleRows, applyBatchUpdates, COLUMNS]);
 
   // Auto-scroll left/right/up/down while drag-selecting or fill-dragging near/outside table edges
   useEffect(() => {
@@ -982,7 +1056,7 @@ export default function OrderSheetClient({
   }
 
   const changedRows = useMemo(() => rows.filter((r) => dirtyIds.has(r.id)), [rows, dirtyIds]);
-  const parsedPasteRows = useMemo(() => parsePastedAppendRows(pasteText, pasteDefaultPage), [pasteText, pasteDefaultPage]);
+  const parsedPasteRows = useMemo(() => parsePastedAppendRows(pasteText, pasteDefaultPage, COLUMNS), [pasteText, pasteDefaultPage, COLUMNS]);
   void saveAction;
 
   async function handleAppendPastedRows() {
@@ -1156,6 +1230,65 @@ export default function OrderSheetClient({
         </div>
       </div>
 
+      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 4, flexWrap: "wrap", margin: "0 0 4px", position: "relative" }}>
+        {hiddenCols.map((c) => (
+          <button
+            key={String(c.key)}
+            type="button"
+            title="Add this column back"
+            onClick={() => addColumn(String(c.key), allCols.slice(allCols.findIndex((x) => x.key === c.key) + 1).find((x) => !layout.hidden.includes(String(x.key)))?.key as string ?? "__end__")}
+            style={{ border: "1px dashed #94a3b8", background: "#f8fafc", color: "#475569", borderRadius: 4, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}
+          >+ {c.label}</button>
+        ))}
+        <button
+          type="button"
+          title="Add a blank column or restore a hidden one at any position"
+          onClick={() => setColMenuOpen((v) => !v)}
+          style={{ border: "1px solid #94a3b8", background: "#fff", borderRadius: 4, fontSize: 11, padding: "1px 8px", cursor: "pointer", fontWeight: 600 }}
+        >＋ Column</button>
+        {colMenuOpen && (
+          <div style={{ position: "absolute", top: 24, right: 0, zIndex: 30, width: 280, background: "#fff", border: "1px solid #cbd5e1", borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,.15)", padding: 12, display: "flex", flexDirection: "column", gap: 8, fontSize: 12 }}>
+            <label>Column
+              <select value={colPick} onChange={(e) => setColPick(e.target.value)} style={{ width: "100%", padding: "4px 6px" }}>
+                <option value="__new__">New blank column…</option>
+                {hiddenCols.map((c) => <option key={String(c.key)} value={String(c.key)}>Restore: {c.label}</option>)}
+              </select>
+            </label>
+            {colPick === "__new__" && (
+              <label>Column name
+                <input value={newColName} onChange={(e) => setNewColName(e.target.value)} placeholder="e.g. Packed by" style={{ width: "100%", padding: "4px 6px" }} />
+              </label>
+            )}
+            <label>Insert before
+              <select value={colBefore} onChange={(e) => setColBefore(e.target.value)} style={{ width: "100%", padding: "4px 6px" }}>
+                {COLUMNS.map((c) => <option key={String(c.key)} value={String(c.key)}>{c.label}</option>)}
+                <option value="__end__">At the end</option>
+              </select>
+            </label>
+            <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+              <button type="button" className="btn secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setColMenuOpen(false)}>Close</button>
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: "4px 10px", fontSize: 12 }}
+                disabled={colPick === "__new__" && !newColName.trim()}
+                onClick={() => {
+                  if (colPick === "__new__") {
+                    const key = `custom_${Date.now().toString(36)}`;
+                    addColumn(key, colBefore, newColName.trim().slice(0, 60));
+                    setNewColName("");
+                  } else {
+                    addColumn(colPick, colBefore);
+                    setColPick("__new__");
+                  }
+                  setColMenuOpen(false);
+                }}
+              >Add column</button>
+            </div>
+          </div>
+        )}
+      </div>
+
       <div
         ref={scrollContainerRef}
         className="card"
@@ -1184,6 +1317,13 @@ export default function OrderSheetClient({
                   }}
                 >
                   {c.label}
+                  <button
+                    type="button"
+                    title="Hide this column (it can be added back from the top right)"
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={() => hideColumn(String(c.key))}
+                    style={{ marginLeft: 6, border: "none", background: "transparent", color: "#94a3b8", cursor: "pointer", fontSize: 12, lineHeight: 1, padding: 0 }}
+                  >×</button>
                 </th>
               ))}
             </tr>
@@ -1236,6 +1376,7 @@ export default function OrderSheetClient({
               return (
                 <OrderSheetRowView
                   key={r.id}
+                  columns={COLUMNS}
                   r={r}
                   idx={idx}
                   dirty={dirtyIds.has(r.id)}

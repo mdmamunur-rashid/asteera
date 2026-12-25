@@ -6,7 +6,8 @@ import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { normalizeLogoUrl } from "@/lib/settings";
 import { ALL_STATUSES, str } from "@/lib/util";
-import { saveCourierCosts } from "@/lib/order-costs";
+import { saveOrderCosts } from "@/lib/order-costs";
+import { saveCustomCellsFromRows } from "@/lib/order-custom";
 
 function bdToday(): string {
   return new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
@@ -89,7 +90,8 @@ export async function saveSheetChanges(f: FormData) {
     });
     revalidatePath("/inventory");
   } else if (tab === "orders") {
-    const costUpdates: { id: number; cost: number }[] = [];
+    const costUpdates: { id: number; courier?: number; deliveryFee?: number; codCharge?: number }[] = [];
+    const customUpdates: { id: number; row: Record<string, unknown> }[] = [];
     await db.transaction(async (tx) => {
       for (const r of rows) {
         const id = Number(r.id);
@@ -122,10 +124,17 @@ export async function saveSheetChanges(f: FormData) {
           billDate: String(r.billDate ?? "").slice(0, 10),
           courierPaid: Number(r.courierPaid) || 0,
         }).where(eq(schema.orders.id, id));
-        if (r.courierCost !== undefined) costUpdates.push({ id, cost: Number(r.courierCost) || 0 });
+        costUpdates.push({
+          id,
+          ...(r.courierCost !== undefined ? { courier: Number(r.courierCost) || 0 } : {}),
+          ...(r.courierFee !== undefined ? { deliveryFee: Number(r.courierFee) || 0 } : {}),
+          ...(r.codCharge !== undefined ? { codCharge: Number(r.codCharge) || 0 } : {}),
+        });
+        customUpdates.push({ id, row: r });
       }
     });
-    await saveCourierCosts(costUpdates).catch(() => {});
+    await saveOrderCosts(costUpdates).catch(() => {});
+    await saveCustomCellsFromRows(customUpdates).catch(() => {});
     revalidatePath("/sales");
     revalidatePath("/wholesale");
   } else if (tab === "purchases") {

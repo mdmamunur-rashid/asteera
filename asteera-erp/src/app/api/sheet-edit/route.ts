@@ -5,7 +5,8 @@ import { db, schema } from "@/db";
 import { getSession } from "@/lib/auth";
 import { detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, today } from "@/lib/util";
-import { saveCourierCosts } from "@/lib/order-costs";
+import { saveOrderCosts } from "@/lib/order-costs";
+import { saveCustomCellsFromRows } from "@/lib/order-custom";
 
 const MONTHS: Record<string, string> = {
   jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
@@ -60,7 +61,8 @@ export async function POST(req: NextRequest) {
     const allItems = await db.select().from(schema.items);
     const itemBySku = new Map(allItems.map((i) => [i.sku.trim().toLowerCase(), i]));
     const createdRows: Record<string, unknown>[] = [];
-    const costsToSave: { id: number; cost: number }[] = [];
+    const costsToSave: { id: number; courier?: number; deliveryFee?: number; codCharge?: number }[] = [];
+    const customToSave: { id: number; row: Record<string, unknown> }[] = [];
     const fallbackDate = today();
 
     await db.transaction(async (tx) => {
@@ -96,6 +98,8 @@ export async function POST(req: NextRequest) {
         const trackingNo = String(r.trackingNo ?? "").trim().slice(0, 80);
         const courierPaid = Math.max(0, parseNum(r.courierPaid));
         const courierCost = Math.max(0, parseNum(r.courierCost));
+        const courierFee = Math.max(0, parseNum(r.courierFee));
+        const codCharge = Math.max(0, parseNum(r.codCharge));
 
         const [inserted] = await tx.insert(schema.orders).values({
           invoiceNo, date, customerName, phone, address, pageName, status, paymentMode,
@@ -103,7 +107,8 @@ export async function POST(req: NextRequest) {
           queryNo, websiteOrderNo, initiateBy, productNameList, productSku, productQty,
           size, district, billDate, courierPaid,
         }).returning({ id: schema.orders.id });
-        if (courierCost > 0) costsToSave.push({ id: inserted.id, cost: courierCost });
+        if (courierCost > 0 || courierFee > 0 || codCharge > 0) costsToSave.push({ id: inserted.id, courier: courierCost, deliveryFee: courierFee, codCharge });
+        customToSave.push({ id: inserted.id, row: r });
 
         if (productSku) {
           const skus = productSku.split(/[,/]+/).map((x) => x.trim()).filter(Boolean);
@@ -148,6 +153,8 @@ export async function POST(req: NextRequest) {
           invoiceNo,
           trackingNo,
           billDate,
+          courierFee,
+          codCharge,
           courierCost,
           courierPaid,
           dupAccepted: 0,
@@ -155,7 +162,8 @@ export async function POST(req: NextRequest) {
       }
     });
 
-    await saveCourierCosts(costsToSave).catch(() => {});
+    await saveOrderCosts(costsToSave).catch(() => {});
+    await saveCustomCellsFromRows(customToSave).catch(() => {});
     revalidatePath("/sales");
     revalidatePath("/wholesale");
     revalidatePath("/sheet-edit");
@@ -170,7 +178,8 @@ export async function POST(req: NextRequest) {
   }
 
   const savedIds: number[] = [];
-  const costUpdates: { id: number; cost: number }[] = [];
+  const costUpdates: { id: number; courier?: number; deliveryFee?: number; codCharge?: number }[] = [];
+  const customUpdates: { id: number; row: Record<string, unknown> }[] = [];
   await db.transaction(async (tx) => {
     for (const r of rows) {
       const id = Number(r.id);
@@ -204,10 +213,17 @@ export async function POST(req: NextRequest) {
         courierPaid: Number(r.courierPaid) || 0,
       }).where(eq(schema.orders.id, id));
       savedIds.push(id);
-      if (r.courierCost !== undefined) costUpdates.push({ id, cost: Number(r.courierCost) || 0 });
+      costUpdates.push({
+        id,
+        ...(r.courierCost !== undefined ? { courier: Number(r.courierCost) || 0 } : {}),
+        ...(r.courierFee !== undefined ? { deliveryFee: Number(r.courierFee) || 0 } : {}),
+        ...(r.codCharge !== undefined ? { codCharge: Number(r.codCharge) || 0 } : {}),
+      });
+      customUpdates.push({ id, row: r });
     }
   });
-  await saveCourierCosts(costUpdates).catch(() => {});
+  await saveOrderCosts(costUpdates).catch(() => {});
+  await saveCustomCellsFromRows(customUpdates).catch(() => {});
 
   revalidatePath("/sales");
   revalidatePath("/wholesale");
