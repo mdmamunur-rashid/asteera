@@ -185,6 +185,32 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       {/* 4. Courier & SMS Credentials */}
       <SettingsSection icon="🚚" title="Courier (Steadfast / Pathao) & SMS" desc="API keys, default store ID, webhook secret, SMS">
+        <div style={{ background: "var(--surface-subtle)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", marginBottom: 14, fontSize: 13 }}>
+          <b>Pathao per page:</b> the fields below are the <b>default</b>, used only when a page has no Pathao details of its own.
+          Each page&apos;s own Store ID and Pathao login are edited in <b>Pages, Logos &amp; Brandings</b>.
+          <div style={{ overflowX: "auto", marginTop: 8 }}>
+            <table style={{ fontSize: 13 }}>
+              <thead><tr><th>Page</th><th>Store ID used</th><th>Pathao login</th></tr></thead>
+              <tbody>
+                {brands.map((b) => {
+                  const own = String(b.pathaoStoreId ?? "").trim();
+                  const hasLogin = Boolean(b.pathaoClientId && b.pathaoClientSecret && b.pathaoUsername && b.pathaoPassword);
+                  const dup = Boolean(own) && brands.some((o) => o.id !== b.id && String(o.pathaoStoreId ?? "").trim() === own);
+                  return (
+                    <tr key={b.id}>
+                      <td><b>{b.name}</b></td>
+                      <td>
+                        {own ? own : <span style={{ color: "var(--muted)" }}>{cfg.pathao_store_id || "—"} (default)</span>}
+                        {dup && <span className="badge bad" style={{ marginLeft: 6 }}>Same as another page</span>}
+                      </td>
+                      <td><span className={`badge ${hasLogin ? "ok" : "warn"}`}>{hasLogin ? "Own login" : "Uses default login"}</span></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
         <form action={saveIntegrations} className="form">
           <label>Steadfast API Key<input name="steadfast_api_key" defaultValue={cfg.steadfast_api_key ?? ""} type="password" /></label>
           <label>Steadfast Secret Key<input name="steadfast_secret_key" defaultValue={cfg.steadfast_secret_key ?? ""} type="password" /></label>
