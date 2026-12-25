@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth";
-import { syncAllPathao, syncPathaoOrder } from "@/lib/pathao-sync";
+import { backfillDeliveryFees, syncAllPathao, syncPathaoOrder } from "@/lib/pathao-sync";
 import { backfillCodCharges } from "@/lib/pathao-cost";
 import { clearOrderLoc, saveOrderLoc, type OrderLoc } from "@/lib/pathao-loc";
 
@@ -40,6 +40,8 @@ export async function backfillCodChargesAction(f: FormData) {
   let msg = "";
   try {
     const r = await backfillCodCharges(20000);
+    const d = await backfillDeliveryFees(150);
+    msg = `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped). Delivery fees: ${d.filled} filled of ${d.checked} checked${d.failed ? `, ${d.failed} failed` : ""}${d.sample ? ` (${d.sample})` : ""}.`;
   } catch (e) {
     redirect(withMsg(back(f, "/sales"), "error", e instanceof Error ? e.message : "Could not fill COD charges"));
   }
@@ -66,7 +68,8 @@ export async function backfillCodChargesInline(): Promise<{ ok: boolean; message
   await requireSession();
   try {
     const r = await backfillCodCharges(20000);
-    return { ok: true, message: `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped).` };
+    const d = await backfillDeliveryFees(150);
+    return { ok: true, message: `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped). Delivery fees: ${d.filled} filled of ${d.checked} checked${d.failed ? `, ${d.failed} failed` : ""}${d.sample ? ` (${d.sample})` : ""}.` };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Could not fill COD charges" };
   }

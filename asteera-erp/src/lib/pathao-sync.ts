@@ -5,6 +5,9 @@ import { pathaoRequest } from "./integrations";
 import { applyStatusUpdate } from "./pathao-apply";
 import { LEGACY_EVENT_STATUS, PATHAO_EVENT_STATUS, FINAL_STATUSES, pathaoStatusToEvent } from "./pathao-webhook";
 import { IN_COURIER_STATUSES } from "./util";
+import { getCostMap, saveOrderCosts } from "./order-costs";
+
+const feeOf = (d: Record<string, unknown>) => Number(d.delivery_fee ?? d.delivery_charge ?? 0) || 0;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -27,6 +30,8 @@ export async function syncPathaoOrder(orderId: number, cfgIn?: Record<string, st
   const raw = String(data.order_status_slug ?? data.order_status ?? "");
   const event = pathaoStatusToEvent(raw);
   if (!event) return { ok: false, changed: false, message: `${o.invoiceNo}: unrecognised Pathao status "${raw}"` };
+  const fee = feeOf(data);
+  if (fee > 0) await saveOrderCosts([{ id: o.id, deliveryFee: fee }]).catch(() => {});
   const nextStatus = PATHAO_EVENT_STATUS[event] ?? LEGACY_EVENT_STATUS[event];
   if (!nextStatus) return { ok: false, changed: false, message: `${o.invoiceNo}: Pathao status "${raw}" does not map to an order status` };
 
@@ -39,6 +44,26 @@ export async function syncPathaoOrder(orderId: number, cfgIn?: Record<string, st
 }
 
 /** Syncs every Pathao order that is still open (not delivered/returned/cancelled). One at a time, with a short pause. */
+/** Fetches Pathao's delivery fee for existing orders that have none saved yet (orders dispatched before fees were recorded). */
+export async function backfillDeliveryFees(limit = 150): Promise<{ checked: number; filled: number; failed: number; sample: string }> {
+  const rows = await db.select({ id: schema.orders.id, pageName: schema.orders.pageName, trackingNo: schema.orders.trackingNo })
+    .from(schema.orders).where(and(eq(schema.orders.courier, "Pathao"), ne(schema.orders.trackingNo, ""))).orderBy(desc(schema.orders.id));
+  const costs = await getCostMap();
+  const todo = rows.filter((r) => !((costs.get(r.id)?.deliveryFee ?? 0) > 0)).slice(0, limit);
+  let filled = 0, failed = 0, sample = "";
+  for (const r of todo) {
+    const res = await pathaoRequest(r.pageName, "GET", `/aladdin/api/v1/orders/${encodeURIComponent((r.trackingNo || "").trim())}/info`);
+    if (!res.ok) { failed++; sample ||= res.message; }
+    else {
+      const fee = feeOf((res.json.data ?? {}) as Record<string, unknown>);
+      if (fee > 0) { await saveOrderCosts([{ id: r.id, deliveryFee: fee }]); filled++; }
+      else sample ||= "Pathao order info did not include a delivery fee";
+    }
+    await sleep(200);
+  }
+  return { checked: todo.length, filled, failed, sample };
+}
+
 export async function syncAllPathao(limit = 60): Promise<{ checked: number; changed: number; failed: number; samples: string[] }> {
   const rows = await db.select({ id: schema.orders.id }).from(schema.orders)
     .where(and(eq(schema.orders.courier, "Pathao"), ne(schema.orders.trackingNo, ""), inArray(schema.orders.status, IN_COURIER_STATUSES), notInArray(schema.orders.status, FINAL_STATUSES)))
