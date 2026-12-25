@@ -7,7 +7,7 @@ import { canAccess, requireSession } from "@/lib/auth";
 import { normalizeLogoUrl, setSetting } from "@/lib/settings";
 import { syncFromGoogleSheets } from "@/lib/sheets-sync";
 import { ORDER_STATUSES, str } from "@/lib/util";
-import { V2_HOST_KEY, v2RefreshKey } from "@/lib/pathao-v2";
+import { V2_DEFAULT_HOST, V2_HOST_KEY, v2RefreshKey } from "@/lib/pathao-v2";
 import { PATHAO_EVENTS, SAME_AS_PATHAO, webhookMapKey, webhookOffKey } from "@/lib/pathao-webhook";
 
 async function requireSettingsAccess() {
@@ -167,7 +167,7 @@ export async function saveWebhookEvents(f: FormData) {
 
 export async function savePathaoV2(f: FormData) {
   await requireSettingsAccess();
-  await setSetting(V2_HOST_KEY, str(f, "v2_host").replace(/\/+$/, ""));
+  await setSetting(V2_HOST_KEY, str(f, "v2_host").replace(/\/+$/, "") || V2_DEFAULT_HOST);
   for (const [k, v] of f.entries()) {
     const m = /^rt_(\d+)$/.exec(k);
     const val = String(v ?? "").trim();

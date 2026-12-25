@@ -6,6 +6,8 @@ import { getBrandByName, getBrandings, getSettingsMap, setSetting } from "./sett
  * is saved straight away. Without a v2 key everything keeps using v1.
  */
 export const V2_HOST_KEY = "pathao_v2_host";
+export const V2_DEFAULT_HOST = "https://courier-api.pathao.com"; // live host from the Pathao v2 docs (sandbox: courier-api-sandbox.pathao.com)
+const hostOf = (cfg: Record<string, string>) => (cfg[V2_HOST_KEY] || V2_DEFAULT_HOST).trim().replace(/\/+$/, "");
 export const v2RefreshKey = (brandId: number) => `pathao_v2_refresh_${brandId}`;
 const v2AccessKey = (brandId: number) => `pathao_v2_access_${brandId}`;
 
@@ -46,13 +48,13 @@ async function getToken(brandId: number, host: string, cfg: Record<string, strin
 export async function hasV2(pageName: string): Promise<boolean> {
   const cfg = await getSettingsMap();
   const brand = await getBrandByName(pageName);
-  return Boolean((cfg[V2_HOST_KEY] || "").trim() && (cfg[v2RefreshKey(brand.id)] || "").trim());
+  return Boolean((cfg[v2RefreshKey(brand.id)] || "").trim());
 }
 
 export async function pathaoV2Request(pageName: string, method: "GET" | "POST", path: string, body?: unknown | ((storeId: number) => unknown)): Promise<V2Result> {
   const cfg = await getSettingsMap();
   const brand = await getBrandByName(pageName);
-  const host = (cfg[V2_HOST_KEY] || "").trim().replace(/\/+$/, "");
+  const host = hostOf(cfg);
   const storeId = Number(brand.pathaoStoreId || cfg.pathao_store_id || process.env.PATHAO_STORE_ID || 0);
   const fail = (message: string): V2Result => ({ ok: false, status: 0, json: {}, message, storeId });
   if (!host) return fail("Pathao v2 host is not set in Settings.");

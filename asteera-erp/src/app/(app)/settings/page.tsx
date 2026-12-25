@@ -6,7 +6,7 @@ import LogoUrlInput from "@/components/LogoUrlInput";
 import { PATHAO_EVENTS, SAME_AS_PATHAO, WEBHOOK_LOG_KEY, parseOffEvents, parseStatusMap, parseWebhookLog, webhookMapKey, webhookOffKey } from "@/lib/pathao-webhook";
 import { ORDER_STATUSES, PATHAO_STAGE_STATUS } from "@/lib/util";
 import SignatureInput from "@/components/SignatureInput";
-import { V2_HOST_KEY, v2RefreshKey } from "@/lib/pathao-v2";
+import { V2_DEFAULT_HOST, V2_HOST_KEY, v2RefreshKey } from "@/lib/pathao-v2";
 import SettingsSection from "@/components/SettingsSection";
 import {
   deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, resetStockLedgerSuppliers, runSheetSync,
@@ -240,13 +240,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </SettingsSection>
 
       {/* 4b. Pathao webhook: which events update order status, per merchant */}
-      <SettingsSection icon="⚡" title="Pathao API v2 (optional)" desc="Faster status sync (1000 orders per call) and delivery price by address" badge={<span className={`badge ${cfg[V2_HOST_KEY] ? "ok" : ""}`}>{cfg[V2_HOST_KEY] ? "Host set" : "Not set"}</span>}>
+      <SettingsSection icon="⚡" title="Pathao API v2 (optional)" desc="Faster status sync (1000 orders per call) and delivery price by address" badge={<span className={`badge ${brands.some((b) => cfg[v2RefreshKey(b.id)]) ? "ok" : ""}`}>{brands.filter((b) => cfg[v2RefreshKey(b.id)]).length} of {brands.length} pages on v2</span>}>
         <p style={{ color: "var(--muted)", fontSize: 13, marginTop: 0 }}>
-          Create a v2 key in the Pathao merchant panel for each page and paste its <b>refresh token</b> here, with the v2 host from the docs (the value used as <code>{`{{host}}`}</code>).
+          Create a v2 key in the Pathao merchant panel for each page and paste its <b>refresh token</b> here, The host is already filled with Pathao&apos;s live v2 host.
           Pages without a token keep using v1. Each refresh replaces the token automatically, so paste it only once.
         </p>
         <form action={savePathaoV2} className="form">
-          <label>v2 host<input name="v2_host" defaultValue={cfg[V2_HOST_KEY] ?? ""} placeholder="https://…" /></label>
+          <label>v2 host<input name="v2_host" defaultValue={cfg[V2_HOST_KEY] || V2_DEFAULT_HOST} placeholder={V2_DEFAULT_HOST} /></label>
           {brands.map((b) => (
             <div key={b.id} style={{ display: "grid", gridTemplateColumns: "140px 1fr auto", gap: 8, alignItems: "center" }}>
               <b>{b.name}</b>
