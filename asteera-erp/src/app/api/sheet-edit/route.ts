@@ -7,6 +7,7 @@ import { detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, today } from "@/lib/util";
 import { saveOrderCosts } from "@/lib/order-costs";
 import { saveCustomCellsFromRows } from "@/lib/order-custom";
+import { saveFormulasFromRows } from "@/lib/order-formulas";
 import { logDiff, logRowEvent, snapshotOrders } from "@/lib/edit-log";
 
 const MONTHS: Record<string, string> = {
@@ -227,6 +228,7 @@ export async function POST(req: NextRequest) {
   });
   await saveOrderCosts(costUpdates).catch(() => {});
   await saveCustomCellsFromRows(customUpdates).catch(() => {});
+  await saveFormulasFromRows(customUpdates).catch(() => {});
   await logDiff(s.name, "order sheet", beforeSnap, await snapshotOrders(savedIds));
 
   revalidatePath("/sales");

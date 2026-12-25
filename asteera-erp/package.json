@@ -17,9 +17,10 @@
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "drizzle-orm": "^0.44.0",
+    "fast-formula-parser": "^1.0.19",
     "jose": "^5.9.6",
-    "postgres": "^3.4.5",
     "next": "^15.1.0",
+    "postgres": "^3.4.5",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

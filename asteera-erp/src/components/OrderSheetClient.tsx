@@ -5,6 +5,9 @@ import type { DupOrder } from "@/components/DuplicatesModalClient";
 import { BD_DISTRICTS, detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
 import HistoryRestoreButton from "@/components/HistoryRestoreButton";
+import FormulaBar from "@/components/FormulaBar";
+import { a1ToStable, colLetter, stableToA1 } from "@/lib/formula-refs";
+import { evaluateFormulas, type FormulaMap } from "@/lib/sheet-formulas";
 import { backfillCodChargesInline, syncAllPathaoInline } from "@/app/(app)/sales/pathao-actions";
 
 export type SkuCatalogEntry = {
@@ -263,6 +266,11 @@ type RowViewProps = {
   onStartFill: (e: React.MouseEvent, idx: number) => void;
   onOpenDup: (p10: string) => void;
   onUpdateCell: (id: number, key: keyof OrderSheetRow, val: string | number) => void;
+  onCommitText: (id: number, key: keyof OrderSheetRow, text: string) => void;
+  rowFormulas?: Record<string, string>;
+  rowErrors?: Record<string, string>;
+  toA1: (stable: string) => string;
+  rowNo: number;
   onStopEdit: (moveRowDelta?: number) => void;
   selMinRFlag: boolean;
   selMaxRFlag: boolean;
@@ -291,6 +299,11 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
   onStartFill,
   onOpenDup,
   onUpdateCell,
+  onCommitText,
+  rowFormulas,
+  rowErrors,
+  toA1,
+  rowNo,
   onStopEdit,
   selMinRFlag,
   selMaxRFlag,
@@ -302,6 +315,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
     <tr style={{ background: rowBg }}>
       <td style={{ position: "sticky", left: 0, zIndex: 2, background: rowBg, textAlign: "center", padding: 0, height: 30, borderRight: "1px solid #d1d5db", borderBottom: "1px solid #d1d5db" }}>
         <input type="checkbox" checked={checked} onChange={() => onToggleCheck(r.id)} />
+        <div style={{ fontSize: 8, color: "#94a3b8", lineHeight: 1 }} title="Row number used in formulas (fixed, does not change when you sort or filter)">{rowNo}</div>
       </td>
       {columns.map((c, cIdx) => {
         const stickyStyle = c.stickyLeft !== undefined
@@ -402,20 +416,20 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
               ) : (
                 <input
                   autoFocus
-                  type={c.type ?? "text"}
-                  step={c.type === "number" ? "any" : undefined}
-                  defaultValue={editSeed !== null && c.type !== "date" ? editSeed : String(r[c.key] ?? "")}
+                  type={c.type === "date" ? "date" : "text"}
+                  inputMode={c.type === "number" ? "decimal" : undefined}
+                  defaultValue={editSeed !== null && c.type !== "date" ? editSeed : (rowFormulas?.[String(c.key)] ? toA1(rowFormulas[String(c.key)]) : String(r[c.key] ?? ""))}
                   ref={(el) => { if (el && editSeed !== null && el.type === "text") { const n = el.value.length; el.setSelectionRange(n, n); } }}
                   onBlur={(e) => {
-                    const nextVal = c.type === "number" ? Number(e.target.value) : e.target.value;
-                    if (String(nextVal) !== String(r[c.key] ?? "")) onUpdateCell(r.id, c.key, nextVal);
+                    const initial = rowFormulas?.[String(c.key)] ? toA1(rowFormulas[String(c.key)]) : String(r[c.key] ?? "");
+                    if (e.target.value !== initial) onCommitText(r.id, c.key, e.target.value);
                     onStopEdit(0);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      const nextVal = c.type === "number" ? Number(e.currentTarget.value) : e.currentTarget.value;
-                      if (String(nextVal) !== String(r[c.key] ?? "")) onUpdateCell(r.id, c.key, nextVal);
+                      const initial = rowFormulas?.[String(c.key)] ? toA1(rowFormulas[String(c.key)]) : String(r[c.key] ?? "");
+                      if (e.currentTarget.value !== initial) onCommitText(r.id, c.key, e.currentTarget.value);
                       onStopEdit(1);
                     } else if (e.key === "Escape") {
                       e.preventDefault();
@@ -440,10 +454,13 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                   color: isPhoneCol && isDup ? "#b91c1c" : undefined,
                   fontWeight: c.key === "cod" || (isPhoneCol && isDup) ? 700 : undefined,
                 }}
-                title={String(r[c.key] ?? "")}
+                title={rowFormulas?.[String(c.key)] ? `ƒx ${toA1(rowFormulas[String(c.key)])}${rowErrors?.[String(c.key)] ? "  →  " + rowErrors[String(c.key)] : ""}` : String(r[c.key] ?? "")}
               >
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {c.key === "courierFee" && r.feeEst && Number(r.courierFee) ? `≈${r.courierFee}` : (c.key === "courierFee" || c.key === "codCharge" || c.key === "courierCost" || c.key === "courierPaid") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : ""))}
+                {rowFormulas?.[String(c.key)] && (
+                  <span style={{ position: "absolute", top: 0, left: 0, width: 0, height: 0, borderTop: "7px solid #16a34a", borderRight: "7px solid transparent" }} />
+                )}
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", color: rowErrors?.[String(c.key)] ? "#b91c1c" : undefined, fontWeight: rowErrors?.[String(c.key)] ? 700 : undefined }}>
+                  {rowErrors?.[String(c.key)] ? rowErrors[String(c.key)] : c.key === "courierFee" && r.feeEst && Number(r.courierFee) ? `≈${r.courierFee}` : (c.key === "courierFee" || c.key === "codCharge" || c.key === "courierCost" || c.key === "courierPaid") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : ""))}
                 </span>
                 {c.type === "select" && (
                   <span
@@ -496,6 +513,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
 export default function OrderSheetClient({
   initialRows,
   initialLayout,
+  initialFormulas,
   skuCatalog,
   dupOrdersByPhone10,
   saveAction,
@@ -505,6 +523,7 @@ export default function OrderSheetClient({
 }: {
   initialRows: OrderSheetRow[];
   initialLayout: SheetLayout;
+  initialFormulas: FormulaMap;
   skuCatalog: SkuCatalogEntry[];
   dupOrdersByPhone10: Record<string, DupOrder[]>;
   saveAction: (f: FormData) => Promise<void>;
@@ -514,6 +533,13 @@ export default function OrderSheetClient({
 }) {
   const [rows, setRows] = useState<OrderSheetRow[]>(initialRows);
   const [layout, setLayout] = useState<SheetLayout>(initialLayout);
+  // Cell formulas (stable references, see lib/formula-refs.ts) and their current error text.
+  const [formulas, setFormulas] = useState<FormulaMap>(initialFormulas);
+  const [formulaErrors, setFormulaErrors] = useState<Record<number, Record<string, string>>>({});
+  const formulasRef = useRef<FormulaMap>(initialFormulas);
+  formulasRef.current = formulas;
+  const colPosRef = useRef(new Map<string, number>());
+  const rowPosRef = useRef(new Map<number, number>());
   const [colMenuOpen, setColMenuOpen] = useState(false);
   const [codBusy, setCodBusy] = useState(false);
   /** First character typed on a focused cell: starts editing and replaces the old value, like Google Sheets. */
@@ -523,7 +549,7 @@ export default function OrderSheetClient({
   const [colBefore, setColBefore] = useState("__end__");
   // Visible columns drive everything in the grid (selection, paste, fill, export); hidden ones are kept for re-adding.
   const { visible: COLUMNS, hidden: hiddenCols, all: allCols } = useMemo(() => resolveColumns(layout), [layout]);
-  const [undoStack, setUndoStack] = useState<{ rows: OrderSheetRow[]; dirty: number[] }[]>([]);
+  const [undoStack, setUndoStack] = useState<{ rows: OrderSheetRow[]; dirty: number[]; formulas: FormulaMap }[]>([]);
   const [dirtyIds, setDirtyIds] = useState<Set<number>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -723,15 +749,16 @@ export default function OrderSheetClient({
   }, [skuMap]);
 
   const pushUndo = useCallback(() => {
-    setUndoStack((prev) => [...prev.slice(-20), { rows, dirty: Array.from(dirtyIds) }]);
-  }, [rows, dirtyIds]);
+    setUndoStack((prev) => [...prev.slice(-20), { rows, dirty: Array.from(dirtyIds), formulas }]);
+  }, [rows, dirtyIds, formulas]);
 
   const undo = useCallback(() => {
     setUndoStack((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
       setRows(last.rows);
-      setDirtyIds(new Set(last.dirty));
+      setFormulas(last.formulas);
+      setDirtyIds(new Set([...last.dirty, ...Object.keys(last.formulas).map(Number), ...Object.keys(formulasRef.current).map(Number)]));
       return prev.slice(0, -1);
     });
   }, []);
@@ -777,6 +804,71 @@ export default function OrderSheetClient({
       return next;
     });
   }, [applyRowFormula, pushUndo]);
+
+  // Positions that formulas use: letters = visible columns, numbers = position in the base (unsorted, unfiltered) row order.
+  colPosRef.current = new Map(allCols.map((c, i) => [String(c.key), i]));
+  rowPosRef.current = new Map(rows.map((r, i) => [r.id, i]));
+  const visibleKeysPos = useMemo(() => new Map(COLUMNS.map((c, i) => [String(c.key), i])), [COLUMNS]);
+  const toA1 = useCallback((stable: string) => stableToA1(stable, visibleKeysPos, rowPosRef.current), [visibleKeysPos]);
+
+  /** Commits text typed into a cell or the formula bar: "=..." becomes a live formula, anything else a plain value. */
+  const commitText = useCallback((id: number, key: keyof OrderSheetRow, text: string) => {
+    const col = allCols.find((c) => c.key === key);
+    const hadFormula = Boolean(formulasRef.current[id]?.[String(key)]);
+    if (text.trim().startsWith("=") && col && col.type !== "select" && key !== "cod") {
+      pushUndo();
+      const stable = a1ToStable(text.trim(), COLUMNS.map((c) => String(c.key)), rows.map((r) => r.id));
+      setFormulas((prev) => ({ ...prev, [id]: { ...(prev[id] ?? {}), [String(key)]: stable } }));
+      setDirtyIds((prev) => new Set(prev).add(id));
+      return;
+    }
+    if (hadFormula) {
+      pushUndo();
+      setFormulas((prev) => {
+        const row = { ...(prev[id] ?? {}) };
+        delete row[String(key)];
+        return { ...prev, [id]: row };
+      });
+    }
+    updateCell(id, key, col ? coerceColValue(col, text) : text);
+  }, [allCols, COLUMNS, rows, pushUndo, updateCell]);
+
+  // Live recalculation: formula results are written into the row fields so auto-save keeps the order data (invoices, reports) correct.
+  useEffect(() => {
+    const ids = Object.keys(formulas).filter((k) => Object.keys(formulas[Number(k)] ?? {}).length > 0);
+    if (ids.length === 0) { setFormulaErrors((p) => (Object.keys(p).length ? {} : p)); return; }
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const colByKey = new Map(allCols.map((c) => [String(c.key), c]));
+    const res = evaluateFormulas(formulas, rows.map((r) => r.id), allCols.map((c) => String(c.key)), (id, k) => byId.get(id)?.[k as keyof OrderSheetRow]);
+    const errs: Record<number, Record<string, string>> = {};
+    const writes: { id: number; key: keyof OrderSheetRow; value: string | number }[] = [];
+    for (const [ck, e] of res.errors) { const [id, k] = ck.split("|"); (errs[Number(id)] ??= {})[k] = e; }
+    for (const [ck, v] of res.values) {
+      const [idStr, k] = ck.split("|");
+      const id = Number(idStr), row = byId.get(id), col = colByKey.get(k);
+      if (!row || !col) continue;
+      let next: string | number;
+      if (col.type === "number") {
+        const n = typeof v === "number" ? v : Number(String(v).replace(/,/g, ""));
+        if (!Number.isFinite(n)) { (errs[id] ??= {})[k] = "#VALUE!"; continue; }
+        next = Math.round(n * 1e6) / 1e6;
+      } else next = typeof v === "boolean" ? (v ? "TRUE" : "FALSE") : String(v);
+      if (String(row[k as keyof OrderSheetRow] ?? "") !== String(next)) writes.push({ id, key: k as keyof OrderSheetRow, value: next });
+    }
+    setFormulaErrors((p) => (JSON.stringify(p) === JSON.stringify(errs) ? p : errs));
+    if (writes.length > 0) {
+      const wById = new Map<number, typeof writes>();
+      for (const w of writes) wById.set(w.id, [...(wById.get(w.id) ?? []), w]);
+      setRows((prev) => prev.map((r) => {
+        const list = wById.get(r.id);
+        if (!list) return r;
+        let cur = r;
+        for (const w of list) cur = applyRowFormula(cur, w.key, w.value);
+        return cur;
+      }));
+      setDirtyIds((prev) => { const n = new Set(prev); for (const id of wById.keys()) n.add(id); return n; });
+    }
+  }, [rows, formulas, allCols, applyRowFormula]);
 
   useEffect(() => {
     function onMouseUp() {
@@ -1155,7 +1247,7 @@ export default function OrderSheetClient({
       const res = await fetch("/api/sheet-edit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ changes: rowsToSave }),
+        body: JSON.stringify({ changes: rowsToSave.map((r) => ({ ...r, formulas: formulasRef.current[r.id] ?? {} })) }),
       });
       const json = (await res.json()) as { ok?: boolean; savedIds?: number[] };
       if (!res.ok || !json.ok) {
@@ -1400,6 +1492,24 @@ export default function OrderSheetClient({
         </div>
       </div>
 
+      {(() => {
+        const selRow = norm ? visibleRows[norm.minR] : undefined;
+        const selCol = norm ? COLUMNS[norm.minC] : undefined;
+        const address = selRow && selCol && norm
+          ? `${colLetter(norm.minC)}${(rowPosRef.current.get(selRow.id) ?? 0) + 1}${norm.maxR !== norm.minR || norm.maxC !== norm.minC ? `:${colLetter(norm.maxC)}${(rowPosRef.current.get(visibleRows[norm.maxR]?.id ?? selRow.id) ?? 0) + 1}` : ""}`
+          : "";
+        const stable = selRow && selCol ? formulas[selRow.id]?.[String(selCol.key)] : undefined;
+        const value = stable ? toA1(stable) : selRow && selCol ? String(selRow[selCol.key] ?? "") : "";
+        return (
+          <FormulaBar
+            address={address}
+            value={value}
+            disabled={!selRow || !selCol || selCol.type === "select" || selCol.key === "cod"}
+            hint="Start with = to enter a formula, e.g. =E2*D2, =SUM(F2:F20), =IF(A2>5,1,0)"
+            onCommit={(text) => { if (selRow && selCol) commitText(selRow.id, selCol.key, text); }}
+          />
+        );
+      })()}
       <div
         ref={scrollContainerRef}
         className="card"
@@ -1411,7 +1521,7 @@ export default function OrderSheetClient({
               <th style={{ position: "sticky", top: 0, left: 0, zIndex: 5, background: "#f1f5f9", minWidth: 36, textAlign: "center", borderRight: "1px solid #cbd5e1", borderBottom: "1px solid #cbd5e1", padding: "6px 4px" }}>
                 <input type="checkbox" checked={allVisibleChecked} onChange={toggleAll} />
               </th>
-              {COLUMNS.map((c) => (
+              {COLUMNS.map((c, ci) => (
                 <th
                   key={String(c.key)}
                   style={{
@@ -1427,7 +1537,7 @@ export default function OrderSheetClient({
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {c.label}
+                  <span style={{ fontSize: 9, color: "#94a3b8", marginRight: 5, fontWeight: 700 }}>{colLetter(ci)}</span>{c.label}
                   <button
                     type="button"
                     title="Hide this column (it can be added back from the top right)"
@@ -1511,6 +1621,11 @@ export default function OrderSheetClient({
                   onStartFill={onStartFill}
                   onOpenDup={setDupPopupPhone10}
                   onUpdateCell={updateCell}
+                  onCommitText={commitText}
+                  rowFormulas={formulas[r.id]}
+                  rowErrors={formulaErrors[r.id]}
+                  toA1={toA1}
+                  rowNo={(rowPosRef.current.get(r.id) ?? 0) + 1}
                   onStopEdit={onStopEdit}
                 />
               );

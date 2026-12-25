@@ -8,6 +8,7 @@ import { normalizeLogoUrl } from "@/lib/settings";
 import { ALL_STATUSES, str } from "@/lib/util";
 import { saveOrderCosts } from "@/lib/order-costs";
 import { saveCustomCellsFromRows } from "@/lib/order-custom";
+import { saveFormulasFromRows } from "@/lib/order-formulas";
 import { logDiff, snapshotOrders } from "@/lib/edit-log";
 
 function bdToday(): string {
@@ -146,6 +147,7 @@ export async function saveSheetChanges(f: FormData) {
     });
     await saveOrderCosts(costUpdates).catch(() => {});
     await saveCustomCellsFromRows(customUpdates).catch(() => {});
+    await saveFormulasFromRows(customUpdates).catch(() => {});
     await logDiff(sess.name, "order sheet", beforeSnap, await snapshotOrders(customUpdates.map((x) => x.id)));
     revalidatePath("/sales");
     revalidatePath("/wholesale");

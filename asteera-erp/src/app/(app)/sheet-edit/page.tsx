@@ -8,6 +8,7 @@ import { detectDistrict } from "@/lib/bd-districts";
 import { last10 } from "@/lib/util";
 import { getCostMap } from "@/lib/order-costs";
 import { getCustomCells, SHEET_LAYOUT_KEY } from "@/lib/order-custom";
+import { getFormulas } from "@/lib/order-formulas";
 import { getSettingsMap } from "@/lib/settings";
 import { acceptDuplicate, bulkOrderAction, deleteOrder } from "../sales/actions";
 import { generateBills, saveSheetChanges } from "./actions";
@@ -25,13 +26,14 @@ export default async function SheetEditPage({
 
   if (tab === "orders") {
     // Website orders (status = '') go directly to Order Sheet; unreviewed moderator entries (status = 'New') wait on brand pages until approved
-    const [orders, allItems, costMap, customMap, settingsMap] = await Promise.all([
+    const [orders, allItems, costMap, customMap, settingsMap, initialFormulas] = await Promise.all([
       db.select().from(schema.orders).where(ne(schema.orders.status, "New")).orderBy(desc(schema.orders.id)).limit(500),
       db.select({ sku: schema.items.sku, name: schema.items.name, size: schema.items.size, salePrice: schema.items.salePrice })
         .from(schema.items).orderBy(asc(schema.items.sku)),
       getCostMap(),
       getCustomCells(),
       getSettingsMap(),
+      getFormulas(),
     ]);
     let initialLayout: SheetLayout = { order: [], hidden: [], custom: [] };
     try {
@@ -164,6 +166,7 @@ export default async function SheetEditPage({
         <OrderSheetClient
           initialRows={initialRows}
           initialLayout={initialLayout}
+          initialFormulas={initialFormulas}
           skuCatalog={skuCatalog}
           dupOrdersByPhone10={dupOrdersByPhone10}
           saveAction={saveSheetChanges}
