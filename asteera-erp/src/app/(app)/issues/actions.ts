@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { addPing } from "@/lib/issue-pings";
 import { requireSession } from "@/lib/auth";
 import { getSettingsMap, setSetting } from "@/lib/settings";
 import { str } from "@/lib/util";
@@ -10,7 +11,7 @@ import { CUSTOM_TYPES_KEY, parseCustomTypes } from "@/lib/issue-types";
 
 /** Logs an issue. The invoice is optional (an issue can be about a customer, product, payment, anything). */
 export async function createIssue(f: FormData) {
-  await requireSession();
+  const sess = await requireSession();
   const invoiceNo = str(f, "invoiceNo");
   const custom = str(f, "customType").slice(0, 60);
   const issueType = (custom || str(f, "issueType") || "Other").slice(0, 60);
@@ -32,9 +33,10 @@ export async function createIssue(f: FormData) {
     if (!list.some((t) => t.toLowerCase() === custom.toLowerCase())) await setSetting(CUSTOM_TYPES_KEY, JSON.stringify([...list, custom]));
   }
 
-  await db.insert(schema.courierIssues).values({
+  const [created] = await db.insert(schema.courierIssues).values({
     orderId, invoiceNo: inv, customerName, phone, issueType, note, assignedTo, status: "Open", savedOrder: 0,
-  });
+  }).returning({ id: schema.courierIssues.id });
+  if (created && assignedTo) await addPing(created.id, assignedTo, sess.name, "assigned").catch(() => {});
   revalidatePath("/issues");
   redirect("/issues?ok=Issue+logged");
 }
@@ -51,6 +53,18 @@ export async function resolveIssue(f: FormData) {
   }
   revalidatePath("/issues");
   redirect("/issues?ok=Issue+marked+resolved");
+}
+
+/** Assigns (or re-assigns) an open issue and knocks that user: they get a bell notification straight away. */
+export async function knockIssue(f: FormData) {
+  const sess = await requireSession();
+  const id = Number(f.get("id"));
+  const to = str(f, "assignedTo");
+  if (!(id > 0) || !to) redirect("/issues?error=Choose+who+to+notify");
+  await db.update(schema.courierIssues).set({ assignedTo: to }).where(eq(schema.courierIssues.id, id));
+  await addPing(id, to, sess.name, "knock");
+  revalidatePath("/issues");
+  redirect(`/issues?ok=${encodeURIComponent(`${to} has been notified`)}`);
 }
 
 export async function reopenIssue(f: FormData) {

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import PwaInstallClient from "./PwaInstallClient";
+import NotificationBell from "./NotificationBell";
 
 type QuickSearchItem = {
   id: number;
@@ -283,6 +284,7 @@ export default function AppShellClient({
             </div>
 
             <div className="topbar-actions">
+              <NotificationBell />
               {isAdmin && sysStats && (
                 <div
                   className="sys-stats-pill"

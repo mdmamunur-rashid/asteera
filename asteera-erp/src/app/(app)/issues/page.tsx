@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { getSettingsMap } from "@/lib/settings";
 import { fmt } from "@/lib/util";
 import { CUSTOM_TYPES_KEY, DEFAULT_ISSUE_TYPES, parseCustomTypes } from "@/lib/issue-types";
-import { createIssue, removeCustomType, reopenIssue, resolveIssue } from "./actions";
+import { createIssue, knockIssue, removeCustomType, reopenIssue, resolveIssue } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -123,7 +123,18 @@ export default async function IssuesPage({
                 <td><b>{i.customerName || "—"}</b>{i.phone && <><br /><a href={`tel:${i.phone}`}>{i.phone}</a></>}</td>
                 <td><span className="badge warn">{i.issueType}</span></td>
                 <td style={{ maxWidth: 320 }}>{i.note || "—"}</td>
-                <td>{i.assignedTo || "—"}</td>
+                <td>
+                  {i.status === "Open" ? (
+                    <form action={knockIssue} style={{ margin: 0, display: "flex", gap: 4, alignItems: "center" }}>
+                      <input type="hidden" name="id" value={i.id} />
+                      <select name="assignedTo" defaultValue={i.assignedTo} style={{ maxWidth: 120 }}>
+                        <option value="">Unassigned</option>
+                        {users.map((u) => <option key={u.id} value={u.name}>{u.name}</option>)}
+                      </select>
+                      <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 12 }} title="Assign to this person and send them a notification">🔔 Notify</button>
+                    </form>
+                  ) : (i.assignedTo || "—")}
+                </td>
                 <td>
                   {i.status === "Resolved"
                     ? <span className="badge ok">{i.savedOrder ? "Saved ✓" : "Resolved"}</span>
