@@ -8,6 +8,9 @@ import PrintButton from "@/components/PrintButton";
 import { canViewAllOrders, getSession, resolvePermissions } from "@/lib/auth";
 import { getBrandByName, getBrandings, getSettingsMap, normalizeLogoUrl } from "@/lib/settings";
 import { ALL_STATUSES, fmt, last10 } from "@/lib/util";
+import PathaoDeliveryCard from "@/components/PathaoDeliveryCard";
+import { getOrderLoc } from "@/lib/pathao-loc";
+import { saveOrderPathaoLocation, syncOrderPathaoStatus } from "../pathao-actions";
 import { markPrinted, payOrder, processReturn, sendToPathao, sendToSteadfast, setOrderStatus, updateOrder } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +38,7 @@ export default async function OrderDetail({
   }
 
   const p10 = last10(o.phone);
+  const pathaoLoc = await getOrderLoc(id).catch(() => null);
   const [lines, allItems, brands, activeBrand, cfg, returns, candidateOrders] = await Promise.all([
     db.select({ id: schema.orderLines.id, itemId: schema.orderLines.itemId, sku: schema.items.sku, name: schema.items.name, size: schema.items.size, imageUrl: schema.items.imageUrl, qty: schema.orderLines.qty, price: schema.orderLines.price })
       .from(schema.orderLines).innerJoin(schema.items, eq(schema.items.id, schema.orderLines.itemId)).where(eq(schema.orderLines.orderId, id)),
@@ -131,6 +135,23 @@ export default async function OrderDetail({
           </form>
         }
       />
+
+      <details className="noprint card" style={{ maxWidth: 860, margin: "16px auto" }}>
+        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
+          Pathao: delivery area, price &amp; status
+          {pathaoLoc && <span className="badge ok">{pathaoLoc.zoneName || "Area saved"}</span>}
+        </summary>
+        <div style={{ marginTop: 12 }}>
+          {o.courier === "Pathao" && o.trackingNo && (
+            <form action={syncOrderPathaoStatus} style={{ marginBottom: 12 }}>
+              <input type="hidden" name="id" value={id} />
+              <button className="btn secondary">Sync status from Pathao</button>
+              <small style={{ marginLeft: 8, color: "var(--muted)" }}>Current: <b>{o.status}</b> · tracking {o.trackingNo}</small>
+            </form>
+          )}
+          <PathaoDeliveryCard orderId={id} pageName={o.pageName} initial={pathaoLoc} cod={Math.max(0, o.total - o.paid)} saveAction={saveOrderPathaoLocation} />
+        </div>
+      </details>
 
       <div className="noprint card" style={{ maxWidth: 860, margin: "16px auto" }}>
         <div className="toolbar">

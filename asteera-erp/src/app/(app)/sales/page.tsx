@@ -10,6 +10,7 @@ import { getBrandings } from "@/lib/settings";
 import { ALL_STATUSES, fmt, ORDER_STATUSES } from "@/lib/util";
 import { acceptDuplicate, bulkOrderAction, deleteOrder, markPrinted, sendToPathao, setOrderStatus } from "./actions";
 import { sendToOrderSheet } from "../website-orders/actions";
+import { syncAllPathaoStatuses } from "./pathao-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -159,6 +160,10 @@ export default async function Sales({
         <Link className={`btn ${isTodayFilter ? "" : "secondary"}`} href={`/sales?from=${todayStr}&to=${todayStr}${brand ? `&brand=${encodeURIComponent(brand)}` : ""}`}>
           Today&apos;s Bills
         </Link>
+        <form action={syncAllPathaoStatuses} style={{ margin: 0 }}>
+          <input type="hidden" name="returnTo" value="/sales" />
+          <button className="btn secondary" title="Ask Pathao for the current status of every open Pathao order (up to 60)">Sync Pathao statuses</button>
+        </form>
         <DuplicatesModalClient checkDate={checkDate} groups={dupGroups} acceptAction={acceptDuplicate} deleteAction={deleteOrder} />
         <form className="toolbar" style={{ marginBottom: 0 }}>
           {status && <input type="hidden" name="status" value={status} />}
