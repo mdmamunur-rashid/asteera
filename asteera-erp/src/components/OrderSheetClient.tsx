@@ -584,7 +584,9 @@ export default function OrderSheetClient({
   const [dirtyIds, setDirtyIds] = useState<Set<number>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [filters, setFilters] = useState<Record<string, string>>({});
-  const [pageSize, setPageSize] = useState<number>(100);
+  const [pageSize, setPageSize] = useState<number>(-1); // -1 = fit the screen, 0 = all
+  const [fit, setFit] = useState<{ height: number; rows: number }>({ height: 420, rows: 12 });
+  const effSize = pageSize === -1 ? fit.rows : pageSize;
   const [page, setPage] = useState<number>(1);
   const [dupPopupPhone10, setDupPopupPhone10] = useState<string | null>(null);
   const [dupListOpen, setDupListOpen] = useState(false);
@@ -699,13 +701,36 @@ export default function OrderSheetClient({
     return out;
   }, [rows, filters, sort]);
 
-  const totalPages = pageSize <= 0 ? 1 : Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const totalPages = effSize <= 0 ? 1 : Math.max(1, Math.ceil(filteredRows.length / effSize));
   const safePage = Math.min(page, totalPages);
   const visibleRows = useMemo(() => {
-    if (pageSize <= 0) return filteredRows;
-    const start = (safePage - 1) * pageSize;
-    return filteredRows.slice(start, start + pageSize);
-  }, [filteredRows, pageSize, safePage]);
+    if (effSize <= 0) return filteredRows;
+    const start = (safePage - 1) * effSize;
+    return filteredRows.slice(start, start + effSize);
+  }, [filteredRows, effSize, safePage]);
+
+  // Size the grid to the space left on screen, so the sheet fits the display at any resolution.
+  useEffect(() => {
+    const measure = () => {
+      const box = scrollContainerRef.current;
+      if (!box) return;
+      const main = box.closest(".main") as HTMLElement | null;
+      const bounded = main !== null && getComputedStyle(main).overflowY !== "visible" && main.clientHeight > 0 && window.innerWidth > 900;
+      const top = bounded
+        ? box.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop
+        : box.getBoundingClientRect().top + window.scrollY;
+      const height = Math.max(260, Math.floor((bounded ? main.clientHeight : window.innerHeight) - top - 34));
+      const head = box.querySelector("thead")?.getBoundingClientRect().height || 62;
+      const rowH = box.querySelector("tbody tr")?.getBoundingClientRect().height || 31;
+      const rowCount = Math.max(5, Math.floor((height - head - 18) / rowH));
+      setFit((p) => (p.height === height && p.rows === rowCount ? p : { height, rows: rowCount }));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const ro = new ResizeObserver(measure);
+    if (gridRef.current) ro.observe(gridRef.current);
+    return () => { window.removeEventListener("resize", measure); ro.disconnect(); };
+  }, []);
 
   const applyRowFormula = useCallback((r: OrderSheetRow, key: keyof OrderSheetRow, rawValue: string | number): OrderSheetRow => {
     const val = key === "phone" ? normalizePhonePaste(String(rawValue)) : rawValue;
@@ -869,14 +894,14 @@ export default function OrderSheetClient({
     if (findMatches.length === 0) return;
     const at = ((n % findMatches.length) + findMatches.length) % findMatches.length;
     const m = findMatches[at];
-    const pg = pageSize <= 0 ? 1 : Math.floor(m.ri / pageSize) + 1;
-    const rowIdx = pageSize <= 0 ? m.ri : m.ri - (pg - 1) * pageSize;
+    const pg = effSize <= 0 ? 1 : Math.floor(m.ri / effSize) + 1;
+    const rowIdx = effSize <= 0 ? m.ri : m.ri - (pg - 1) * effSize;
     setPage(pg);
     setEditing(null);
     setSel({ r1: rowIdx, c1: m.ci, r2: rowIdx, c2: m.ci });
     setFind((p) => ({ ...p, at }));
     setTimeout(() => document.querySelector(`[data-cell-r="${rowIdx}"][data-cell-c="${m.ci}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }), 60);
-  }, [findMatches, pageSize]);
+  }, [findMatches, effSize]);
 
   const replaceMatches = useCallback((onlyAt: number | null) => {
     const list = onlyAt === null ? findMatches : findMatches.slice(onlyAt, onlyAt + 1);
@@ -1427,6 +1452,7 @@ export default function OrderSheetClient({
   return (
     <div
       ref={gridRef}
+      data-sheet="1"
       tabIndex={0}
       onKeyDown={handleGridKeyDown}
       onPaste={(e) => {
@@ -1507,6 +1533,7 @@ export default function OrderSheetClient({
             style={{ padding: "5px 8px", fontSize: 12 }}
             title="Rows per page"
           >
+            <option value={-1}>Fit screen ({fit.rows} rows)</option>
             <option value={50}>50 rows</option>
             <option value={100}>100 rows</option>
             <option value={250}>250 rows</option>
@@ -1519,9 +1546,6 @@ export default function OrderSheetClient({
               <button type="button" className="btn secondary" style={{ padding: "5px 9px", fontSize: 12 }} disabled={safePage >= totalPages} onClick={() => { setPage(safePage + 1); setSel(null); setEditing(null); }}>▶</button>
             </>
           )}
-          <span className="badge info">
-            <b>Double-click / Enter</b> to edit · <b>Arrows / Shift+Arrows</b> select · <b>Ctrl+C / Ctrl+V</b> · Drag <b>■</b> to fill
-          </span>
         <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", marginLeft: "auto", position: "relative" }}>
         {hiddenCols.map((c) => (
           <button
@@ -1542,7 +1566,7 @@ export default function OrderSheetClient({
             const col = sel ? COLUMNS[sel.c1] : undefined;
             if (row && col) {
               const letter = (n: number) => { let s = ""; for (let x = n + 1; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s; return s; };
-              const offset = pageSize > 0 ? (safePage - 1) * pageSize : 0;
+              const offset = effSize > 0 ? (safePage - 1) * effSize : 0;
               setHist({ scope: "cell", orderId: row.id, field: String(col.key), address: `${letter(sel!.c1)}${offset + sel!.r1 + 1}`, label: col.label });
             } else {
               setHist({ scope: "all", orderId: 0, field: "", address: "", label: "" });
@@ -1672,6 +1696,8 @@ export default function OrderSheetClient({
           )}
         </div>
       )}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      <div style={{ flex: "1 1 300px", minWidth: 0 }}>
       {(() => {
         const selRow = norm ? visibleRows[norm.minR] : undefined;
         const selCol = norm ? COLUMNS[norm.minC] : undefined;
@@ -1690,11 +1716,12 @@ export default function OrderSheetClient({
           />
         );
       })()}
-      {norm && (() => {
-        const first = meta[visibleRows[norm.minR]?.id ?? -1]?.[String(COLUMNS[norm.minC]?.key)]?.fmt ?? {};
+      </div>
+      {(() => {
+        const first = (norm ? meta[visibleRows[norm.minR]?.id ?? -1]?.[String(COLUMNS[norm.minC]?.key)]?.fmt : undefined) ?? {};
         const btn = (active: boolean): React.CSSProperties => ({ padding: "1px 8px", fontSize: 12, border: "1px solid #cbd5e1", borderRadius: 4, background: active ? "#dbeafe" : "#fff", cursor: "pointer", minWidth: 26 });
         return (
-          <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap", margin: "0 0 6px", fontSize: 11.5, color: "#475569" }}>
+          <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap", fontSize: 11.5, color: "#475569", opacity: norm ? 1 : 0.45, pointerEvents: norm ? undefined : "none" }}>
             <button type="button" style={{ ...btn(!!first.b), fontWeight: 700 }} title="Bold" onClick={() => formatSelection({ b: first.b ? undefined : 1 })}>B</button>
             <button type="button" style={{ ...btn(!!first.i), fontStyle: "italic" }} title="Italic" onClick={() => formatSelection({ i: first.i ? undefined : 1 })}>I</button>
             <label title="Text colour">A <input type="color" value={first.c ?? "#000000"} onChange={(e) => formatSelection({ c: e.target.value })} style={{ width: 24, height: 20, padding: 0, border: "none", verticalAlign: "middle" }} /></label>
@@ -1708,14 +1735,15 @@ export default function OrderSheetClient({
               <option value="taka">৳ 1,000</option>
             </select>
             <button type="button" style={btn(false)} title="Remove formatting" onClick={() => formatSelection("clear")}>Clear format</button>
-            <button type="button" style={btn(false)} title="Add or edit a note on the selected cell (or right-click a cell)" onClick={() => { const r = visibleRows[norm.minR], c = COLUMNS[norm.minC]; if (r && c) editNote(r.id, String(c.key)); }}>📝 Note</button>
+            <button type="button" style={btn(false)} title="Add or edit a note on the selected cell (or right-click a cell)" onClick={() => { if (!norm) return; const r = visibleRows[norm.minR], c = COLUMNS[norm.minC]; if (r && c) editNote(r.id, String(c.key)); }}>📝 Note</button>
           </div>
         );
       })()}
+      </div>
       <div
         ref={scrollContainerRef}
         className="card"
-        style={{ padding: 0, maxHeight: "74vh", overflow: "auto", position: "relative", border: "1px solid #cbd5e1", borderRadius: 4, userSelect: isSelecting || fillTargetR !== null ? "none" : undefined }}
+        style={{ padding: 0, height: fit.height, margin: 0, overflow: "auto", position: "relative", border: "1px solid #cbd5e1", borderRadius: 4, userSelect: isSelecting || fillTargetR !== null ? "none" : undefined }}
       >
         <table style={{ fontSize: 12, borderCollapse: "separate", borderSpacing: 0 }}>
           <thead>

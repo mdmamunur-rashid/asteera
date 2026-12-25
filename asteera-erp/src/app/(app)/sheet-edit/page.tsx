@@ -145,7 +145,7 @@ export default async function SheetEditPage({
 
     return (
       <>
-        <div className="royal-bar" style={{ marginBottom: 8 }}>
+        <div className="royal-bar" style={{ marginBottom: 6, paddingTop: 6, paddingBottom: 6 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <h2 style={{ margin: 0 }}>Order Sheet</h2>
             <span className="badge info">{orders.length} rows</span>
