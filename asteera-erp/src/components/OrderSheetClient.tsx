@@ -41,6 +41,7 @@ export type OrderSheetRow = {
   trackingNo: string;
   billDate: string;
   courierFee: number;
+  feeEst: number;
   codCharge: number;
   courierCost: number;
   courierPaid: number;
@@ -441,7 +442,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                 title={String(r[c.key] ?? "")}
               >
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {(c.key === "courierFee" || c.key === "codCharge" || c.key === "courierCost" || c.key === "courierPaid") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : ""))}
+                  {c.key === "courierFee" && r.feeEst && Number(r.courierFee) ? `≈${r.courierFee}` : (c.key === "courierFee" || c.key === "codCharge" || c.key === "courierCost" || c.key === "courierPaid") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : ""))}
                 </span>
                 {c.type === "select" && (
                   <span

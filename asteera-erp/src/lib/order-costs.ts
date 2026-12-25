@@ -21,23 +21,24 @@ function ensureTable(): Promise<void> {
     )`);
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC(12,2) NOT NULL DEFAULT 0`);
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS cod_charge NUMERIC(12,2) NOT NULL DEFAULT 0`);
+    await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS fee_estimated SMALLINT NOT NULL DEFAULT 0`);
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS cod_checked_at BIGINT NOT NULL DEFAULT 0`);
   })().catch((e) => { ensured = null; throw e; });
   return ensured;
 }
 
-export type OrderCost = { courier: number; ret: number; deliveryFee: number; codCharge: number };
+export type OrderCost = { courier: number; ret: number; deliveryFee: number; codCharge: number; feeEstimated: boolean };
 
 /** All saved costs. Returns an empty map (never throws) so screens still load if the table is unavailable. */
 export async function getCostMap(): Promise<Map<number, OrderCost>> {
   const m = new Map<number, OrderCost>();
   try {
     await ensureTable();
-    const rows = Array.from(await db.execute(sql`SELECT order_id, courier_cost, return_courier_cost, delivery_fee, cod_charge FROM order_costs`)) as Record<string, unknown>[];
+    const rows = Array.from(await db.execute(sql`SELECT order_id, courier_cost, return_courier_cost, delivery_fee, cod_charge, fee_estimated FROM order_costs`)) as Record<string, unknown>[];
     for (const r of rows) {
       m.set(Number(r.order_id), {
         courier: Number(r.courier_cost) || 0, ret: Number(r.return_courier_cost) || 0,
-        deliveryFee: Number(r.delivery_fee) || 0, codCharge: Number(r.cod_charge) || 0,
+        deliveryFee: Number(r.delivery_fee) || 0, codCharge: Number(r.cod_charge) || 0, feeEstimated: Number(r.fee_estimated) === 1,
       });
     }
   } catch {
@@ -49,7 +50,7 @@ export async function getCostMap(): Promise<Map<number, OrderCost>> {
 const n = (v: unknown) => Math.max(0, Number(v) || 0);
 
 /** Upserts only the fields that are provided. */
-export async function saveOrderCosts(items: { id: number; courier?: number; deliveryFee?: number; codCharge?: number }[]): Promise<void> {
+export async function saveOrderCosts(items: { id: number; courier?: number; deliveryFee?: number; codCharge?: number; feeEstimated?: boolean }[]): Promise<void> {
   if (items.length === 0) return;
   await ensureTable();
   for (const it of items) {
@@ -57,7 +58,12 @@ export async function saveOrderCosts(items: { id: number; courier?: number; deli
       await db.execute(sql`INSERT INTO order_costs (order_id, courier_cost) VALUES (${it.id}, ${n(it.courier)}) ON CONFLICT (order_id) DO UPDATE SET courier_cost = EXCLUDED.courier_cost`);
     }
     if (it.deliveryFee !== undefined) {
-      await db.execute(sql`INSERT INTO order_costs (order_id, delivery_fee) VALUES (${it.id}, ${n(it.deliveryFee)}) ON CONFLICT (order_id) DO UPDATE SET delivery_fee = EXCLUDED.delivery_fee`);
+      if (it.feeEstimated === undefined) {
+        // e.g. the sheet re-saving a row: an unchanged value keeps its estimate flag, a changed value is a real one.
+        await db.execute(sql`INSERT INTO order_costs (order_id, delivery_fee, fee_estimated) VALUES (${it.id}, ${n(it.deliveryFee)}, 0) ON CONFLICT (order_id) DO UPDATE SET fee_estimated = CASE WHEN order_costs.delivery_fee = EXCLUDED.delivery_fee THEN order_costs.fee_estimated ELSE 0 END, delivery_fee = EXCLUDED.delivery_fee`);
+      } else {
+        await db.execute(sql`INSERT INTO order_costs (order_id, delivery_fee, fee_estimated) VALUES (${it.id}, ${n(it.deliveryFee)}, ${it.feeEstimated ? 1 : 0}) ON CONFLICT (order_id) DO UPDATE SET delivery_fee = EXCLUDED.delivery_fee, fee_estimated = EXCLUDED.fee_estimated`);
+      }
     }
     if (it.codCharge !== undefined) {
       await db.execute(sql`INSERT INTO order_costs (order_id, cod_charge) VALUES (${it.id}, ${n(it.codCharge)}) ON CONFLICT (order_id) DO UPDATE SET cod_charge = EXCLUDED.cod_charge`);

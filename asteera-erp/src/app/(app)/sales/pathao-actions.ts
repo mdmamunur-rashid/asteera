@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth";
-import { backfillDeliveryFees, syncAllPathao, syncPathaoOrder } from "@/lib/pathao-sync";
+import { estimateDeliveryFees, syncAllPathao, syncPathaoOrder } from "@/lib/pathao-sync";
 import { backfillCodCharges } from "@/lib/pathao-cost";
 import { clearOrderLoc, saveOrderLoc, type OrderLoc } from "@/lib/pathao-loc";
 
@@ -26,7 +26,7 @@ export async function syncOrderPathaoStatus(f: FormData) {
 /** Pulls the current Pathao status for every open Pathao order (up to 60 per click). */
 export async function syncAllPathaoStatuses(f: FormData) {
   await requireSession();
-  const r = await syncAllPathao(200);
+  const r = await syncAllPathao(400);
   revalidatePath("/sales");
   const msg = r.checked === 0
     ? "No open Pathao orders to sync."
@@ -40,8 +40,8 @@ export async function backfillCodChargesAction(f: FormData) {
   let msg = "";
   try {
     const r = await backfillCodCharges(20000);
-    const d = await backfillDeliveryFees(150);
-    msg = `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped). Delivery fees: ${d.filled} filled of ${d.checked} checked${d.failed ? `, ${d.failed} failed` : ""}${d.sample ? ` (${d.sample})` : ""}.`;
+    const d = await estimateDeliveryFees(100);
+    msg = `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped). Delivery fees (estimates, shown with ≈): ${d.filled} filled of ${d.checked}${d.noLocation ? `, ${d.noLocation} skipped (no city/zone saved — add one on the order page, or set up Pathao v2)` : ""}${d.failed ? `, ${d.failed} failed` : ""}${d.sample ? ` (${d.sample})` : ""}.`;
   } catch (e) {
     redirect(withMsg(back(f, "/sales"), "error", e instanceof Error ? e.message : "Could not fill COD charges"));
   }
@@ -53,7 +53,7 @@ export async function backfillCodChargesAction(f: FormData) {
 export async function syncAllPathaoInline(): Promise<{ ok: boolean; message: string }> {
   await requireSession();
   try {
-    const r = await syncAllPathao(200);
+    const r = await syncAllPathao(400);
     revalidatePath("/sales");
     return r.checked === 0
       ? { ok: true, message: "No open Pathao orders to sync." }
@@ -68,8 +68,8 @@ export async function backfillCodChargesInline(): Promise<{ ok: boolean; message
   await requireSession();
   try {
     const r = await backfillCodCharges(20000);
-    const d = await backfillDeliveryFees(150);
-    return { ok: true, message: `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped). Delivery fees: ${d.filled} filled of ${d.checked} checked${d.failed ? `, ${d.failed} failed` : ""}${d.sample ? ` (${d.sample})` : ""}.` };
+    const d = await estimateDeliveryFees(100);
+    return { ok: true, message: `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped). Delivery fees (estimates, shown with ≈): ${d.filled} filled of ${d.checked}${d.noLocation ? `, ${d.noLocation} skipped (no city/zone saved — add one on the order page, or set up Pathao v2)` : ""}${d.failed ? `, ${d.failed} failed` : ""}${d.sample ? ` (${d.sample})` : ""}.` };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Could not fill COD charges" };
   }

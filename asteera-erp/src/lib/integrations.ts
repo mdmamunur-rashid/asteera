@@ -291,7 +291,7 @@ export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; me
 
       // Pathao returns its delivery fee for this parcel: keep it as a reference value (the COD charge is added by the webhooks).
       const fee = Number(orderJson.data.delivery_fee) || 0;
-      if (fee > 0) await saveOrderCosts([{ id: orderId, deliveryFee: fee }]).catch(() => {});
+      if (fee > 0) await saveOrderCosts([{ id: orderId, deliveryFee: fee, feeEstimated: false }]).catch(() => {});
 
       // Do not make the batch wait for the SMS gateway; failures are non-critical.
       void sendAsteeraSMS(

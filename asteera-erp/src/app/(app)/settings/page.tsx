@@ -6,10 +6,11 @@ import LogoUrlInput from "@/components/LogoUrlInput";
 import { PATHAO_EVENTS, SAME_AS_PATHAO, WEBHOOK_LOG_KEY, parseOffEvents, parseStatusMap, parseWebhookLog, webhookMapKey, webhookOffKey } from "@/lib/pathao-webhook";
 import { ORDER_STATUSES, PATHAO_STAGE_STATUS } from "@/lib/util";
 import SignatureInput from "@/components/SignatureInput";
+import { V2_HOST_KEY, v2RefreshKey } from "@/lib/pathao-v2";
 import SettingsSection from "@/components/SettingsSection";
 import {
   deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, resetStockLedgerSuppliers, runSheetSync,
-  saveBranding, saveIntegrations, saveSheetConfig, saveSignature, saveWebhookEvents, setDefaultBrand,
+  saveBranding, saveIntegrations, saveSheetConfig, saveSignature, savePathaoV2, saveWebhookEvents, setDefaultBrand,
 } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -239,6 +240,24 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </SettingsSection>
 
       {/* 4b. Pathao webhook: which events update order status, per merchant */}
+      <SettingsSection icon="⚡" title="Pathao API v2 (optional)" desc="Faster status sync (1000 orders per call) and delivery price by address" badge={<span className={`badge ${cfg[V2_HOST_KEY] ? "ok" : ""}`}>{cfg[V2_HOST_KEY] ? "Host set" : "Not set"}</span>}>
+        <p style={{ color: "var(--muted)", fontSize: 13, marginTop: 0 }}>
+          Create a v2 key in the Pathao merchant panel for each page and paste its <b>refresh token</b> here, with the v2 host from the docs (the value used as <code>{`{{host}}`}</code>).
+          Pages without a token keep using v1. Each refresh replaces the token automatically, so paste it only once.
+        </p>
+        <form action={savePathaoV2} className="form">
+          <label>v2 host<input name="v2_host" defaultValue={cfg[V2_HOST_KEY] ?? ""} placeholder="https://…" /></label>
+          {brands.map((b) => (
+            <div key={b.id} style={{ display: "grid", gridTemplateColumns: "140px 1fr auto", gap: 8, alignItems: "center" }}>
+              <b>{b.name}</b>
+              <input name={`rt_${b.id}`} type="password" autoComplete="off" placeholder={cfg[v2RefreshKey(b.id)] ? "Saved — paste a new token to replace" : "Refresh token"} />
+              <label style={{ fontSize: 12 }}><input type="checkbox" name={`clear_${b.id}`} /> remove</label>
+            </div>
+          ))}
+          <button className="btn">Save v2 settings</button>
+        </form>
+      </SettingsSection>
+
       <SettingsSection id="pathao-webhook" icon="🔔" tone="warn" title="Pathao Webhook — Order Status Handling" desc="Choose which Pathao events update order status, per merchant" badge={<span className="badge">{brands.length} {brands.length === 1 ? "merchant" : "merchants"}</span>}>
         <div style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 8, padding: "10px 12px", fontSize: 13, color: "#7c2d12", marginBottom: 12, lineHeight: 1.55 }}>
           <b>How to use:</b> open a merchant below → tick <b>Use</b> for each Pathao event that should change an order → choose the

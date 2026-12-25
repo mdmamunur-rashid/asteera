@@ -7,6 +7,7 @@ import { canAccess, requireSession } from "@/lib/auth";
 import { normalizeLogoUrl, setSetting } from "@/lib/settings";
 import { syncFromGoogleSheets } from "@/lib/sheets-sync";
 import { ORDER_STATUSES, str } from "@/lib/util";
+import { V2_HOST_KEY, v2RefreshKey } from "@/lib/pathao-v2";
 import { PATHAO_EVENTS, SAME_AS_PATHAO, webhookMapKey, webhookOffKey } from "@/lib/pathao-webhook";
 
 async function requireSettingsAccess() {
@@ -162,6 +163,20 @@ export async function saveWebhookEvents(f: FormData) {
   await setSetting(webhookMapKey(id), JSON.stringify(map));
   revalidatePath("/settings");
   redirect("/settings?ok=Webhook+status+handling+saved");
+}
+
+export async function savePathaoV2(f: FormData) {
+  await requireSettingsAccess();
+  await setSetting(V2_HOST_KEY, str(f, "v2_host").replace(/\/+$/, ""));
+  for (const [k, v] of f.entries()) {
+    const m = /^rt_(\d+)$/.exec(k);
+    const val = String(v ?? "").trim();
+    if (m && val) { await setSetting(v2RefreshKey(Number(m[1])), val); await setSetting(`pathao_v2_access_${m[1]}`, ""); }
+    const c = /^clear_(\d+)$/.exec(k);
+    if (c && v === "on") { await setSetting(v2RefreshKey(Number(c[1])), ""); await setSetting(`pathao_v2_access_${c[1]}`, ""); }
+  }
+  revalidatePath("/settings");
+  redirect("/settings?ok=Pathao+v2+settings+saved");
 }
 
 export async function saveSignature(f: FormData) {

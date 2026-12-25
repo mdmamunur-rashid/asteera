@@ -1,0 +1,84 @@
+import { getBrandByName, getBrandings, getSettingsMap, setSetting } from "./settings";
+
+/**
+ * Pathao API v2 (optional). Per merchant page the owner pastes the refresh token of a v2 key in Settings.
+ * The API token lasts 1 hour; every refresh returns a NEW refresh token and the old one stops working, so the new one
+ * is saved straight away. Without a v2 key everything keeps using v1.
+ */
+export const V2_HOST_KEY = "pathao_v2_host";
+export const v2RefreshKey = (brandId: number) => `pathao_v2_refresh_${brandId}`;
+const v2AccessKey = (brandId: number) => `pathao_v2_access_${brandId}`;
+
+export type V2Result = { ok: boolean; status: number; json: Record<string, any>; message: string; storeId: number }; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const inflight = new Map<number, Promise<string | { error: string }>>();
+
+async function freshToken(brandId: number, host: string, refresh: string): Promise<string | { error: string }> {
+  try {
+    const res = await fetch(`${host}/v2/refresh-token`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refresh }), signal: AbortSignal.timeout(20_000),
+    });
+    const j = (await res.json().catch(() => ({}))) as { api_token?: string; refresh_token?: string; expires_in?: number; message?: string };
+    if (!res.ok || !j.api_token) return { error: `Pathao v2 refresh failed (${res.status}): ${j.message ?? "check the refresh token in Settings"}` };
+    // The old refresh token is dead now: persist the new one before anything else.
+    if (j.refresh_token) await setSetting(v2RefreshKey(brandId), j.refresh_token);
+    await setSetting(v2AccessKey(brandId), JSON.stringify({ t: j.api_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 }));
+    return j.api_token;
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Pathao v2 refresh failed" };
+  }
+}
+
+async function getToken(brandId: number, host: string, cfg: Record<string, string>): Promise<string | { error: string }> {
+  try {
+    const a = JSON.parse(cfg[v2AccessKey(brandId)] || "null") as { t?: string; exp?: number } | null;
+    if (a?.t && Number(a.exp) - 60_000 > Date.now()) return a.t;
+  } catch { /* fall through to refresh */ }
+  const refresh = (cfg[v2RefreshKey(brandId)] || "").trim();
+  if (!refresh) return { error: "No Pathao v2 refresh token saved for this page." };
+  let p = inflight.get(brandId);
+  if (!p) { p = freshToken(brandId, host, refresh).finally(() => inflight.delete(brandId)); inflight.set(brandId, p); }
+  return p;
+}
+
+/** True when this page has a v2 refresh token and the v2 host is set. */
+export async function hasV2(pageName: string): Promise<boolean> {
+  const cfg = await getSettingsMap();
+  const brand = await getBrandByName(pageName);
+  return Boolean((cfg[V2_HOST_KEY] || "").trim() && (cfg[v2RefreshKey(brand.id)] || "").trim());
+}
+
+export async function pathaoV2Request(pageName: string, method: "GET" | "POST", path: string, body?: unknown | ((storeId: number) => unknown)): Promise<V2Result> {
+  const cfg = await getSettingsMap();
+  const brand = await getBrandByName(pageName);
+  const host = (cfg[V2_HOST_KEY] || "").trim().replace(/\/+$/, "");
+  const storeId = Number(brand.pathaoStoreId || cfg.pathao_store_id || process.env.PATHAO_STORE_ID || 0);
+  const fail = (message: string): V2Result => ({ ok: false, status: 0, json: {}, message, storeId });
+  if (!host) return fail("Pathao v2 host is not set in Settings.");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const cur = attempt === 0 ? cfg : await getSettingsMap();
+    const token = await getToken(brand.id, host, cur);
+    if (typeof token !== "string") return fail(token.error);
+    try {
+      const res = await fetch(`${host}${path}`, {
+        method,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: body === undefined ? undefined : JSON.stringify(typeof body === "function" ? (body as (id: number) => unknown)(storeId) : body),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (res.status === 401 && attempt === 0) { await setSetting(v2AccessKey(brand.id), ""); continue; }
+      const json = (await res.json().catch(() => ({}))) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      return { ok: res.ok, status: res.status, json, message: String(json.message ?? (res.ok ? "ok" : `Pathao v2 error (${res.status})`)), storeId };
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : "Pathao v2 request failed");
+    }
+  }
+  return fail("Pathao v2 rejected the token.");
+}
+
+export async function listBrandsForV2() {
+  const cfg = await getSettingsMap();
+  const brands = await getBrandings();
+  return { host: cfg[V2_HOST_KEY] || "", brands: brands.map((b) => ({ id: b.id, name: b.name, hasToken: Boolean((cfg[v2RefreshKey(b.id)] || "").trim()) })) };
+}
