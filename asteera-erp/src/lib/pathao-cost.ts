@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getBrandByName } from "./settings";
+import { getBrandByName, getSettingsMap, setSetting } from "./settings";
 import { pathaoRequest } from "./integrations";
 import { getOrderLoc } from "./pathao-loc";
 import { getCostMap, saveOrderCosts } from "./order-costs";
@@ -41,7 +41,12 @@ export async function getCodPercentage(pageName: string, orderId?: number): Prom
  * Fills the COD charge for existing Pathao orders (those from before the webhook recalculation existed).
  * Basis = amount still to be collected (total − paid); a Returned order collects nothing. Webhooks refine it later.
  */
-export async function backfillCodCharges(limit = 20000): Promise<{ checked: number; filled: number; skipped: number }> {
+const COD_CHECK_KEY = "cod_backfill_last_ok";
+const COD_COOLDOWN = 3600 * 1000; // no new COD check within 1 hour of a successful one
+
+export async function backfillCodCharges(limit = 20000): Promise<{ checked: number; filled: number; skipped: number; waitMin?: number }> {
+  const last = Number((await getSettingsMap())[COD_CHECK_KEY] ?? 0);
+  if (last && Date.now() - last < COD_COOLDOWN) return { checked: 0, filled: 0, skipped: 0, waitMin: Math.ceil((COD_COOLDOWN - (Date.now() - last)) / 60000) };
   const rows = await db.select({ id: schema.orders.id, pageName: schema.orders.pageName, total: schema.orders.total, paid: schema.orders.paid, status: schema.orders.status })
     .from(schema.orders).where(eq(schema.orders.courier, "Pathao")).orderBy(desc(schema.orders.id)).limit(limit);
   const existing = await getCostMap();
@@ -56,6 +61,7 @@ export async function backfillCodCharges(limit = 20000): Promise<{ checked: numb
     items.push({ id: o.id, codCharge: Math.round(basis * pct * 100) / 100 });
   }
   await saveOrderCosts(items);
+  await setSetting(COD_CHECK_KEY, String(Date.now()));
   return { checked: rows.length, filled: items.length, skipped };
 }
 
