@@ -25,9 +25,7 @@ const NUMERIC_SIZE_LETTERS: Record<string, string> = {
   "50": "S", "52": "M", "54": "L", "56": "XL", "58": "XXL",
 };
 export function sizeWithLetter(size: string | null | undefined): string {
-  const s = (size ?? "").trim();
-  const letter = NUMERIC_SIZE_LETTERS[s];
-  return letter ? `${s} (${letter})` : s;
+  return (size ?? "").split(/([,/])/).map((part) => NUMERIC_SIZE_LETTERS[part.trim()] ?? part).join("").trim();
 }
 
 export const ORDER_STATUSES = ["New", "Confirmed", "Ready to Bill", "Billed", "In Courier", "Delivered", "Partial Delivery", "Returned", "Exchange", "Exchange Resolved", "Hold", "Cancelled"];
