@@ -58,11 +58,11 @@ type Loc = { city?: number; zone?: number };
  * (today's price plan, 0.5 kg, normal delivery), marked with ≈ in the sheet. The CSV import later overwrites it with
  * the real figure. v2 finds the zone from the address by itself; v1 needs the order's saved city/zone.
  */
-export async function estimateDeliveryFees(limit = 100): Promise<{ checked: number; filled: number; failed: number; noLocation: number; sample: string }> {
+export async function estimateDeliveryFees(limit = 100, onlyIds?: number[]): Promise<{ checked: number; filled: number; failed: number; noLocation: number; sample: string }> {
   const rows = await db.select({ id: schema.orders.id, pageName: schema.orders.pageName, address: schema.orders.address })
     .from(schema.orders).where(and(eq(schema.orders.courier, "Pathao"), ne(schema.orders.trackingNo, ""))).orderBy(desc(schema.orders.id));
   const costs = await getCostMap();
-  const todo = rows.filter((r) => !((costs.get(r.id)?.deliveryFee ?? 0) > 0)).slice(0, limit);
+  const todo = rows.filter((r) => (!onlyIds || onlyIds.includes(r.id)) && !((costs.get(r.id)?.deliveryFee ?? 0) > 0)).slice(0, limit);
   let filled = 0, failed = 0, noLocation = 0, sample = "";
   const v2Cache = new Map<string, boolean>();
   for (const r of todo) {

@@ -117,6 +117,9 @@ export async function tracked<T>(user: string, source: string, ids: number[], ch
   const result = await change();
   const after = await snapshotOrders(ids);
   await logDiff(user, source, before, after);
+  // Price or courier changes recalculate the Pathao charges (loaded lazily to avoid an import cycle).
+  const { autoCharges, chargeIds } = await import("./auto-charges");
+  await autoCharges(chargeIds(before, after));
   return result;
 }
 

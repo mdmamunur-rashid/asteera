@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth";
 import { estimateDeliveryFees, syncAllPathao, syncPathaoOrder } from "@/lib/pathao-sync";
 import { backfillCodCharges } from "@/lib/pathao-cost";
+import { getCharges, type Charge } from "@/lib/auto-charges";
 import { clearOrderLoc, saveOrderLoc, type OrderLoc } from "@/lib/pathao-loc";
 
 const back = (f: FormData, fallback: string) => {
@@ -34,21 +35,6 @@ export async function syncAllPathaoStatuses(f: FormData) {
   redirect(withMsg(back(f, "/sales"), r.failed && r.failed === r.checked ? "error" : "ok", msg));
 }
 
-/** Fills the COD charge column for existing Pathao orders (collected amount × Pathao cod_percentage). */
-export async function backfillCodChargesAction(f: FormData) {
-  await requireSession();
-  let msg = "";
-  try {
-    const r = await backfillCodCharges(20000);
-    const d = await estimateDeliveryFees(100);
-    msg = `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped). Delivery fees (estimates, shown with ≈): ${d.filled} filled of ${d.checked}${d.noLocation ? `, ${d.noLocation} skipped (no city/zone saved — add one on the order page, or set up Pathao v2)` : ""}${d.failed ? `, ${d.failed} failed` : ""}${d.sample ? ` (${d.sample})` : ""}.`;
-  } catch (e) {
-    redirect(withMsg(back(f, "/sales"), "error", e instanceof Error ? e.message : "Could not fill COD charges"));
-  }
-  revalidatePath("/sheet-edit");
-  redirect(withMsg(back(f, "/sales"), "ok", msg));
-}
-
 /** Syncs open Pathao orders and returns the result (used by the order sheet button, no redirect). */
 export async function syncAllPathaoInline(): Promise<{ ok: boolean; message: string }> {
   await requireSession();
@@ -63,15 +49,15 @@ export async function syncAllPathaoInline(): Promise<{ ok: boolean; message: str
   }
 }
 
-/** Same as above but returns the result (used by the order sheet button, no redirect). */
-export async function backfillCodChargesInline(): Promise<{ ok: boolean; message: string }> {
+/** Fills charges still missing on Pathao orders (e.g. created by import or website). Runs quietly when the order sheet opens. */
+export async function fillMissingCharges(): Promise<Charge[]> {
   await requireSession();
   try {
-    const r = await backfillCodCharges(20000);
-    const d = await estimateDeliveryFees(100);
-    return { ok: true, message: `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped). Delivery fees (estimates, shown with ≈): ${d.filled} filled of ${d.checked}${d.noLocation ? `, ${d.noLocation} skipped (no city/zone saved — add one on the order page, or set up Pathao v2)` : ""}${d.failed ? `, ${d.failed} failed` : ""}${d.sample ? ` (${d.sample})` : ""}.` };
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : "Could not fill COD charges" };
+    await backfillCodCharges(20000);
+    await estimateDeliveryFees(20);
+    return await getCharges();
+  } catch {
+    return [];
   }
 }
 

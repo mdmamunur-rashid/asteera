@@ -9,7 +9,7 @@ import FormulaBar from "@/components/FormulaBar";
 import type { CellFmt, CellMeta, MetaMap } from "@/lib/order-cell-meta";
 import { a1ToStable, colLetter, stableToA1 } from "@/lib/formula-refs";
 import { evaluateFormulas, type FormulaMap } from "@/lib/sheet-formulas";
-import { backfillCodChargesInline, syncAllPathaoInline } from "@/app/(app)/sales/pathao-actions";
+import { fillMissingCharges, syncAllPathaoInline } from "@/app/(app)/sales/pathao-actions";
 
 export type SkuCatalogEntry = {
   sku: string;
@@ -1407,6 +1407,26 @@ export default function OrderSheetClient({
     }
   }
 
+  /** Puts server-calculated Pathao charges into the grid without marking rows as edited. */
+  const applyCharges = useCallback((list?: { id: number; codCharge: number; courierFee: number; feeEst: number }[]) => {
+    if (!list || list.length === 0) return;
+    const byId = new Map(list.map((c) => [c.id, c]));
+    setRows((prev) => {
+      let changed = false;
+      const next = prev.map((r) => {
+        const c = byId.get(r.id);
+        if (!c || (Number(r.codCharge) === c.codCharge && Number(r.courierFee) === c.courierFee && r.feeEst === c.feeEst)) return r;
+        changed = true;
+        return { ...r, codCharge: c.codCharge, courierFee: c.courierFee, feeEst: c.feeEst };
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
+  useEffect(() => {
+    void fillMissingCharges().then(applyCharges).catch(() => {});
+  }, [applyCharges]);
+
   const saveNow = useCallback(async (rowsToSave: OrderSheetRow[]) => {
     if (rowsToSave.length === 0 || savingInFlightRef.current) return;
     savingInFlightRef.current = true;
@@ -1417,7 +1437,7 @@ export default function OrderSheetClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ changes: rowsToSave.map((r) => ({ ...r, formulas: formulasRef.current[r.id] ?? {} })) }),
       });
-      const json = (await res.json()) as { ok?: boolean; savedIds?: number[] };
+      const json = (await res.json()) as { ok?: boolean; savedIds?: number[]; charges?: { id: number; codCharge: number; courierFee: number; feeEst: number }[] };
       if (!res.ok || !json.ok) {
         setSaveStatus("error");
       } else {
@@ -1427,6 +1447,7 @@ export default function OrderSheetClient({
           for (const id of savedSet) next.delete(id);
           return next;
         });
+        applyCharges(json.charges);
         setSaveStatus("saved");
       }
     } catch {
@@ -1434,7 +1455,7 @@ export default function OrderSheetClient({
     } finally {
       savingInFlightRef.current = false;
     }
-  }, []);
+  }, [applyCharges]);
 
   // Debounced auto-save: saves dirty rows in place without page reload or scroll jump
   useEffect(() => {
@@ -1592,22 +1613,9 @@ export default function OrderSheetClient({
             window.alert(r.message);
             if (r.ok) window.location.reload();
           }}
-          style={{ border: "1px solid #94a3b8", background: "#fff", borderRadius: 4, fontSize: 11, padding: "1px 8px", cursor: "pointer", fontWeight: 600 }}
-        >Sync Pathao statuses</button>
-        <button
-          type="button"
-          disabled={codBusy}
-          title="Fill the COD Charge column for existing Pathao orders (collected amount × Pathao COD %). Reloads the sheet."
-          onClick={async () => {
-            if (!window.confirm("Fill COD charges for existing Pathao orders? Unsaved edits in the sheet will be lost on reload — save first.")) return;
-            setCodBusy(true);
-            const r = await backfillCodChargesInline();
-            setCodBusy(false);
-            window.alert(r.message);
-            if (r.ok) window.location.reload();
-          }}
-          style={{ border: "1px solid #94a3b8", background: "#fff", borderRadius: 4, fontSize: 11, padding: "1px 8px", cursor: "pointer", fontWeight: 600 }}
-        >{codBusy ? "Filling…" : "Fill COD charges"}</button>
+          aria-label="Sync Pathao statuses"
+          style={{ border: "1px solid #94a3b8", background: "#fff", borderRadius: 4, fontSize: 15, lineHeight: 1, padding: "2px 8px", cursor: codBusy ? "wait" : "pointer", opacity: codBusy ? 0.5 : 1 }}
+        >⟳</button>
         <button
           type="button"
           title="Add a blank column or restore a hidden one at any position"

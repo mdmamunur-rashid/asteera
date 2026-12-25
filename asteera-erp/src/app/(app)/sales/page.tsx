@@ -10,7 +10,7 @@ import { getBrandings } from "@/lib/settings";
 import { ALL_STATUSES, fmt, ORDER_STATUSES } from "@/lib/util";
 import { acceptDuplicate, bulkOrderAction, deleteOrder, markPrinted, sendToPathao, setOrderStatus } from "./actions";
 import { sendToOrderSheet } from "../website-orders/actions";
-import { backfillCodChargesAction, syncAllPathaoStatuses } from "./pathao-actions";
+import { syncAllPathaoStatuses } from "./pathao-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -162,11 +162,7 @@ export default async function Sales({
         </Link>
         <form action={syncAllPathaoStatuses} style={{ margin: 0 }}>
           <input type="hidden" name="returnTo" value="/sales" />
-          <button className="btn secondary" title="Ask Pathao for the current status of every open Pathao order (up to 60)">Sync Pathao statuses</button>
-        </form>
-        <form action={backfillCodChargesAction} style={{ margin: 0 }}>
-          <input type="hidden" name="returnTo" value="/sales" />
-          <button className="btn secondary" title="Fill the COD Charge column for existing Pathao orders">Fill COD charges</button>
+          <button className="btn secondary" title="Sync Pathao statuses" aria-label="Sync Pathao statuses" style={{ fontSize: 16, lineHeight: 1 }}>⟳</button>
         </form>
         <DuplicatesModalClient checkDate={checkDate} groups={dupGroups} acceptAction={acceptDuplicate} deleteAction={deleteOrder} />
         <form className="toolbar" style={{ marginBottom: 0 }}>

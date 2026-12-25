@@ -6,6 +6,7 @@ import { getSession } from "@/lib/auth";
 import { detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, today } from "@/lib/util";
 import { saveOrderCosts } from "@/lib/order-costs";
+import { autoCharges, chargeIds } from "@/lib/auto-charges";
 import { saveCustomCellsFromRows } from "@/lib/order-custom";
 import { saveFormulasFromRows } from "@/lib/order-formulas";
 import { logDiff, logRowEvent, snapshotOrders } from "@/lib/edit-log";
@@ -166,7 +167,12 @@ export async function POST(req: NextRequest) {
 
     await saveOrderCosts(costsToSave).catch(() => {});
     await saveCustomCellsFromRows(customToSave).catch(() => {});
-    await logRowEvent(s.name, "order sheet (paste)", await snapshotOrders(createdRows.map((x) => Number(x.id)).filter((n) => n > 0)), "row created");
+    const createdIds = createdRows.map((x) => Number(x.id)).filter((n) => n > 0);
+    await logRowEvent(s.name, "order sheet (paste)", await snapshotOrders(createdIds), "row created");
+    for (const c of await autoCharges(createdIds)) {
+      const row = createdRows.find((x) => Number(x.id) === c.id);
+      if (row) Object.assign(row, { codCharge: c.codCharge, courierFee: c.courierFee, feeEst: c.feeEst });
+    }
     revalidatePath("/sales");
     revalidatePath("/wholesale");
     revalidatePath("/sheet-edit");
@@ -229,11 +235,13 @@ export async function POST(req: NextRequest) {
   await saveOrderCosts(costUpdates).catch(() => {});
   await saveCustomCellsFromRows(customUpdates).catch(() => {});
   await saveFormulasFromRows(customUpdates).catch(() => {});
-  await logDiff(s.name, "order sheet", beforeSnap, await snapshotOrders(savedIds));
+  const afterSnap = await snapshotOrders(savedIds);
+  await logDiff(s.name, "order sheet", beforeSnap, afterSnap);
+  const charges = await autoCharges(chargeIds(beforeSnap, afterSnap));
 
   revalidatePath("/sales");
   revalidatePath("/wholesale");
   revalidatePath("/sheet-edit");
 
-  return NextResponse.json({ ok: true, savedIds });
+  return NextResponse.json({ ok: true, savedIds, charges });
 }
