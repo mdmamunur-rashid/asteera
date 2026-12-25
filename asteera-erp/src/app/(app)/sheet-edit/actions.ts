@@ -27,29 +27,38 @@ export async function generateBills() {
 
   const todayStr = bdToday();
   const datePrefix = todayStr.replace(/-/g, "");
-  const [cntRow] = await db
-    .select({ c: sql<number>`COUNT(*)` })
-    .from(schema.orders)
+  // Next number = highest suffix already used today + 1 (a plain COUNT collides with the unique invoice index
+  // whenever an invoice was deleted or edited, which crashed this action).
+  const used = await db.select({ inv: schema.orders.invoiceNo }).from(schema.orders)
     .where(sql`${schema.orders.invoiceNo} LIKE ${datePrefix + "-%"}`);
-  let seq = Number(cntRow?.c ?? 0);
+  let seq = 0;
+  for (const u of used) {
+    const n = Number(u.inv.slice(datePrefix.length + 1));
+    if (Number.isFinite(n) && n > seq) seq = n;
+  }
 
-  await db.transaction(async (tx) => {
-    for (const o of readyOrders) {
-      let inv = o.invoiceNo.trim();
-      if (!inv) {
-        seq += 1;
-        inv = `${datePrefix}-${String(seq).padStart(3, "0")}`;
+  try {
+    await db.transaction(async (tx) => {
+      for (const o of readyOrders) {
+        let inv = o.invoiceNo.trim();
+        if (!inv) {
+          seq += 1;
+          inv = `${datePrefix}-${String(seq).padStart(3, "0")}`;
+        }
+        await tx
+          .update(schema.orders)
+          .set({
+            invoiceNo: inv,
+            status: "Billed",
+            billDate: o.billDate || todayStr,
+          })
+          .where(eq(schema.orders.id, o.id));
       }
-      await tx
-        .update(schema.orders)
-        .set({
-          invoiceNo: inv,
-          status: "Billed",
-          billDate: o.billDate || todayStr,
-        })
-        .where(eq(schema.orders.id, o.id));
-    }
-  });
+    });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "Could not generate bills";
+    redirect(`/sheet-edit?tab=orders&error=${encodeURIComponent(`Generate Bill failed: ${msg.slice(0, 200)}`)}`);
+  }
 
   revalidatePath("/sheet-edit");
   revalidatePath("/sales");
