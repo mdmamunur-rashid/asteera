@@ -57,7 +57,7 @@ export async function backfillDeliveryFees(limit = 150): Promise<{ checked: numb
     else {
       const fee = feeOf((res.json.data ?? {}) as Record<string, unknown>);
       if (fee > 0) { await saveOrderCosts([{ id: r.id, deliveryFee: fee }]); filled++; }
-      else sample ||= "Pathao order info did not include a delivery fee";
+      else sample ||= `Pathao order info has no delivery fee. Fields it returned: ${Object.keys((res.json.data ?? {}) as object).join(", ") || "(none)"}`;
     }
     await sleep(200);
   }
