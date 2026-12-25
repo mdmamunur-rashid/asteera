@@ -40,7 +40,7 @@ export default async function SheetEditPage({
     let initialLayout: SheetLayout = { order: [], hidden: [], custom: [] };
     try {
       const raw = JSON.parse(settingsMap[SHEET_LAYOUT_KEY] || "{}");
-      initialLayout = { order: Array.isArray(raw.order) ? raw.order : [], hidden: Array.isArray(raw.hidden) ? raw.hidden : [], custom: Array.isArray(raw.custom) ? raw.custom : [] };
+      initialLayout = { order: Array.isArray(raw.order) ? raw.order : [], hidden: Array.isArray(raw.hidden) ? raw.hidden : [], custom: Array.isArray(raw.custom) ? raw.custom : [], dropdowns: raw.dropdowns && typeof raw.dropdowns === "object" ? raw.dropdowns : {} };
     } catch { /* default layout */ }
 
     // Moderator entries still waiting for review (status New) are not sheet rows, but they ARE duplicates of sheet orders

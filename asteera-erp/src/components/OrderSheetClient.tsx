@@ -60,6 +60,8 @@ type ColDef = {
   label: string;
   type?: "text" | "number" | "date" | "select";
   options?: string[];
+  /** Custom dropdown list defined by users: values outside the list are kept as typed/pasted. */
+  soft?: boolean;
   width: number;
   stickyLeft?: number;
 };
@@ -97,7 +99,8 @@ export const BASE_COLUMNS: ColDef[] = [
 ];
 
 /** Which columns the sheet shows, in what order, and which are hidden / user-created. Shared by everyone. */
-export type SheetLayout = { order: string[]; hidden: string[]; custom: { key: string; label: string }[] };
+export type SheetLayout = { order: string[]; hidden: string[]; custom: { key: string; label: string }[]; dropdowns?: Record<string, string[]> };
+const NO_DROPDOWN = new Set(["status", "paymentMode", "cod", "queryNo", "phone", "district"]);
 
 function resolveColumns(layout: SheetLayout): { visible: ColDef[]; hidden: ColDef[]; all: ColDef[] } {
   const customDefs: ColDef[] = layout.custom.map((c) => ({ key: c.key as keyof OrderSheetRow, label: c.label, width: 140 }));
@@ -116,7 +119,12 @@ function resolveColumns(layout: SheetLayout): { visible: ColDef[]; hidden: ColDe
   });
   for (const c of customDefs) if (!order.includes(String(c.key))) order.push(String(c.key));
   const hiddenSet = new Set(layout.hidden);
-  const all = order.map((k) => known.get(k)!);
+  const all = order.map((k) => {
+    const base = known.get(k)!;
+    const list = layout.dropdowns?.[k];
+    if (!list || list.length === 0 || NO_DROPDOWN.has(k) || base.type === "select") return base;
+    return { ...base, type: "select" as const, options: ["", ...list], soft: true };
+  });
   const visible = all.filter((c) => !hiddenSet.has(String(c.key)));
   // The first two visible columns stay pinned to the left (row-number cell is 36px wide).
   let left = 36;
@@ -393,7 +401,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                   }}
                   style={{ width: "100%", height: "100%", padding: "0 4px", fontSize: 12, border: "none", borderRadius: 0, background: "#fff", outline: "none" }}
                 >
-                  {c.options?.map((o) => <option key={o} value={o}>{o || "—"}</option>)}
+                  {(c.soft && String(r[c.key] ?? "") !== "" && !c.options?.includes(String(r[c.key])) ? [...(c.options ?? []), String(r[c.key])] : c.options)?.map((o) => <option key={o} value={o}>{o || "—"}</option>)}
                 </select>
               ) : c.key === "district" ? (
                 <>
@@ -632,7 +640,7 @@ export default function OrderSheetClient({
     const at = before === "__end__" ? -1 : order.indexOf(before);
     if (at < 0) order.push(key); else order.splice(at, 0, key);
     const custom = label ? [...layout.custom, { key, label }] : layout.custom;
-    saveLayout({ order, hidden: layout.hidden.filter((k) => k !== key), custom });
+    saveLayout({ ...layout, order, hidden: layout.hidden.filter((k) => k !== key), custom });
   }, [fullOrder, layout, saveLayout]);
 
   const skuMap = useMemo(() => {
@@ -810,6 +818,7 @@ export default function OrderSheetClient({
       const n = Number(String(raw).replace(/,/g, ""));
       return Number.isFinite(n) ? n : 0;
     }
+    if (col.type === "select" && col.soft) return raw;
     if (col.type === "select" && col.options) {
       const match = col.options.find((o) => o.toLowerCase() === raw.trim().toLowerCase());
       return match ?? col.options[0] ?? "";
@@ -1738,6 +1747,24 @@ export default function OrderSheetClient({
                     onClick={() => setSort((p) => (p?.key !== String(c.key) ? { key: String(c.key), dir: 1 } : p.dir === 1 ? { key: String(c.key), dir: -1 } : null))}
                     style={{ marginLeft: 5, border: "none", background: "transparent", color: sort?.key === String(c.key) ? "#2563eb" : "#94a3b8", cursor: "pointer", fontSize: 11, lineHeight: 1, padding: 0, fontWeight: 700 }}
                   >{sort?.key === String(c.key) ? (sort.dir === 1 ? "▲" : "▼") : "⇅"}</button>
+                  {!NO_DROPDOWN.has(String(c.key)) && c.type !== "date" && (
+                    <button
+                      type="button"
+                      title="Dropdown values for this column"
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={() => {
+                        const k = String(c.key);
+                        const cur = (layout.dropdowns?.[k] ?? []).join(", ");
+                        const text = window.prompt(`Dropdown values for "${c.label}" (comma separated; leave empty to go back to free typing):`, cur);
+                        if (text === null) return;
+                        const list = [...new Set(text.split(",").map((x) => x.trim()).filter(Boolean))].slice(0, 100);
+                        const dd = { ...(layout.dropdowns ?? {}) };
+                        if (list.length) dd[k] = list; else delete dd[k];
+                        saveLayout({ ...layout, order: fullOrder(), dropdowns: dd });
+                      }}
+                      style={{ marginLeft: 4, border: "none", background: "transparent", color: layout.dropdowns?.[String(c.key)]?.length ? "#2563eb" : "#cbd5e1", cursor: "pointer", fontSize: 11, lineHeight: 1, padding: 0 }}
+                    >▾</button>
+                  )}
                   <button
                     type="button"
                     title="Hide this column (it can be added back from the top right)"
