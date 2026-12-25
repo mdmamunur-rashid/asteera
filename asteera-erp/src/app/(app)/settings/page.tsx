@@ -25,7 +25,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <h2>Settings, Logos &amp; Sheet Sync</h2>
-      <p style={{ margin: "0 0 10px" }}><a href="#pathao-webhook" className="badge warn" style={{ fontSize: 13, textDecoration: "none" }}>↓ Jump to Pathao Webhook status settings</a></p>
       {error && <div className="err">{error}</div>}
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
 
@@ -190,8 +189,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </details>
 
       {/* 3. Invoice Authorized Signature */}
-      <div className="card">
-        <h3>Invoice Authorized Signature</h3>
+      <details className="card">
+        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
+          Invoice Authorized Signature
+          <span className={`badge ${cfg.authorized_signature_url ? "ok" : ""}`}>{cfg.authorized_signature_url ? "Set" : "Not set"}</span> <span aria-hidden>▾</span>
+        </summary>
+        <div style={{ marginTop: 12 }}>
         <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 0 }}>
           Upload or paste a signature image for invoices. Leave blank to keep the signature line empty for manual signing.
         </p>
@@ -199,11 +202,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <SignatureInput initialUrl={cfg.authorized_signature_url ?? ""} />
           <button className="btn" style={{ marginTop: 10 }}>Save Signature</button>
         </form>
-      </div>
+        </div>
+      </details>
 
       {/* 4. Courier & SMS Credentials */}
-      <div className="card">
-        <h3>Courier (Steadfast / Pathao) &amp; SMS Settings</h3>
+      <details className="card">
+        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
+          Courier (Steadfast / Pathao) &amp; SMS Settings <span aria-hidden>▾</span>
+        </summary>
+        <div style={{ marginTop: 12 }}>
         <form action={saveIntegrations} className="form">
           <label>Steadfast API Key<input name="steadfast_api_key" defaultValue={cfg.steadfast_api_key ?? ""} type="password" /></label>
           <label>Steadfast Secret Key<input name="steadfast_secret_key" defaultValue={cfg.steadfast_secret_key ?? ""} type="password" /></label>
@@ -229,14 +236,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           Webhook URL for Pathao &amp; Steadfast: <code>https://asteeraerp.com/api/webhooks/courier</code><br />
           Website Orders API (POST single or bulk): <code>https://asteeraerp.com/api/orders/website</code>
         </p>
-      </div>
+        </div>
+      </details>
 
       {/* 4b. Pathao webhook: which events update order status, per merchant */}
-      <div id="pathao-webhook" className="card" style={{ borderLeft: "5px solid #ff8c00", boxShadow: "0 0 0 2px rgba(255,140,0,.18)" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
-          <span className="badge warn" style={{ fontSize: 12 }}>PATHAO WEBHOOK</span>
-          <h3 style={{ margin: 0, fontSize: 20 }}>Order Status Handling per Merchant</h3>
-        </div>
+      <details id="pathao-webhook" className="card" style={{ borderLeft: "5px solid #ff8c00", boxShadow: "0 0 0 2px rgba(255,140,0,.18)" }}>
+        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
+          <span className="badge warn">PATHAO WEBHOOK</span> Order Status Handling per Merchant <span aria-hidden>▾</span>
+        </summary>
+        <div style={{ marginTop: 12 }}>
         <div style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 8, padding: "10px 12px", fontSize: 13, color: "#7c2d12", marginBottom: 12, lineHeight: 1.55 }}>
           <b>How to use:</b> open a merchant below → tick <b>Use</b> for each Pathao event that should change an order → choose the
           <b> order status</b> it sets (e.g. Picked → In Courier) → click <b>Save</b>.
@@ -314,7 +322,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </table>
           </div>
         )}
-      </div>
+        </div>
+      </details>
 
       {/* 5. API & Integration Documentation */}
       <details style={{ margin: "12px 0" }}>
