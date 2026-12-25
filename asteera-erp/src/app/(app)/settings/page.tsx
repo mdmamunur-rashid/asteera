@@ -93,8 +93,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </details>
 
       {/* 2. Brandings & Logo Selection */}
-      <div className="card">
-        <h3>Pages, Logos &amp; Brandings</h3>
+      <details className="card">
+        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
+          Pages, Logos &amp; Brandings <span className="badge">{brands.length} {brands.length === 1 ? "page" : "pages"}</span> <span aria-hidden>▾</span>
+        </summary>
+        <div style={{ marginTop: 12 }}>
         <form action={saveBranding} className="form" style={{ marginBottom: 18, paddingBottom: 14, borderBottom: "1px solid var(--line)" }}>
           <label>New Page / Brand Name<input name="name" placeholder="e.g. Asteera" required /></label>
           <label>Phone<input name="phone" placeholder="018..." /></label>
@@ -183,7 +186,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </div>
           ))}
         </div>
-      </div>
+        </div>
+      </details>
 
       {/* 3. Invoice Authorized Signature */}
       <div className="card">
