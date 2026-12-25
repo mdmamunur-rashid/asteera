@@ -1266,10 +1266,7 @@ export default function OrderSheetClient({
           <span className="badge info">
             <b>Double-click / Enter</b> to edit · <b>Arrows / Shift+Arrows</b> select · <b>Ctrl+C / Ctrl+V</b> · Drag <b>■</b> to fill
           </span>
-        </div>
-      </div>
-
-      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 4, flexWrap: "wrap", margin: "0 0 4px", position: "relative" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", marginLeft: "auto", position: "relative" }}>
         {hiddenCols.map((c) => (
           <button
             key={String(c.key)}
@@ -1321,7 +1318,7 @@ export default function OrderSheetClient({
           style={{ border: "1px solid #94a3b8", background: "#fff", borderRadius: 4, fontSize: 11, padding: "1px 8px", cursor: "pointer", fontWeight: 600 }}
         >＋ Column</button>
         {colMenuOpen && (
-          <div style={{ position: "absolute", top: 24, right: 0, zIndex: 30, width: 280, background: "#fff", border: "1px solid #cbd5e1", borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,.15)", padding: 12, display: "flex", flexDirection: "column", gap: 8, fontSize: 12 }}>
+          <div style={{ position: "absolute", top: 38, right: 0, zIndex: 30, width: 280, background: "#fff", border: "1px solid #cbd5e1", borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,.15)", padding: 12, display: "flex", flexDirection: "column", gap: 8, fontSize: 12 }}>
             <label>Column
               <select value={colPick} onChange={(e) => setColPick(e.target.value)} style={{ width: "100%", padding: "4px 6px" }}>
                 <option value="__new__">New blank column…</option>
@@ -1361,6 +1358,8 @@ export default function OrderSheetClient({
             </div>
           </div>
         )}
+        </div>
+        </div>
       </div>
 
       <div
