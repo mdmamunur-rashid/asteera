@@ -1,9 +1,10 @@
-import { and, desc, eq, notInArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getSettingsMap } from "./settings";
 import { pathaoRequest } from "./integrations";
 import { applyStatusUpdate } from "./pathao-apply";
 import { LEGACY_EVENT_STATUS, PATHAO_EVENT_STATUS, FINAL_STATUSES, pathaoStatusToEvent } from "./pathao-webhook";
+import { IN_COURIER_STATUSES } from "./util";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -40,7 +41,7 @@ export async function syncPathaoOrder(orderId: number, cfgIn?: Record<string, st
 /** Syncs every Pathao order that is still open (not delivered/returned/cancelled). One at a time, with a short pause. */
 export async function syncAllPathao(limit = 60): Promise<{ checked: number; changed: number; failed: number; samples: string[] }> {
   const rows = await db.select({ id: schema.orders.id }).from(schema.orders)
-    .where(and(eq(schema.orders.courier, "Pathao"), ne(schema.orders.trackingNo, ""), notInArray(schema.orders.status, FINAL_STATUSES)))
+    .where(and(eq(schema.orders.courier, "Pathao"), ne(schema.orders.trackingNo, ""), inArray(schema.orders.status, IN_COURIER_STATUSES), notInArray(schema.orders.status, FINAL_STATUSES)))
     .orderBy(desc(schema.orders.id)).limit(limit);
   const cfg = await getSettingsMap();
   let changed = 0, failed = 0;
