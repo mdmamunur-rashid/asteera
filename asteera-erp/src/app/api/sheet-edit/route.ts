@@ -159,6 +159,7 @@ export async function POST(req: NextRequest) {
           courierFee,
           codCharge,
           courierCost,
+          courierPayable: 0,
           courierPaid,
           dupAccepted: 0,
         });

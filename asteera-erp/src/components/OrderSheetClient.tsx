@@ -52,6 +52,7 @@ export type OrderSheetRow = {
   feeEst: number;
   codCharge: number;
   courierCost: number;
+  courierPayable: number;
   courierPaid: number;
   dupAccepted: number;
   /** Values of user-created blank columns. */
@@ -98,12 +99,13 @@ export const BASE_COLUMNS: ColDef[] = [
   { key: "courierFee", label: "Pathao Delivery Fee", type: "number", width: 120 },
   { key: "codCharge", label: "COD Charge", type: "number", width: 95 },
   { key: "courierCost", label: "Courier Cost", type: "number", width: 95 },
+  { key: "courierPayable", label: "Courier Payable", type: "number", width: 105 },
   { key: "courierPaid", label: "Courier Paid", type: "number", width: 95 },
 ];
 
 /** Which columns the sheet shows, in what order, and which are hidden / user-created. Shared by everyone. */
 export type SheetLayout = { order: string[]; hidden: string[]; custom: { key: string; label: string }[]; dropdowns?: Record<string, string[]> };
-const NO_DROPDOWN = new Set(["status", "paymentMode", "cod", "queryNo", "phone", "district"]);
+const NO_DROPDOWN = new Set(["status", "paymentMode", "cod", "queryNo", "phone", "district", "courierPayable"]);
 
 function resolveColumns(layout: SheetLayout): { visible: ColDef[]; hidden: ColDef[]; all: ColDef[] } {
   const customDefs: ColDef[] = layout.custom.map((c) => ({ key: c.key as keyof OrderSheetRow, label: c.label, width: 140 }));
@@ -266,6 +268,26 @@ function nfText(txt: string, nf?: "comma" | "taka"): string {
 type SourceCell = { value: string; formula?: string; rowPos: number; colIdx: number };
 type PasteTarget = { r: number; c: number; src: SourceCell };
 
+const isComputed = (key: keyof OrderSheetRow) => key === "cod" || key === "courierPayable";
+
+/** What the courier owes us: the COD it collects minus its cost. A return collects nothing, so it goes negative. */
+function courierPayableOf(r: OrderSheetRow): number {
+  if (!String(r.courier ?? "").trim()) return 0;
+  const collect = r.status === "Returned" || r.status === "Cancelled" ? 0 : Math.max(0, (Number(r.total) || 0) - (Number(r.paid) || 0));
+  return Math.round((collect - (Number(r.courierCost) || 0)) * 100) / 100;
+}
+
+const withPayable = (list: OrderSheetRow[]): OrderSheetRow[] => {
+  let changed = false;
+  const next = list.map((r) => {
+    const p = courierPayableOf(r);
+    if (r.courierPayable === p) return r;
+    changed = true;
+    return { ...r, courierPayable: p };
+  });
+  return changed ? next : list;
+};
+
 type RowViewProps = {
   columns: ColDef[];
   editSeed: string | null;
@@ -354,7 +376,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
         const inSel = selMinC >= 0 && cIdx >= selMinC && cIdx <= selMaxC;
         const inFillPreview = inFillRow && cIdx >= fillMinC && cIdx <= fillMaxC;
         const showHandle = isSelMaxR && cIdx === selMaxC;
-        const isEditing = editingCol === cIdx && c.key !== "cod";
+        const isEditing = editingCol === cIdx && !isComputed(c.key);
         const cm = rowMeta?.[String(c.key)];
         const cond = rowCond?.[String(c.key)];
         const fm = cond ? { ...cm?.fmt, ...cond } : cm?.fmt;
@@ -484,8 +506,8 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                   overflow: "hidden",
                   whiteSpace: "nowrap",
                   textOverflow: "ellipsis",
-                  background: c.key === "cod" && !inSel ? "#f8fafc" : undefined,
-                  color: isPhoneCol && isDup ? "#b91c1c" : fm?.c,
+                  background: isComputed(c.key) && !inSel ? "#f8fafc" : undefined,
+                  color: (isPhoneCol && isDup) || (c.key === "courierPayable" && Number(r.courierPayable) < 0) ? "#b91c1c" : fm?.c,
                   fontWeight: c.key === "cod" || (isPhoneCol && isDup) || fm?.b ? 700 : undefined,
                   fontStyle: fm?.i ? "italic" : undefined,
                   textDecoration: fm?.u ? "underline" : undefined,
@@ -499,7 +521,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                   <span style={{ position: "absolute", top: 0, left: 0, width: 0, height: 0, borderTop: "7px solid #16a34a", borderRight: "7px solid transparent" }} />
                 )}
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", color: rowErrors?.[String(c.key)] ? "#b91c1c" : undefined, fontWeight: rowErrors?.[String(c.key)] ? 700 : undefined }}>
-                  {rowErrors?.[String(c.key)] ? rowErrors[String(c.key)] : nfText(c.key === "courierFee" && r.feeEst && Number(r.courierFee) ? `≈${r.courierFee}` : (c.key === "courierFee" || c.key === "codCharge" || (c.key === "cod" && r.status === "Cancelled") || c.key === "courierCost" || c.key === "courierPaid") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : "")), fm?.nf)}
+                  {rowErrors?.[String(c.key)] ? rowErrors[String(c.key)] : nfText(c.key === "courierFee" && r.feeEst && Number(r.courierFee) ? `≈${r.courierFee}` : (c.key === "courierFee" || c.key === "codCharge" || (c.key === "cod" && r.status === "Cancelled") || c.key === "courierCost" || c.key === "courierPaid" || c.key === "courierPayable") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : "")), fm?.nf)}
                 </span>
                 {c.type === "select" && (
                   <span
@@ -574,7 +596,8 @@ export default function OrderSheetClient({
   acceptAction: (f: FormData) => Promise<void>;
   deleteAction: (f: FormData) => Promise<void>;
 }) {
-  const [rows, setRows] = useState<OrderSheetRow[]>(initialRows);
+  const [rows, setRows] = useState<OrderSheetRow[]>(() => withPayable(initialRows));
+  useEffect(() => { setRows((prev) => withPayable(prev)); }, [rows]);
   const [layout, setLayout] = useState<SheetLayout>(initialLayout);
   // Cell formulas (stable references, see lib/formula-refs.ts) and their current error text.
   const [formulas, setFormulas] = useState<FormulaMap>(initialFormulas);
@@ -990,7 +1013,7 @@ export default function OrderSheetClient({
     const re = new RegExp(find.whole ? `^${esc}$` : esc, find.matchCase ? "g" : "gi");
     for (const m of list) {
       const row = filteredRows[m.ri], col = COLUMNS[m.ci];
-      if (!row || !col || col.type === "select" || col.key === "cod" || formulasRef.current[row.id]?.[String(col.key)]) { skipped++; continue; }
+      if (!row || !col || col.type === "select" || isComputed(col.key) || formulasRef.current[row.id]?.[String(col.key)]) { skipped++; continue; }
       const next = String(row[col.key] ?? "").replace(re, () => find.rep);
       updates.push({ id: row.id, key: col.key, value: coerceColValue(col, next) });
     }
@@ -1097,7 +1120,7 @@ export default function OrderSheetClient({
   const commitText = useCallback((id: number, key: keyof OrderSheetRow, text: string) => {
     const col = allCols.find((c) => c.key === key);
     const hadFormula = Boolean(formulasRef.current[id]?.[String(key)]);
-    if (text.trim().startsWith("=") && col && col.type !== "select" && key !== "cod") {
+    if (text.trim().startsWith("=") && col && col.type !== "select" && !isComputed(key)) {
       pushUndo();
       const stable = a1ToStable(text.trim(), COLUMNS.map((c) => String(c.key)), rows.map((r) => r.id));
       setFormulas((prev) => ({ ...prev, [id]: { ...(prev[id] ?? {}), [String(key)]: stable } }));
@@ -1256,7 +1279,7 @@ export default function OrderSheetClient({
     const newFormulas: { id: number; key: string; formula: string }[] = [];
     for (const t of targets) {
       const row = visibleRows[t.r], col = COLUMNS[t.c];
-      if (!row || !col || col.key === "cod") continue;
+      if (!row || !col || isComputed(col.key)) continue;
       const canCompute = col.type !== "select";
       if (t.src.formula && canCompute) {
         const rowPos = rowPosRef.current.get(row.id) ?? 0;
@@ -1421,7 +1444,7 @@ export default function OrderSheetClient({
     // Just start typing on a focused cell: it opens for editing with that character (dropdown cells open their list).
     if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const col = COLUMNS[sel.c1];
-      if (col && col.key !== "cod") {
+      if (col && !isComputed(col.key)) {
         e.preventDefault();
         setEditSeed(e.key);
         setEditing({ r: sel.r1, c: sel.c1 });
@@ -1435,7 +1458,7 @@ export default function OrderSheetClient({
       for (let r = minR; r <= maxR && r < visibleRows.length; r++) {
         for (let c = minC; c <= maxC && c < COLUMNS.length; c++) {
           const col = COLUMNS[c];
-          if (col.key === "cod") continue;
+          if (isComputed(col.key)) continue;
           updates.push({ id: visibleRows[r].id, key: col.key, value: col.type === "number" ? 0 : "" });
         }
       }
@@ -1855,7 +1878,7 @@ export default function OrderSheetClient({
           <FormulaBar
             address={address}
             value={value}
-            disabled={!selRow || !selCol || selCol.type === "select" || selCol.key === "cod"}
+            disabled={!selRow || !selCol || selCol.type === "select" || isComputed(selCol.key)}
             hint="Start with = to enter a formula, e.g. =E2*D2, =SUM(F2:F20), =IF(A2>5,1,0)"
             onCommit={(text) => { if (selRow && selCol) commitText(selRow.id, selCol.key, text); }}
           />
