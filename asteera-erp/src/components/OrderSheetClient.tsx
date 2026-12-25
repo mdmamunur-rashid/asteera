@@ -819,6 +819,62 @@ export default function OrderSheetClient({
     });
   }, [applyRowFormula, pushUndo]);
 
+  // Find & Replace (Ctrl+F / Ctrl+H): searches every row that passes the filters, on all pages.
+  const [find, setFind] = useState<{ open: boolean; replaceMode: boolean; q: string; rep: string; matchCase: boolean; whole: boolean; at: number }>({ open: false, replaceMode: false, q: "", rep: "", matchCase: false, whole: false, at: -1 });
+  const findMatches = useMemo(() => {
+    if (!find.open || find.q === "") return [] as { ri: number; ci: number }[];
+    const q = find.matchCase ? find.q : find.q.toLowerCase();
+    const out: { ri: number; ci: number }[] = [];
+    filteredRows.forEach((r, ri) => COLUMNS.forEach((c, ci) => {
+      const raw = String(r[c.key] ?? "");
+      const v = find.matchCase ? raw : raw.toLowerCase();
+      if (find.whole ? v === q : v.includes(q)) out.push({ ri, ci });
+    }));
+    return out;
+  }, [find.open, find.q, find.matchCase, find.whole, filteredRows, COLUMNS]);
+
+  const goToMatch = useCallback((n: number) => {
+    if (findMatches.length === 0) return;
+    const at = ((n % findMatches.length) + findMatches.length) % findMatches.length;
+    const m = findMatches[at];
+    const pg = pageSize <= 0 ? 1 : Math.floor(m.ri / pageSize) + 1;
+    const rowIdx = pageSize <= 0 ? m.ri : m.ri - (pg - 1) * pageSize;
+    setPage(pg);
+    setEditing(null);
+    setSel({ r1: rowIdx, c1: m.ci, r2: rowIdx, c2: m.ci });
+    setFind((p) => ({ ...p, at }));
+    setTimeout(() => document.querySelector(`[data-cell-r="${rowIdx}"][data-cell-c="${m.ci}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" }), 60);
+  }, [findMatches, pageSize]);
+
+  const replaceMatches = useCallback((onlyAt: number | null) => {
+    const list = onlyAt === null ? findMatches : findMatches.slice(onlyAt, onlyAt + 1);
+    const updates: { id: number; key: keyof OrderSheetRow; value: string | number }[] = [];
+    let skipped = 0;
+    const esc = find.q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(find.whole ? `^${esc}$` : esc, find.matchCase ? "g" : "gi");
+    for (const m of list) {
+      const row = filteredRows[m.ri], col = COLUMNS[m.ci];
+      if (!row || !col || col.type === "select" || col.key === "cod" || formulasRef.current[row.id]?.[String(col.key)]) { skipped++; continue; }
+      const next = String(row[col.key] ?? "").replace(re, () => find.rep);
+      updates.push({ id: row.id, key: col.key, value: coerceColValue(col, next) });
+    }
+    applyBatchUpdates(updates);
+    setCopyToast(`Replaced ${updates.length} cell(s)${skipped ? `, skipped ${skipped} (list / formula / read-only)` : ""}`);
+    setTimeout(() => setCopyToast(""), 3000);
+  }, [findMatches, filteredRows, COLUMNS, find.q, find.rep, find.whole, find.matchCase, applyBatchUpdates]);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "f" || e.key.toLowerCase() === "h")) {
+        e.preventDefault();
+        setFind((p) => ({ ...p, open: true, replaceMode: e.key.toLowerCase() === "h" ? true : p.replaceMode }));
+        setTimeout(() => document.getElementById("sheet-find-input")?.focus(), 30);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // Positions that formulas use: letters = visible columns, numbers = position in the base (unsorted, unfiltered) row order.
   colPosRef.current = new Map(allCols.map((c, i) => [String(c.key), i]));
   rowPosRef.current = new Map(rows.map((r, i) => [r.id, i]));
@@ -1506,6 +1562,43 @@ export default function OrderSheetClient({
         </div>
       </div>
 
+      {find.open && (
+        <div style={{ position: "fixed", top: 70, right: 24, zIndex: 900, background: "#fff", border: "1px solid #cbd5e1", borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,.18)", padding: 10, width: 330, fontSize: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <b>{find.replaceMode ? "Find and replace" : "Find"}</b>
+            <span>
+              <button type="button" className="btn secondary" style={{ padding: "1px 7px", fontSize: 11, marginRight: 6 }} onClick={() => setFind((p) => ({ ...p, replaceMode: !p.replaceMode }))}>{find.replaceMode ? "Find only" : "Replace…"}</button>
+              <button type="button" onClick={() => setFind((p) => ({ ...p, open: false }))} style={{ border: "none", background: "transparent", cursor: "pointer", fontSize: 14 }}>✕</button>
+            </span>
+          </div>
+          <input
+            id="sheet-find-input"
+            value={find.q}
+            placeholder="Find"
+            onChange={(e) => setFind((p) => ({ ...p, q: e.target.value, at: -1 }))}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); goToMatch(e.shiftKey ? find.at - 1 : find.at + 1); } else if (e.key === "Escape") setFind((p) => ({ ...p, open: false })); }}
+            style={{ width: "100%", marginBottom: 6 }}
+          />
+          {find.replaceMode && (
+            <input value={find.rep} placeholder="Replace with" onChange={(e) => setFind((p) => ({ ...p, rep: e.target.value }))} style={{ width: "100%", marginBottom: 6 }} />
+          )}
+          <div style={{ display: "flex", gap: 12, marginBottom: 6 }}>
+            <label><input type="checkbox" checked={find.matchCase} onChange={(e) => setFind((p) => ({ ...p, matchCase: e.target.checked, at: -1 }))} /> Match case</label>
+            <label><input type="checkbox" checked={find.whole} onChange={(e) => setFind((p) => ({ ...p, whole: e.target.checked, at: -1 }))} /> Whole cell</label>
+          </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <button type="button" className="btn secondary" style={{ padding: "2px 8px" }} disabled={findMatches.length === 0} onClick={() => goToMatch(find.at - 1)}>◀ Prev</button>
+            <button type="button" className="btn secondary" style={{ padding: "2px 8px" }} disabled={findMatches.length === 0} onClick={() => goToMatch(find.at + 1)}>Next ▶</button>
+            <span style={{ color: "#64748b" }}>{find.q === "" ? "" : findMatches.length === 0 ? "No matches" : `${find.at >= 0 ? find.at + 1 : 0} of ${findMatches.length}`}</span>
+          </div>
+          {find.replaceMode && (
+            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+              <button type="button" className="btn secondary" style={{ padding: "2px 8px" }} disabled={find.at < 0} onClick={() => { const a = find.at; replaceMatches(a); }}>Replace</button>
+              <button type="button" className="btn" style={{ padding: "2px 8px" }} disabled={findMatches.length === 0} onClick={() => { if (window.confirm(`Replace all ${findMatches.length} match(es)?`)) replaceMatches(null); }}>Replace all</button>
+            </div>
+          )}
+        </div>
+      )}
       {(() => {
         const selRow = norm ? visibleRows[norm.minR] : undefined;
         const selCol = norm ? COLUMNS[norm.minC] : undefined;
