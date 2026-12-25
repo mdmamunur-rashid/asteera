@@ -226,16 +226,28 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           detected from the Pathao Store ID in the event (or the order&apos;s page). Register the webhook with every event except
           &quot;Payment Invoice&quot;.
         </p>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {brands.map((b) => {
             const off = parseOffEvents(cfg[webhookOffKey(b.id)]);
             const map = parseStatusMap(cfg[webhookMapKey(b.id)]);
+            const onCount = PATHAO_EVENTS.filter((e) => !off.has(e.event)).length;
+            const customCount = PATHAO_EVENTS.filter((e) => map[e.event]).length;
+            const sid = String(b.pathaoStoreId ?? "").trim();
+            const dupStore = Boolean(sid) && brands.some((o) => o.id !== b.id && String(o.pathaoStoreId ?? "").trim() === sid);
             return (
-              <form key={b.id} action={saveWebhookEvents} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 12 }}>
+              /* name= makes the <details> exclusive: opening one closes the others */
+              <details key={b.id} name="wh-merchant" style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
+                <summary style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <b>{b.name}</b>
+                  <span className="badge">Store {sid || "—"}</span>
+                  {dupStore && <span className="badge bad" title="Another merchant has the same Pathao Store ID, so webhook events cannot tell them apart">Duplicate Store ID</span>}
+                  <span style={{ fontSize: 12, color: "var(--muted)" }}>
+                    {onCount} of {PATHAO_EVENTS.length} events on{customCount > 0 ? ` · ${customCount} custom status` : " · default statuses"}
+                  </span>
+                </summary>
+              <form action={saveWebhookEvents} style={{ marginTop: 10 }}>
                 <input type="hidden" name="id" value={b.id} />
-                <b>{b.name}</b>
-                <span className="badge" style={{ marginLeft: 8 }}>Store {b.pathaoStoreId || "—"}</span>
-                <table style={{ margin: "10px 0", fontSize: 13 }}>
+                <table style={{ margin: "0 0 10px", fontSize: 13, width: "100%" }}>
                   <thead>
                     <tr><th>Use</th><th>When Pathao reports…</th><th>Set order status to</th></tr>
                   </thead>
@@ -245,7 +257,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                         <td><input type="checkbox" name={`ev_${e.event}`} defaultChecked={!off.has(e.event)} aria-label={`Use ${e.label}`} /></td>
                         <td>{e.label}</td>
                         <td>
-                          <select name={`st_${e.event}`} defaultValue={map[e.event] ?? e.status} style={{ padding: "3px 6px" }}>
+                          <select name={`st_${e.event}`} defaultValue={map[e.event] ?? e.status} style={{ padding: "3px 6px", width: "100%", minWidth: 0, maxWidth: 320 }}>
                             {ORDER_STATUSES.map((st) => (
                               <option key={st} value={st}>{st}{st === e.status ? " (default)" : ""}</option>
                             ))}
@@ -258,6 +270,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 </table>
                 <button className="btn">Save {b.name}</button>
               </form>
+              </details>
             );
           })}
         </div>
