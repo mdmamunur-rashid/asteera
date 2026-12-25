@@ -25,6 +25,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <h2>Settings, Logos &amp; Sheet Sync</h2>
+      <p style={{ margin: "0 0 10px" }}><a href="#pathao-webhook" className="badge warn" style={{ fontSize: 13, textDecoration: "none" }}>↓ Jump to Pathao Webhook status settings</a></p>
       {error && <div className="err">{error}</div>}
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
 
@@ -217,15 +218,21 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </div>
 
       {/* 4b. Pathao webhook: which events update order status, per merchant */}
-      <div className="card">
-        <h3>Pathao Webhook — Status Handling per Merchant</h3>
-        <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 0 }}>
-          For each merchant: tick <b>Use</b> for the Pathao events that should change an order, and pick the <b>order status</b> each one sets
-          (e.g. Picked → In Courier). Unticked events are received but ignored. Click Save on each merchant card.
-          Delivered, Partial Delivery, Returned and Cancelled orders are never changed back by a later event. The merchant is
-          detected from the Pathao Store ID in the event (or the order&apos;s page). Register the webhook with every event except
-          &quot;Payment Invoice&quot;.
-        </p>
+      <div id="pathao-webhook" className="card" style={{ borderLeft: "5px solid #ff8c00", boxShadow: "0 0 0 2px rgba(255,140,0,.18)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+          <span className="badge warn" style={{ fontSize: 12 }}>PATHAO WEBHOOK</span>
+          <h3 style={{ margin: 0, fontSize: 20 }}>Order Status Handling per Merchant</h3>
+        </div>
+        <div style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 8, padding: "10px 12px", fontSize: 13, color: "#7c2d12", marginBottom: 12, lineHeight: 1.55 }}>
+          <b>How to use:</b> open a merchant below → tick <b>Use</b> for each Pathao event that should change an order → choose the
+          <b> order status</b> it sets (e.g. Picked → In Courier) → click <b>Save</b>.
+          <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+            <li>Unticked events are received but ignored.</li>
+            <li>Delivered, Partial Delivery, Returned and Cancelled orders are never changed back by a later event.</li>
+            <li>The merchant is detected from the Pathao Store ID in the event (or the order&apos;s page).</li>
+            <li>Register the webhook in Pathao with every event except &quot;Payment Invoice&quot;.</li>
+          </ul>
+        </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {brands.map((b) => {
             const off = parseOffEvents(cfg[webhookOffKey(b.id)]);
