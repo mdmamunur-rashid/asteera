@@ -120,13 +120,13 @@ export default function InvoiceDocument({
             <img
               src={brand.logoUrl}
               alt={brand.name}
-              style={{ maxWidth: 210, maxHeight: 68, width: "auto", height: "auto", objectFit: "contain", display: "block" }}
+              style={{ maxWidth: 170, maxHeight: 54, width: "auto", height: "auto", objectFit: "contain", display: "block" }}
             />
           ) : (
             <h2 style={{ margin: 0, fontSize: 24, color: "#0f3d56", letterSpacing: "0.06em" }}>{brand.name}</h2>
           )}
         </div>
-        <div style={{ textAlign: "right", fontSize: 12.5, lineHeight: 1.5, color: "#334155", maxWidth: 370 }}>
+        <div className="inv-addr" style={{ textAlign: "right", lineHeight: 1.5, color: "#475569", maxWidth: 260 }}>
           {brand.address && <div style={{ whiteSpace: "pre-line" }}>{brand.address}</div>}
           {brand.phone && <div>Phone: <b>{brand.phone}</b></div>}
           {topRightControl && <div className="noprint" style={{ marginTop: 6 }}>{topRightControl}</div>}
@@ -134,12 +134,12 @@ export default function InvoiceDocument({
       </div>
 
       {/* Centered INVOICE Title + Teal Divider */}
-      <div style={{ textAlign: "center", borderBottom: "2.5px solid #0f766e", paddingBottom: 6, marginBottom: 16 }}>
-        <span style={{ fontSize: 19, fontWeight: 800, color: "#0f766e", letterSpacing: "0.24em" }}>INVOICE</span>
+      <div className="inv-title-wrap">
+        <span className="inv-title">INVOICE</span>
       </div>
 
       {/* 2-Column Metadata Row with Center Teal Divider */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 2px 1fr", gap: 18, alignItems: "stretch", marginBottom: 18, fontSize: 13 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 2px 1fr", gap: 18, alignItems: "stretch", marginBottom: 14 }} className="inv-meta">
         <div>
           <InvoiceBarcode value={invoiceNo} />
           <div><b>Invoice NO:</b> {invoiceNo || "—"}</div>
@@ -158,7 +158,7 @@ export default function InvoiceDocument({
         <div style={{ background: "#0f766e", width: 2, borderRadius: 2 }} />
 
         <div style={{ textAlign: "right", lineHeight: 1.55 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 800, color: "#0f766e", letterSpacing: "0.05em", marginBottom: 4 }}>
+          <div className="inv-to">
             INVOICE TO
           </div>
           <div><b>Name:</b> {customerName}</div>
@@ -173,13 +173,12 @@ export default function InvoiceDocument({
         style={{
           width: "100%",
           borderCollapse: "collapse",
-          fontSize: 12.5,
-          borderTop: "1.5px solid #1e293b",
-          borderBottom: "1.5px solid #cbd5e1",
+          borderTop: "1px solid #0f3d56",
+          borderBottom: "1px solid #cbd5e1",
         }}
       >
         <thead>
-          <tr style={{ borderBottom: "1.5px solid #1e293b", background: "transparent" }}>
+          <tr style={{ borderBottom: "1px solid #0f3d56", background: "transparent" }}>
             <th style={{ textAlign: "left", padding: "8px 6px", width: "5%" }}>SL</th>
             <th style={{ textAlign: "left", padding: "8px 6px" }}>Item</th>
             <th style={{ textAlign: "left", padding: "8px 6px", width: "12%" }}>SKU</th>
@@ -216,9 +215,9 @@ export default function InvoiceDocument({
       </table>
 
       {/* Bottom 2-Column Summary: In Words + Stamp (Left) & Totals (Right) */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.15fr 1fr", gap: 24, marginTop: 18, alignItems: "start" }}>
+      <div className="inv-sum" style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr", gap: 18, marginTop: 14, alignItems: "start" }}>
         <div>
-          <div style={{ color: "#0f766e", fontStyle: "italic", fontWeight: 700, fontSize: 13.5, borderBottom: "1px solid #e2e8f0", paddingBottom: 6, marginBottom: 10 }}>
+          <div className="inv-words">
             Payable: ৳ {fmt(codAmount > 0 ? codAmount : total)}/- ({amountToWords(codAmount > 0 ? codAmount : total)})
           </div>
 
@@ -247,7 +246,7 @@ export default function InvoiceDocument({
           )}
         </div>
 
-        <div style={{ fontSize: 13 }}>
+        <div className="inv-totals">
           <div style={{ display: "flex", justifyContent: "space-between", padding: "3px 0" }}>
             <span>Subtotal:</span>
             <b>৳ {fmt(subtotal)}</b>
@@ -266,7 +265,7 @@ export default function InvoiceDocument({
               <b>৳ {fmt(returnCost)}</b>
             </div>
           )}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "8px 0 6px", margin: "4px 0", borderTop: "1px solid #e2e8f0", color: "#0f766e", fontSize: 18, fontWeight: 800 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "8px 0 6px", margin: "4px 0", borderTop: "1px solid #0f3d56" }} className="inv-grand">
             <span>Total Amount:</span>
             <span>৳ {fmt(total)}</span>
           </div>
@@ -291,7 +290,7 @@ export default function InvoiceDocument({
         </div>
       )}
 
-      <div style={{ borderTop: "1px dashed #cbd5e1", marginTop: 22, paddingTop: 10, textAlign: "center", fontSize: 12, fontWeight: 700, color: "#64748b" }}>
+      <div className="inv-foot">
         ** This is a Generated Invoice, No need to have Signature **
       </div>
     </div>
