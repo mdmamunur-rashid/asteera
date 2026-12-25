@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { DupOrder } from "@/components/DuplicatesModalClient";
 import { BD_DISTRICTS, detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
+import { backfillCodChargesInline } from "@/app/(app)/sales/pathao-actions";
 
 export type SkuCatalogEntry = {
   sku: string;
@@ -512,6 +513,7 @@ export default function OrderSheetClient({
   const [rows, setRows] = useState<OrderSheetRow[]>(initialRows);
   const [layout, setLayout] = useState<SheetLayout>(initialLayout);
   const [colMenuOpen, setColMenuOpen] = useState(false);
+  const [codBusy, setCodBusy] = useState(false);
   /** First character typed on a focused cell: starts editing and replaces the old value, like Google Sheets. */
   const [editSeed, setEditSeed] = useState<string | null>(null);
   const [newColName, setNewColName] = useState("");
@@ -1264,6 +1266,20 @@ export default function OrderSheetClient({
             style={{ border: "1px dashed #94a3b8", background: "#f8fafc", color: "#475569", borderRadius: 4, fontSize: 10.5, padding: "1px 6px", cursor: "pointer" }}
           >+ {c.label}</button>
         ))}
+        <button
+          type="button"
+          disabled={codBusy}
+          title="Fill the COD Charge column for existing Pathao orders (collected amount × Pathao COD %). Reloads the sheet."
+          onClick={async () => {
+            if (!window.confirm("Fill COD charges for existing Pathao orders? Unsaved edits in the sheet will be lost on reload — save first.")) return;
+            setCodBusy(true);
+            const r = await backfillCodChargesInline();
+            setCodBusy(false);
+            window.alert(r.message);
+            if (r.ok) window.location.reload();
+          }}
+          style={{ border: "1px solid #94a3b8", background: "#fff", borderRadius: 4, fontSize: 11, padding: "1px 8px", cursor: "pointer", fontWeight: 600 }}
+        >{codBusy ? "Filling…" : "Fill COD charges"}</button>
         <button
           type="button"
           title="Add a blank column or restore a hidden one at any position"

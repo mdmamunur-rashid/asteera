@@ -48,6 +48,17 @@ export async function backfillCodChargesAction(f: FormData) {
   redirect(withMsg(back(f, "/sales"), "ok", msg));
 }
 
+/** Same as above but returns the result (used by the order sheet button, no redirect). */
+export async function backfillCodChargesInline(): Promise<{ ok: boolean; message: string }> {
+  await requireSession();
+  try {
+    const r = await backfillCodCharges(400);
+    return { ok: true, message: `COD charges filled for ${r.filled} order(s) (${r.skipped} skipped).` };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "Could not fill COD charges" };
+  }
+}
+
 /** Saves (or clears, when loc is null) the Pathao city/zone/area chosen for an order. Used when the order is dispatched. */
 export async function saveOrderPathaoLocation(orderId: number, loc: OrderLoc | null): Promise<{ ok: boolean; message: string }> {
   await requireSession();
