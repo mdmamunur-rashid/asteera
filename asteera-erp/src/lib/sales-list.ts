@@ -39,7 +39,7 @@ export async function loadOrdersView(params: {
   const term = params.q ? `%${params.q}%` : null;
 
   // Sales / Orders date filters apply to the BILL date (falls back to the order date when no bill date is stored).
-  const billDay = sql`COALESCE(NULLIF(${schema.orders.billDate}, ''), ${schema.orders.date})`;
+  const billDay = sql`COALESCE(NULLIF(${schema.orders.billDate}, ''), ${schema.orders.date}::text)`;
 
   const filters: SQL[] = [];
   if (params.billedOnly) filters.push(ne(schema.orders.invoiceNo, ""));
