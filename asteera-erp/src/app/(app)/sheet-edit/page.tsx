@@ -39,7 +39,10 @@ export default async function SheetEditPage({
       initialLayout = { order: Array.isArray(raw.order) ? raw.order : [], hidden: Array.isArray(raw.hidden) ? raw.hidden : [], custom: Array.isArray(raw.custom) ? raw.custom : [] };
     } catch { /* default layout */ }
 
-    const orderIds = orders.map((o) => o.id);
+    // Moderator entries still waiting for review (status New) are not sheet rows, but they ARE duplicates of sheet orders
+    // (the Sales page counts them), so they take part in duplicate detection too.
+    const pendingNew = await db.select().from(schema.orders).where(eq(schema.orders.status, "New")).orderBy(desc(schema.orders.id)).limit(400);
+    const orderIds = [...orders, ...pendingNew].map((o) => o.id);
     const lines = orderIds.length > 0
       ? await db.select({
           orderId: schema.orderLines.orderId,
@@ -105,7 +108,7 @@ export default async function SheetEditPage({
     });
 
     const dupOrdersByPhone10: Record<string, DupOrder[]> = {};
-    for (const o of orders) {
+    for (const o of [...orders, ...pendingNew]) {
       const p10 = last10(o.phone);
       if (p10.length < 10 || o.status === "Cancelled") continue;
       const oLines = linesByOrder.get(o.id) ?? [];

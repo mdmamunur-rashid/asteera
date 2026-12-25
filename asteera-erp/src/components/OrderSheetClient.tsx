@@ -1275,10 +1275,11 @@ export default function OrderSheetClient({
         ))}
         <button
           type="button"
+          className={`btn ${dupGroups.length ? "danger" : "secondary"}`}
           onClick={() => setDupListOpen(true)}
-          title="List customers (by phone) who have more than one order in this sheet"
-          style={{ border: "1px solid " + (dupGroups.length ? "#dc2626" : "#94a3b8"), background: dupGroups.length ? "#fee2e2" : "#fff", color: dupGroups.length ? "#b91c1c" : undefined, borderRadius: 4, fontSize: 11, padding: "1px 8px", cursor: "pointer", fontWeight: 600 }}
-        >Find Duplicates ({dupGroups.length})</button>
+          title="List customers (by phone) who have more than one order"
+          style={{ padding: "5px 14px", fontSize: 13, fontWeight: 700 }}
+        >🔍 Find Duplicates ({dupGroups.length})</button>
         <button
           type="button"
           disabled={codBusy}
