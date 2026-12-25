@@ -315,7 +315,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
     <tr style={{ background: rowBg }}>
       <td style={{ position: "sticky", left: 0, zIndex: 2, background: rowBg, textAlign: "center", padding: 0, height: 30, borderRight: "1px solid #d1d5db", borderBottom: "1px solid #d1d5db" }}>
         <input type="checkbox" checked={checked} onChange={() => onToggleCheck(r.id)} />
-        <div style={{ fontSize: 8, color: "#94a3b8", lineHeight: 1 }} title="Row number used in formulas (fixed, does not change when you sort or filter)">{rowNo}</div>
+        <div style={{ fontSize: 10, fontWeight: 600, color: "#475569", lineHeight: 1.1 }} title="Row number used in formulas (fixed, does not change when you sort or filter)">{rowNo}</div>
       </td>
       {columns.map((c, cIdx) => {
         const stickyStyle = c.stickyLeft !== undefined
@@ -643,16 +643,30 @@ export default function OrderSheetClient({
     return counts;
   }, [rows]);
 
+  // Display-only sort: row numbers, Query No and formula addresses stay attached to their orders.
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const filteredRows = useMemo(() => {
     const activeFilters = Object.entries(filters).filter(([, v]) => v.trim() !== "");
-    if (activeFilters.length === 0) return rows;
-    return rows.filter((r) =>
+    let out = activeFilters.length === 0 ? rows : rows.filter((r) =>
       activeFilters.every(([k, v]) => {
         const cellVal = String(r[k as keyof OrderSheetRow] ?? "").toLowerCase();
         return cellVal.includes(v.trim().toLowerCase());
       })
     );
-  }, [rows, filters]);
+    if (sort) {
+      const k = sort.key as keyof OrderSheetRow;
+      out = [...out].sort((a, b) => {
+        const x = String(a[k] ?? "").trim(), y = String(b[k] ?? "").trim();
+        if (x === "" && y === "") return 0;
+        if (x === "") return 1; // blanks always last
+        if (y === "") return -1;
+        const nx = Number(x.replace(/,/g, "")), ny = Number(y.replace(/,/g, ""));
+        const c = Number.isFinite(nx) && Number.isFinite(ny) && /\d/.test(x) && /\d/.test(y) ? nx - ny : x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" });
+        return c * sort.dir;
+      });
+    }
+    return out;
+  }, [rows, filters, sort]);
 
   const totalPages = pageSize <= 0 ? 1 : Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -1540,6 +1554,13 @@ export default function OrderSheetClient({
                   <span style={{ fontSize: 9, color: "#94a3b8", marginRight: 5, fontWeight: 700 }}>{colLetter(ci)}</span>{c.label}
                   <button
                     type="button"
+                    title={sort?.key === String(c.key) ? (sort.dir === 1 ? "Sorted A→Z (click for Z→A)" : "Sorted Z→A (click to clear)") : "Sort A→Z"}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={() => setSort((p) => (p?.key !== String(c.key) ? { key: String(c.key), dir: 1 } : p.dir === 1 ? { key: String(c.key), dir: -1 } : null))}
+                    style={{ marginLeft: 5, border: "none", background: "transparent", color: sort?.key === String(c.key) ? "#2563eb" : "#94a3b8", cursor: "pointer", fontSize: 11, lineHeight: 1, padding: 0, fontWeight: 700 }}
+                  >{sort?.key === String(c.key) ? (sort.dir === 1 ? "▲" : "▼") : "⇅"}</button>
+                  <button
+                    type="button"
                     title="Hide this column (it can be added back from the top right)"
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={() => hideColumn(String(c.key))}
@@ -1633,6 +1654,36 @@ export default function OrderSheetClient({
           </tbody>
         </table>
       </div>
+      {(() => {
+        if (!norm) return <div style={{ fontSize: 11, color: "#94a3b8", padding: "3px 6px" }}>Select cells to see Sum / Average / Count</div>;
+        let count = 0, nums = 0, sum = 0, min = Infinity, max = -Infinity;
+        for (let r = norm.minR; r <= norm.maxR; r++) {
+          const row = visibleRows[r];
+          if (!row) continue;
+          for (let c = norm.minC; c <= norm.maxC; c++) {
+            const col = COLUMNS[c];
+            if (!col) continue;
+            const raw = String(row[col.key] ?? "").trim();
+            if (raw === "") continue;
+            count++;
+            const n = Number(raw.replace(/,/g, ""));
+            if (Number.isFinite(n) && /^-?[\d,]*\.?\d+$/.test(raw)) { nums++; sum += n; if (n < min) min = n; if (n > max) max = n; }
+          }
+        }
+        const cells = (norm.maxR - norm.minR + 1) * (norm.maxC - norm.minC + 1);
+        return (
+          <div style={{ fontSize: 11, color: "#475569", padding: "3px 8px", display: "flex", gap: 14, flexWrap: "wrap", justifyContent: "flex-end", borderTop: "1px solid #e2e8f0", background: "#f8fafc" }}>
+            <span>{norm.maxR - norm.minR + 1} rows × {norm.maxC - norm.minC + 1} cols ({cells} cells)</span>
+            <span>Count: <b>{count}</b></span>
+            {nums > 0 && <>
+              <span>Sum: <b>{fmt(sum)}</b></span>
+              <span>Average: <b>{fmt(sum / nums)}</b></span>
+              <span>Min: <b>{fmt(min)}</b></span>
+              <span>Max: <b>{fmt(max)}</b></span>
+            </>}
+          </div>
+        );
+      })()}
 
       {pasteModalOpen && (
         <div
