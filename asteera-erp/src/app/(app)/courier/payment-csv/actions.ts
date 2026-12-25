@@ -5,12 +5,15 @@ import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { ORDER_STATUSES, str, today } from "@/lib/util";
+import { saveOrderCosts, saveReturnCourierCost } from "@/lib/order-costs";
 
 export type SettlementInputRow = {
   orderId: number;
   courierPaid: number;
   collected: number;
   fee: number;
+  deliveryFee?: number;
+  codFee?: number;
   nextStatus: string;
   hasPayment: boolean;
   isPrepaid: boolean;
@@ -88,6 +91,19 @@ export async function applyCourierSettlement(f: FormData) {
       });
     }
   });
+
+  // Courier charges per order, from the CSV: total (Final_Fee) -> Courier Cost; delivery / COD split when the CSV has them.
+  try {
+    await saveOrderCosts(valid.map((r) => ({
+      id: Number(r.orderId),
+      ...(Number(r.fee) > 0 ? { courier: Number(r.fee) } : {}),
+      ...(Number(r.deliveryFee) > 0 ? { deliveryFee: Number(r.deliveryFee) } : {}),
+      ...(Number(r.codFee) > 0 ? { codCharge: Number(r.codFee) } : {}),
+    })).filter((x) => x.courier !== undefined || x.deliveryFee !== undefined || x.codCharge !== undefined));
+    for (const r of valid) {
+      if ((r.nextStatus === "Returned" || r.nextStatus === "Partial Delivery") && Number(r.fee) > 0) await saveReturnCourierCost(Number(r.orderId), Number(r.fee));
+    }
+  } catch { /* cost columns must never block the settlement */ }
 
   revalidatePath("/courier/payment-csv");
   revalidatePath("/sales");

@@ -25,6 +25,8 @@ type ParsedCsvRow = {
   collected: number;
   collectable: number;
   fee: number;
+  deliveryFee: number;
+  codFee: number;
   netPaid: number;
   hasPayment: boolean;
   matched?: OrderLookup;
@@ -144,6 +146,9 @@ export default function CourierCsvClient({
     const colIdx = findExactOrIncludes(["collected_amount", "collected", "cod"], ["collected", "cod_amount"]);
     const collectableIdx = findExactOrIncludes(["collectable_amount", "collectable"], ["collectable"]);
     const feeIdx = findExactOrIncludes(["final_fee", "delivery_fee", "charge", "fee"], ["final_fee", "charge", "fee", "cost"]);
+    // Pathao splits the charge into a delivery fee and a COD fee next to the total (Final_Fee).
+    const delFeeIdx = headers.findIndex((h) => /delivery[ _]?(fee|charge)/.test(h));
+    const codFeeIdx = headers.findIndex((h) => /cod[ _]?(fee|charge)/.test(h));
     const netIdx = findExactOrIncludes(["payout", "net_paid", "net paid", "payable"], ["payout", "net", "payable", "settlement", "transfer"]);
 
     return table.slice(1).map((r) => {
@@ -155,9 +160,11 @@ export default function CourierCsvClient({
       const collected = colIdx >= 0 ? numClean(r[colIdx]) : 0;
       const collectable = collectableIdx >= 0 ? numClean(r[collectableIdx]) : 0;
       const fee = feeIdx >= 0 ? numClean(r[feeIdx]) : 0;
+      const deliveryFee = delFeeIdx >= 0 ? Math.abs(numClean(r[delFeeIdx])) : 0;
+      const codFee = codFeeIdx >= 0 ? Math.abs(numClean(r[codFeeIdx])) : 0;
       const netPaid = netIdx >= 0 ? numClean(r[netIdx]) : Math.max(0, collected - fee);
       const { status: mappedStatus, isPrepaid } = mapCourierStatus(csvStatusRaw, collected, collectable, hasPayment, collectableIdx >= 0, matched);
-      return { ref: ref1 || ref2, trackingNo: ref2, csvStatusRaw, mappedStatus, isPrepaid, collected, collectable, fee, netPaid, hasPayment, matched };
+      return { ref: ref1 || ref2, trackingNo: ref2, csvStatusRaw, mappedStatus, isPrepaid, collected, collectable, fee, deliveryFee, codFee, netPaid, hasPayment, matched };
     });
   }, [csvText, orderByRef]);
 
@@ -179,6 +186,8 @@ export default function CourierCsvClient({
     courierPaid: number;
     collected: number;
     fee: number;
+    deliveryFee: number;
+    codFee: number;
     nextStatus: string;
     hasPayment: boolean;
     isPrepaid: boolean;
@@ -197,6 +206,8 @@ export default function CourierCsvClient({
         courierPaid: r.netPaid,
         collected: r.collected,
         fee: r.fee,
+        deliveryFee: r.deliveryFee,
+        codFee: r.codFee,
         nextStatus: status,
         hasPayment: r.hasPayment,
         isPrepaid: r.isPrepaid,
@@ -211,6 +222,8 @@ export default function CourierCsvClient({
         courierPaid: prev.courierPaid + r.netPaid,
         collected: prev.collected + r.collected,
         fee: prev.fee + r.fee,
+        deliveryFee: prev.deliveryFee + r.deliveryFee,
+        codFee: prev.codFee + r.codFee,
         nextStatus,
         hasPayment: prev.hasPayment || r.hasPayment,
         isPrepaid: nextStatus === "Returned" ? false : (prev.isPrepaid || r.isPrepaid),
