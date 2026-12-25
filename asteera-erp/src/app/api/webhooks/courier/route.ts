@@ -4,7 +4,7 @@ import {
   LEGACY_EVENT_STATUS, PATHAO_EVENT_STATUS, PATHAO_INTEGRATION_SECRET, WEBHOOK_LOG_KEY,
   parseWebhookLog, safeEqual, type WebhookLogEntry,
 } from "@/lib/pathao-webhook";
-import { applyStatusUpdate } from "@/lib/pathao-apply";
+import { applyStatusUpdate, refreshCodForEvent } from "@/lib/pathao-apply";
 
 const STEADFAST_STATUS_MAP: Record<string, string> = {
   delivered: "Delivered",
@@ -62,9 +62,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, result }, { status: isPathao ? 202 : 200, headers: jsonHeaders });
   };
 
-  if (!nextStatus) return respond("ignored: this event never changes a status");
   if (!consignmentId && !merchantOrderId) return respond("ignored: no consignment / order id in payload");
 
-  const r = await applyStatusUpdate({ nextStatus, event, isPathao, consignmentId, merchantOrderId, storeId, cfg });
+  const collected = body.collected_amount === undefined || body.collected_amount === null || body.collected_amount === "" ? undefined : Number(body.collected_amount);
+  if (!nextStatus) {
+    // No status change for this event, but the courier charges still follow it (e.g. order.exchanged carries collected_amount).
+    if (isPathao) void refreshCodForEvent({ event, consignmentId, merchantOrderId, collectedAmount: Number.isFinite(collected) ? collected : undefined }).catch(() => {});
+    return respond("ignored: this event never changes a status");
+  }
+  const r = await applyStatusUpdate({ nextStatus, event, isPathao, consignmentId, merchantOrderId, storeId, cfg, collectedAmount: Number.isFinite(collected) ? collected : undefined });
   return respond(r.result, r.merchant);
 }

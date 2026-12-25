@@ -5,6 +5,7 @@ import {
   FINAL_STATUSES, PATHAO_EVENT_STATUS, SAME_AS_PATHAO, parseOffEvents, parseStatusMap, webhookMapKey, webhookOffKey,
 } from "./pathao-webhook";
 import { ORDER_STATUSES, PATHAO_STAGE_STATUS } from "./util";
+import { recalcCodCharge } from "./pathao-cost";
 
 export type ApplyInput = {
   /** Default status for this event (before per-merchant overrides). */
@@ -17,7 +18,17 @@ export type ApplyInput = {
   cfg: Record<string, string>;
   /** When known (status sync), skip the lookup. */
   orderId?: number;
+  /** collected_amount from the webhook payload (delivered / partial delivery / exchange / paid return). */
+  collectedAmount?: number;
 };
+
+/** For events that never change a status (order.updated, order.exchanged ...): still refresh the COD charge. */
+export async function refreshCodForEvent(i: { event: string; consignmentId: string; merchantOrderId: string; collectedAmount?: number }): Promise<void> {
+  let id: number | undefined;
+  if (i.consignmentId) [{ id } = { id: undefined }] = await db.select({ id: schema.orders.id }).from(schema.orders).where(eq(schema.orders.trackingNo, i.consignmentId)).orderBy(desc(schema.orders.id)).limit(1);
+  if (!id && i.merchantOrderId) [{ id } = { id: undefined }] = await db.select({ id: schema.orders.id }).from(schema.orders).where(eq(schema.orders.invoiceNo, i.merchantOrderId)).orderBy(desc(schema.orders.id)).limit(1);
+  if (id) await recalcCodCharge(id, i.event, i.collectedAmount);
+}
 
 /**
  * Finds the order, applies the merchant's Settings (events switched off, custom status, "same as Pathao"),
@@ -37,6 +48,9 @@ export async function applyStatusUpdate(i: ApplyInput): Promise<{ result: string
     }
   }
   if (!order) return { result: "ignored: no matching order", merchant: "", changed: false };
+
+  // Every Pathao event refreshes the order's COD charge (collected amount × cod_percentage), whatever the status outcome.
+  if (i.isPathao) void recalcCodCharge(order.id, i.event, i.collectedAmount);
 
   let merchant = "";
   let target = i.nextStatus;

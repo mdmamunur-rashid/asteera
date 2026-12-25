@@ -2,51 +2,75 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 
 /**
- * What the COURIER charges the business per order: the delivery cost, and (for Returned / Partial Delivery orders) the
- * cost of the return. Separate from orders.deliveryCharge / orders.returnCost, which are what the CUSTOMER is billed.
- * Kept in its own table, created on first use, so no existing table changes and no manual migration is needed on deploy.
+ * What the COURIER charges the business per order. Separate from orders.deliveryCharge / orders.returnCost, which are
+ * what the CUSTOMER is billed. Kept in its own table, created/extended on first use, so no existing table changes and
+ * no manual migration is needed on deploy.
+ *
+ *  - delivery_fee        Pathao's delivery fee for the parcel (from the create-order response). Reference value.
+ *  - cod_charge          Cash-on-delivery fee = amount collected × Pathao's cod_percentage. Recalculated on every webhook.
+ *  - courier_cost        What you actually owe / were billed (typed by hand in the order sheet).
+ *  - return_courier_cost Courier cost of a Returned / Partial Delivery order (typed on the Returns page).
  */
 let ensured: Promise<void> | null = null;
 function ensureTable(): Promise<void> {
-  ensured ??= db
-    .execute(sql`CREATE TABLE IF NOT EXISTS order_costs (
+  ensured ??= (async () => {
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS order_costs (
       order_id INTEGER PRIMARY KEY,
       courier_cost NUMERIC(12,2) NOT NULL DEFAULT 0,
       return_courier_cost NUMERIC(12,2) NOT NULL DEFAULT 0
-    )`)
-    .then(() => undefined)
-    .catch((e) => { ensured = null; throw e; });
+    )`);
+    await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC(12,2) NOT NULL DEFAULT 0`);
+    await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS cod_charge NUMERIC(12,2) NOT NULL DEFAULT 0`);
+  })().catch((e) => { ensured = null; throw e; });
   return ensured;
 }
 
-export type OrderCost = { courier: number; ret: number };
+export type OrderCost = { courier: number; ret: number; deliveryFee: number; codCharge: number };
 
 /** All saved costs. Returns an empty map (never throws) so screens still load if the table is unavailable. */
 export async function getCostMap(): Promise<Map<number, OrderCost>> {
   const m = new Map<number, OrderCost>();
   try {
     await ensureTable();
-    const rows = Array.from(await db.execute(sql`SELECT order_id, courier_cost, return_courier_cost FROM order_costs`)) as Record<string, unknown>[];
-    for (const r of rows) m.set(Number(r.order_id), { courier: Number(r.courier_cost) || 0, ret: Number(r.return_courier_cost) || 0 });
+    const rows = Array.from(await db.execute(sql`SELECT order_id, courier_cost, return_courier_cost, delivery_fee, cod_charge FROM order_costs`)) as Record<string, unknown>[];
+    for (const r of rows) {
+      m.set(Number(r.order_id), {
+        courier: Number(r.courier_cost) || 0, ret: Number(r.return_courier_cost) || 0,
+        deliveryFee: Number(r.delivery_fee) || 0, codCharge: Number(r.cod_charge) || 0,
+      });
+    }
   } catch {
     /* ignore */
   }
   return m;
 }
 
-export async function saveCourierCosts(items: { id: number; cost: number }[]): Promise<void> {
+const n = (v: unknown) => Math.max(0, Number(v) || 0);
+
+/** Upserts only the fields that are provided. */
+export async function saveOrderCosts(items: { id: number; courier?: number; deliveryFee?: number; codCharge?: number }[]): Promise<void> {
   if (items.length === 0) return;
   await ensureTable();
   for (const it of items) {
-    const cost = Math.max(0, Number(it.cost) || 0);
-    await db.execute(sql`INSERT INTO order_costs (order_id, courier_cost) VALUES (${it.id}, ${cost})
-      ON CONFLICT (order_id) DO UPDATE SET courier_cost = EXCLUDED.courier_cost`);
+    if (it.courier !== undefined) {
+      await db.execute(sql`INSERT INTO order_costs (order_id, courier_cost) VALUES (${it.id}, ${n(it.courier)}) ON CONFLICT (order_id) DO UPDATE SET courier_cost = EXCLUDED.courier_cost`);
+    }
+    if (it.deliveryFee !== undefined) {
+      await db.execute(sql`INSERT INTO order_costs (order_id, delivery_fee) VALUES (${it.id}, ${n(it.deliveryFee)}) ON CONFLICT (order_id) DO UPDATE SET delivery_fee = EXCLUDED.delivery_fee`);
+    }
+    if (it.codCharge !== undefined) {
+      await db.execute(sql`INSERT INTO order_costs (order_id, cod_charge) VALUES (${it.id}, ${n(it.codCharge)}) ON CONFLICT (order_id) DO UPDATE SET cod_charge = EXCLUDED.cod_charge`);
+    }
   }
+}
+
+/** Kept for callers that only set the courier cost. */
+export async function saveCourierCosts(items: { id: number; cost: number }[]): Promise<void> {
+  await saveOrderCosts(items.map((i) => ({ id: i.id, courier: i.cost })));
 }
 
 export async function saveReturnCourierCost(orderId: number, cost: number): Promise<void> {
   await ensureTable();
-  const c = Math.max(0, Number(cost) || 0);
-  await db.execute(sql`INSERT INTO order_costs (order_id, return_courier_cost) VALUES (${orderId}, ${c})
+  await db.execute(sql`INSERT INTO order_costs (order_id, return_courier_cost) VALUES (${orderId}, ${n(cost)})
     ON CONFLICT (order_id) DO UPDATE SET return_courier_cost = EXCLUDED.return_courier_cost`);
 }

@@ -3,7 +3,7 @@ import { db, schema } from "@/db";
 import { getBrandByName, getSettingsMap } from "./settings";
 import { IN_COURIER_STATUSES } from "./util";
 import { getOrderLoc } from "./pathao-loc";
-import { saveCourierCosts } from "./order-costs";
+import { saveOrderCosts } from "./order-costs";
 
 function normalizeBdPhone(raw: string): string {
   let digits = String(raw || "").replace(/[^\d]/g, "");
@@ -289,9 +289,9 @@ export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; me
         paymentMode: cod > 0 ? "COD" : "Paid",
       }).where(eq(schema.orders.id, orderId));
 
-      // Pathao returns what it charges us for this parcel: record it as the order's courier cost.
+      // Pathao returns its delivery fee for this parcel: keep it as a reference value (the COD charge is added by the webhooks).
       const fee = Number(orderJson.data.delivery_fee) || 0;
-      if (fee > 0) await saveCourierCosts([{ id: orderId, cost: fee }]).catch(() => {});
+      if (fee > 0) await saveOrderCosts([{ id: orderId, deliveryFee: fee }]).catch(() => {});
 
       // Do not make the batch wait for the SMS gateway; failures are non-critical.
       void sendAsteeraSMS(
