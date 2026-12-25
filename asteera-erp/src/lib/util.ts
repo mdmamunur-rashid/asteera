@@ -19,7 +19,7 @@ export function parseLines(raw: string): Line[] {
     .filter((l) => l.itemId > 0 && l.qty > 0 && Number.isFinite(l.price) && l.price >= 0);
 }
 
-// Numeric (chest) size -> letter size shown on invoices, e.g. "38" -> "38 (M)".
+// Numeric (chest) size -> letter size shown on invoices (letter only), e.g. "38" -> "M". Letters and unknown sizes stay as they are.
 const NUMERIC_SIZE_LETTERS: Record<string, string> = {
   "38": "M", "40": "M", "42": "L", "44": "L", "46": "XL", "48": "XL",
   "50": "S", "52": "M", "54": "L", "56": "XL", "58": "XXL",
