@@ -144,7 +144,7 @@ export async function POST(req: NextRequest) {
           deliveryCharge,
           paid,
           discount,
-          cod: Math.max(0, total - paid),
+          cod: status === "Cancelled" ? 0 : Math.max(0, total - paid),
           note,
           paymentMode,
           customerName,

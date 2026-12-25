@@ -89,7 +89,7 @@ export default async function SheetEditPage({
         deliveryCharge: o.deliveryCharge,
         paid: o.paid,
         discount: o.discount,
-        cod: Math.max(0, o.total - o.paid),
+        cod: o.status === "Cancelled" ? 0 : Math.max(0, o.total - o.paid),
         note: o.note,
         paymentMode: o.paymentMode,
         customerName: o.customerName,

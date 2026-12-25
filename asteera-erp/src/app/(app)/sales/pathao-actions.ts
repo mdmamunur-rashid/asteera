@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth";
 import { estimateDeliveryFees, syncAllPathao, syncPathaoOrder } from "@/lib/pathao-sync";
 import { backfillCodCharges } from "@/lib/pathao-cost";
-import { getCharges, type Charge } from "@/lib/auto-charges";
+import { clearCancelledCharges, getCharges, type Charge } from "@/lib/auto-charges";
 import { clearOrderLoc, saveOrderLoc, type OrderLoc } from "@/lib/pathao-loc";
 
 const back = (f: FormData, fallback: string) => {
@@ -53,6 +53,7 @@ export async function syncAllPathaoInline(): Promise<{ ok: boolean; message: str
 export async function fillMissingCharges(): Promise<Charge[]> {
   await requireSession();
   try {
+    await clearCancelledCharges();
     await backfillCodCharges(20000);
     await estimateDeliveryFees(20);
     return await getCharges();

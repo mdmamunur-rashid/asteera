@@ -492,7 +492,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                   <span style={{ position: "absolute", top: 0, left: 0, width: 0, height: 0, borderTop: "7px solid #16a34a", borderRight: "7px solid transparent" }} />
                 )}
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", color: rowErrors?.[String(c.key)] ? "#b91c1c" : undefined, fontWeight: rowErrors?.[String(c.key)] ? 700 : undefined }}>
-                  {rowErrors?.[String(c.key)] ? rowErrors[String(c.key)] : nfText(c.key === "courierFee" && r.feeEst && Number(r.courierFee) ? `≈${r.courierFee}` : (c.key === "courierFee" || c.key === "codCharge" || c.key === "courierCost" || c.key === "courierPaid") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : "")), fm?.nf)}
+                  {rowErrors?.[String(c.key)] ? rowErrors[String(c.key)] : nfText(c.key === "courierFee" && r.feeEst && Number(r.courierFee) ? `≈${r.courierFee}` : (c.key === "courierFee" || c.key === "codCharge" || (c.key === "cod" && r.status === "Cancelled") || c.key === "courierCost" || c.key === "courierPaid") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : "")), fm?.nf)}
                 </span>
                 {c.type === "select" && (
                   <span
@@ -816,6 +816,10 @@ export default function OrderSheetClient({
         next.paymentMode = Number(next.total) > 0 && next.cod <= 0 ? "Paid" : "COD";
       }
     }
+
+    // A cancelled order has nothing to collect.
+    if (next.status === "Cancelled") { next.cod = 0; next.codCharge = 0; }
+    else if (key === "status") next.cod = Math.max(0, (Number(next.total) || 0) - (Number(next.paid) || 0));
 
     if (key === "status" && val === "Billed" && !next.billDate) {
       next.billDate = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);

@@ -53,7 +53,7 @@ export async function backfillCodCharges(limit = 20000): Promise<{ checked: numb
   for (const o of rows) {
     if (Date.now() - (checkedAt.get(o.id) ?? 0) < COD_RECHECK_MS) { skipped++; continue; } // checked within the last hour
     if ((existing.get(o.id)?.codCharge ?? 0) > 0) { skipped++; continue; } // keep values already set by webhooks or by hand
-    const basis = o.status === "Returned" ? 0 : Math.max(0, o.total - o.paid);
+    const basis = o.status === "Returned" || o.status === "Cancelled" ? 0 : Math.max(0, o.total - o.paid);
     if (basis <= 0) { skipped++; continue; }
     const pct = await getCodPercentage(o.pageName, o.id);
     if (pct === null) { skipped++; continue; }
@@ -73,9 +73,10 @@ export async function backfillCodCharges(limit = 20000): Promise<{ checked: numb
  */
 export async function recalcCodCharge(orderId: number, event: string, collectedAmount?: number): Promise<void> {
   try {
-    const [o] = await db.select({ pageName: schema.orders.pageName, total: schema.orders.total, paid: schema.orders.paid })
+    const [o] = await db.select({ pageName: schema.orders.pageName, total: schema.orders.total, paid: schema.orders.paid, status: schema.orders.status })
       .from(schema.orders).where(eq(schema.orders.id, orderId)).limit(1);
     if (!o) return;
+    if (o.status === "Cancelled") { await saveOrderCosts([{ id: orderId, codCharge: 0 }]); return; }
     // Per-order cooldown: skip routine re-checks within an hour of a successful one. Events that carry the real collected
     // amount or a return always recalculate, because the charge can genuinely change.
     const important = (collectedAmount !== undefined && Number.isFinite(collectedAmount)) || event === "order.returned" || event === "returned";
