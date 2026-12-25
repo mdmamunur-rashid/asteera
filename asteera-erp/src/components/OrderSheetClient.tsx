@@ -239,6 +239,7 @@ function parsePastedAppendRows(rawText: string, defaultPageName: string, columns
 
 type RowViewProps = {
   columns: ColDef[];
+  editSeed: string | null;
   r: OrderSheetRow;
   idx: number;
   dirty: boolean;
@@ -266,6 +267,7 @@ type RowViewProps = {
 
 const OrderSheetRowView = React.memo(function OrderSheetRowView({
   columns,
+  editSeed,
   r,
   idx,
   dirty,
@@ -346,6 +348,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
               c.type === "select" ? (
                 <select
                   autoFocus
+                  ref={(el) => { if (el) { try { el.showPicker?.(); } catch { /* needs a user gesture; the list still opens on click */ } } }}
                   value={String(r[c.key] ?? "")}
                   onChange={(e) => {
                     onUpdateCell(r.id, c.key, e.target.value);
@@ -365,7 +368,8 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                     autoFocus
                     list="bd-districts-list"
                     placeholder="Type or pick a district"
-                    defaultValue={String(r.district ?? "")}
+                    defaultValue={editSeed !== null ? editSeed : String(r.district ?? "")}
+                    ref={(el) => { if (el && editSeed !== null) { const n = el.value.length; el.setSelectionRange(n, n); } }}
                     onBlur={(e) => {
                       const typed = e.target.value.trim();
                       const hit = BD_DISTRICTS.find((d) => d.toLowerCase() === typed.toLowerCase());
@@ -397,7 +401,8 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                   autoFocus
                   type={c.type ?? "text"}
                   step={c.type === "number" ? "any" : undefined}
-                  defaultValue={String(r[c.key] ?? "")}
+                  defaultValue={editSeed !== null && c.type !== "date" ? editSeed : String(r[c.key] ?? "")}
+                  ref={(el) => { if (el && editSeed !== null && el.type === "text") { const n = el.value.length; el.setSelectionRange(n, n); } }}
                   onBlur={(e) => {
                     const nextVal = c.type === "number" ? Number(e.target.value) : e.target.value;
                     if (String(nextVal) !== String(r[c.key] ?? "")) onUpdateCell(r.id, c.key, nextVal);
@@ -438,7 +443,11 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                   {String(r[c.key] ?? "") || (c.type === "select" ? "—" : "")}
                 </span>
                 {c.type === "select" && (
-                  <span style={{ fontSize: 9, color: "#94a3b8", marginLeft: 4 }}>▾</span>
+                  <span
+                    style={{ fontSize: 11, color: "#64748b", marginLeft: 4, cursor: "pointer", padding: "0 2px" }}
+                    title="Open list"
+                    onClick={(e) => { e.stopPropagation(); onCellDoubleClick(idx, cIdx); }}
+                  >▾</span>
                 )}
                 {isPhoneCol && isDup && (
                   <button
@@ -503,6 +512,8 @@ export default function OrderSheetClient({
   const [rows, setRows] = useState<OrderSheetRow[]>(initialRows);
   const [layout, setLayout] = useState<SheetLayout>(initialLayout);
   const [colMenuOpen, setColMenuOpen] = useState(false);
+  /** First character typed on a focused cell: starts editing and replaces the old value, like Google Sheets. */
+  const [editSeed, setEditSeed] = useState<string | null>(null);
   const [newColName, setNewColName] = useState("");
   const [colPick, setColPick] = useState("__new__");
   const [colBefore, setColBefore] = useState("__end__");
@@ -956,7 +967,18 @@ export default function OrderSheetClient({
 
     if (e.key === "Enter" || e.key === "F2") {
       e.preventDefault();
+      setEditSeed(null);
       setEditing({ r: sel.r1, c: sel.c1 });
+      return;
+    }
+    // Just start typing on a focused cell: it opens for editing with that character (dropdown cells open their list).
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const col = COLUMNS[sel.c1];
+      if (col && col.key !== "cod") {
+        e.preventDefault();
+        setEditSeed(e.key);
+        setEditing({ r: sel.r1, c: sel.c1 });
+      }
       return;
     }
     if (e.key === "Delete" || e.key === "Backspace") {
@@ -995,6 +1017,7 @@ export default function OrderSheetClient({
 
   const onCellDoubleClick = useCallback((idx: number, cIdx: number) => {
     setSel({ r1: idx, c1: cIdx, r2: idx, c2: cIdx });
+    setEditSeed(null);
     setEditing({ r: idx, c: cIdx });
   }, []);
 
@@ -1007,6 +1030,7 @@ export default function OrderSheetClient({
 
   const onStopEdit = useCallback((moveRowDelta = 0) => {
     setEditing(null);
+    setEditSeed(null);
     if (moveRowDelta !== 0) {
       setSel((prev) => {
         if (!prev) return prev;
@@ -1377,6 +1401,7 @@ export default function OrderSheetClient({
                 <OrderSheetRowView
                   key={r.id}
                   columns={COLUMNS}
+                  editSeed={editing && editing.r === idx ? editSeed : null}
                   r={r}
                   idx={idx}
                   dirty={dirtyIds.has(r.id)}
