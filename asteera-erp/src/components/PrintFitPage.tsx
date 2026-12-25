@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useRef } from "react";
 
-// A5 landscape (210x148mm) with 5mm margins (must match `@page bulk-sheet` in globals.css).
-const PAGE_W_MM = 200;
-const PAGE_H_MM = 137; // 1mm under the 138mm printable height to avoid a spill-over page
+// A5 portrait (148x210mm) with 5mm margins (must match `@page bulk-sheet` in globals.css).
+const PAGE_W_MM = 138;
+const PAGE_H_MM = 199; // 1mm under the 200mm printable height to avoid a spill-over page
 
 function mmToPx(mm: number): number {
   const probe = document.createElement("div");

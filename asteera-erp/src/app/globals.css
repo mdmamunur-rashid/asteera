@@ -721,8 +721,9 @@ table input, table select {
   box-shadow: 0 6px 18px rgba(150, 109, 24, 0.35); cursor: pointer; z-index: 50;
 }
 
-/* One A5 landscape sheet per invoice in bulk print (used by .print-page / PrintFitPage) */
-@page bulk-sheet { size: A5 landscape; margin: 5mm; }
+/* One A5 portrait sheet (148x210mm) per invoice: bulk print (.print-page / PrintFitPage) and the single invoice page */
+@page bulk-sheet { size: A5 portrait; margin: 5mm; }
+@page invoice-sheet { size: A5 portrait; margin: 5mm; }
 
 @media print {
   .side, .side-backdrop, .topbar, .noprint, .print-float, .mobile-bottom-nav { display: none !important; }
@@ -732,13 +733,14 @@ table input, table select {
   .shell, .main-wrap, .main { display: block !important; height: auto !important; min-height: 0 !important; overflow: visible !important; }
   .main { padding: 0 !important; }
   body { background: #fff; }
-  .invoice { border: 0; padding: 0; max-width: 100%; }
+  .invoice { border: 0; padding: 0; max-width: 100%; page: invoice-sheet; }
+  .print-page .invoice { page: auto; }
   thead th { position: static; }
   * { scrollbar-width: none; }
   *::-webkit-scrollbar { display: none; }
   .print-page {
     page: bulk-sheet;
-    height: 137mm; /* A5 landscape 148mm - 2x5mm margin, minus 1mm safety */
+    height: 199mm; /* A5 portrait 210mm - 2x5mm margin, minus 1mm safety */
     overflow: hidden;
     break-inside: avoid;
     break-after: page;
