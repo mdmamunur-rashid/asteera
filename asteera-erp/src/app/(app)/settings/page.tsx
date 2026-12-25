@@ -3,10 +3,11 @@ import { canAccess, requireSession } from "@/lib/auth";
 import { getBrandings, getSettingsMap } from "@/lib/settings";
 import IntegrationDocsCard from "@/components/IntegrationDocsCard";
 import LogoUrlInput from "@/components/LogoUrlInput";
+import { PATHAO_EVENTS, WEBHOOK_LOG_KEY, parseOffEvents, parseWebhookLog, webhookOffKey } from "@/lib/pathao-webhook";
 import SignatureInput from "@/components/SignatureInput";
 import {
   deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, resetStockLedgerSuppliers, runSheetSync,
-  saveBranding, saveIntegrations, saveSheetConfig, saveSignature, setDefaultBrand,
+  saveBranding, saveIntegrations, saveSheetConfig, saveSignature, saveWebhookEvents, setDefaultBrand,
 } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   if (!canAccess(s, "settings")) redirect("/");
 
   const standalone = cfg.standalone_mode === "true";
+  const webhookLog = parseWebhookLog(cfg[WEBHOOK_LOG_KEY]);
 
   return (
     <>
@@ -211,6 +213,58 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           Webhook URL for Pathao &amp; Steadfast: <code>https://asteeraerp.com/api/webhooks/courier</code><br />
           Website Orders API (POST single or bulk): <code>https://asteeraerp.com/api/orders/website</code>
         </p>
+      </div>
+
+      {/* 4b. Pathao webhook: which events update order status, per merchant */}
+      <div className="card">
+        <h3>Pathao Webhook — Status Handling per Merchant</h3>
+        <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 0 }}>
+          Tick the Pathao events that should update the order status for each merchant. Unticked events are received but ignored.
+          Delivered, Partial Delivery, Returned and Cancelled orders are never changed back by a later event. The merchant is
+          detected from the Pathao Store ID in the event (or the order&apos;s page). Register the webhook with every event except
+          &quot;Payment Invoice&quot;.
+        </p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12 }}>
+          {brands.map((b) => {
+            const off = parseOffEvents(cfg[webhookOffKey(b.id)]);
+            return (
+              <form key={b.id} action={saveWebhookEvents} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 12 }}>
+                <input type="hidden" name="id" value={b.id} />
+                <b>{b.name}</b>
+                <span className="badge" style={{ marginLeft: 8 }}>Store {b.pathaoStoreId || "—"}</span>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, margin: "10px 0" }}>
+                  {PATHAO_EVENTS.map((e) => (
+                    <label key={e.event} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                      <input type="checkbox" name={`ev_${e.event}`} defaultChecked={!off.has(e.event)} />
+                      <span style={{ flex: 1 }}>{e.label}</span>
+                      <span className={`badge ${e.status === "Delivered" ? "ok" : e.status === "Returned" || e.status === "Hold" ? "bad" : "info"}`}>→ {e.status}</span>
+                    </label>
+                  ))}
+                </div>
+                <button className="btn">Save {b.name}</button>
+              </form>
+            );
+          })}
+        </div>
+
+        <h4 style={{ margin: "16px 0 6px" }}>Last webhook events received</h4>
+        {webhookLog.length === 0 ? (
+          <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>Nothing received yet.</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table>
+              <thead><tr><th>Time</th><th>Event</th><th>Consignment</th><th>Invoice</th><th>Merchant</th><th>Result</th></tr></thead>
+              <tbody>
+                {webhookLog.map((l, i) => (
+                  <tr key={i}>
+                    <td>{new Date(l.t).toLocaleString("en-GB", { timeZone: "Asia/Dhaka" })}</td>
+                    <td>{l.event}</td><td>{l.consignment}</td><td>{l.invoice}</td><td>{l.merchant}</td><td>{l.result}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* 5. API & Integration Documentation */}

@@ -1,26 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { eq, or } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getSettingsMap } from "@/lib/settings";
-
-const PATHAO_STATUS_MAP: Record<string, string> = {
-  "order.created": "In Courier",
-  "order.picked": "In Courier",
-  "order.in-transit": "In Courier",
-  "order.pickup-failed": "Hold",
-  "order.pickup-cancelled": "Hold",
-  "order.delivered": "Delivered",
-  "order.partial-delivery": "Partial Delivery",
-  "order.cancelled": "Cancelled",
-  "order.on-hold": "Hold",
-  "order.returned": "Returned",
-  delivered: "Delivered",
-  partial_delivered: "Partial Delivery",
-  pickup_failed: "Hold",
-  cancelled: "Cancelled",
-  hold: "Hold",
-  returned: "Returned",
-};
+import { getBrandByName, getBrandings, getSettingsMap, setSetting } from "@/lib/settings";
+import {
+  FINAL_STATUSES, LEGACY_EVENT_STATUS, PATHAO_EVENT_STATUS, PATHAO_INTEGRATION_SECRET, WEBHOOK_LOG_KEY,
+  parseOffEvents, parseWebhookLog, safeEqual, webhookOffKey, type WebhookLogEntry,
+} from "@/lib/pathao-webhook";
 
 const STEADFAST_STATUS_MAP: Record<string, string> = {
   delivered: "Delivered",
@@ -31,27 +16,83 @@ const STEADFAST_STATUS_MAP: Record<string, string> = {
   pending: "In Courier",
 };
 
+const jsonHeaders = { "Content-Type": "application/json", "X-Pathao-Merchant-Webhook-Integration-Secret": PATHAO_INTEGRATION_SECRET };
+
+async function logEvent(cfg: Record<string, string>, entry: Omit<WebhookLogEntry, "t">) {
+  try {
+    const log = parseWebhookLog(cfg[WEBHOOK_LOG_KEY]);
+    log.unshift({ t: new Date().toISOString(), ...entry });
+    await setSetting(WEBHOOK_LOG_KEY, JSON.stringify(log.slice(0, 20)));
+  } catch {
+    /* logging must never break the webhook */
+  }
+}
+
 export async function POST(req: NextRequest) {
-  const s = await getSettingsMap();
-  const secret = s.pathao_webhook_secret || process.env.PATHAO_WEBHOOK_SECRET || "";
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-
-  const consignmentId = String(body.consignment_id ?? "");
-  const merchantOrderId = String(body.merchant_order_id ?? body.invoice ?? "");
   const event = String(body.event ?? "").toLowerCase();
-  const sfStatus = String(body.status ?? "").toLowerCase();
 
-  const nextStatus = event ? PATHAO_STATUS_MAP[event] : sfStatus ? STEADFAST_STATUS_MAP[sfStatus] : undefined;
-
-  if (nextStatus && (consignmentId || merchantOrderId)) {
-    const conds = [];
-    if (consignmentId) conds.push(eq(schema.orders.trackingNo, consignmentId));
-    if (merchantOrderId) conds.push(eq(schema.orders.invoiceNo, merchantOrderId));
-    await db.update(schema.orders).set({ status: nextStatus }).where(conds.length === 2 ? or(conds[0], conds[1]) : conds[0]);
+  // Pathao's "Add Webhook" connection test: must answer 202 + the fixed integration header.
+  if (event === "webhook_integration") {
+    return NextResponse.json({ ok: true }, { status: 202, headers: jsonHeaders });
   }
 
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (secret) headers["X-Pathao-Merchant-Webhook-Integration-Secret"] = secret;
+  const cfg = await getSettingsMap();
+  const consignmentId = String(body.consignment_id ?? "").trim();
+  const merchantOrderId = String(body.merchant_order_id ?? body.invoice ?? "").trim();
+  const storeId = String(body.store_id ?? "").trim();
+  const isPathao = Boolean(event);
 
-  return NextResponse.json({ ok: true, updated: Boolean(nextStatus) }, { status: body.event ? 202 : 200, headers });
+  // Pathao sends our own secret back in X-PATHAO-Signature. Accept the stored secret (or Pathao's fixed one).
+  if (isPathao) {
+    const secret = (cfg.pathao_webhook_secret || process.env.PATHAO_WEBHOOK_SECRET || "").trim();
+    const sig = (req.headers.get("x-pathao-signature") ?? "").trim();
+    if (secret && !(sig && (safeEqual(sig, secret) || safeEqual(sig, PATHAO_INTEGRATION_SECRET)))) {
+      await logEvent(cfg, { event, consignment: consignmentId, invoice: merchantOrderId, merchant: "", result: "REJECTED: bad X-PATHAO-Signature (check the secret entered in the Pathao panel)" });
+      return NextResponse.json({ ok: false, error: "invalid signature" }, { status: 401, headers: jsonHeaders });
+    }
+  }
+
+  const sfStatus = String(body.status ?? "").toLowerCase();
+  const nextStatus = isPathao
+    ? (PATHAO_EVENT_STATUS[event] ?? LEGACY_EVENT_STATUS[event])
+    : sfStatus ? STEADFAST_STATUS_MAP[sfStatus] : undefined;
+
+  const respond = (result: string, merchant = "") => {
+    void logEvent(cfg, { event: event || `steadfast:${sfStatus}`, consignment: consignmentId, invoice: merchantOrderId, merchant, result });
+    return NextResponse.json({ ok: true, result }, { status: isPathao ? 202 : 200, headers: jsonHeaders });
+  };
+
+  if (!nextStatus) return respond("ignored: this event never changes a status");
+  if (!consignmentId && !merchantOrderId) return respond("ignored: no consignment / order id in payload");
+
+  // Find the order: tracking number first, invoice number only as a fallback.
+  const cols = { id: schema.orders.id, status: schema.orders.status, pageName: schema.orders.pageName };
+  let order: { id: number; status: string; pageName: string } | undefined;
+  if (consignmentId) {
+    [order] = await db.select(cols).from(schema.orders).where(eq(schema.orders.trackingNo, consignmentId)).orderBy(desc(schema.orders.id)).limit(1);
+  }
+  if (!order && merchantOrderId) {
+    [order] = await db.select(cols).from(schema.orders).where(eq(schema.orders.invoiceNo, merchantOrderId)).orderBy(desc(schema.orders.id)).limit(1);
+  }
+  if (!order) return respond("ignored: no matching order");
+
+  // Which merchant? By Pathao store id first, then by the order's page.
+  let merchantName = "";
+  if (isPathao) {
+    const brands = await getBrandings();
+    const brand = (storeId && brands.find((b) => b.pathaoStoreId && String(b.pathaoStoreId).trim() === storeId)) || (await getBrandByName(order.pageName));
+    merchantName = brand.name;
+    if (event in PATHAO_EVENT_STATUS && parseOffEvents(cfg[webhookOffKey(brand.id)]).has(event)) {
+      return respond(`skipped: "${event}" is switched off for ${brand.name}`, brand.name);
+    }
+  }
+
+  if (order.status === nextStatus) return respond(`unchanged: already ${nextStatus}`, merchantName);
+  if (FINAL_STATUSES.includes(order.status)) {
+    return respond(`skipped: order is already ${order.status} (final), not changed to ${nextStatus}`, merchantName);
+  }
+
+  await db.update(schema.orders).set({ status: nextStatus }).where(eq(schema.orders.id, order.id));
+  return respond(`updated: ${order.status} -> ${nextStatus}`, merchantName);
 }

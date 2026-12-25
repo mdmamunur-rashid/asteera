@@ -7,6 +7,7 @@ import { canAccess, requireSession } from "@/lib/auth";
 import { normalizeLogoUrl, setSetting } from "@/lib/settings";
 import { syncFromGoogleSheets } from "@/lib/sheets-sync";
 import { str } from "@/lib/util";
+import { PATHAO_EVENTS, webhookOffKey } from "@/lib/pathao-webhook";
 
 async function requireSettingsAccess() {
   const s = await requireSession();
@@ -144,6 +145,17 @@ export async function saveIntegrations(f: FormData) {
   }
   revalidatePath("/settings");
   redirect("/settings?ok=Courier+and+SMS+settings+saved");
+}
+
+/** Per-merchant Pathao webhook: store the events that are switched OFF (unticked). */
+export async function saveWebhookEvents(f: FormData) {
+  await requireSettingsAccess();
+  const id = Number(f.get("id"));
+  if (!(id > 0)) redirect("/settings?error=Invalid+merchant");
+  const off = PATHAO_EVENTS.filter((e) => f.get(`ev_${e.event}`) !== "on").map((e) => e.event);
+  await setSetting(webhookOffKey(id), JSON.stringify(off));
+  revalidatePath("/settings");
+  redirect("/settings?ok=Webhook+status+handling+saved");
 }
 
 export async function saveSignature(f: FormData) {
