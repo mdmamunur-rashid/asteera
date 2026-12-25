@@ -339,7 +339,6 @@ export default function AppShellClient({
 
               <PwaInstallClient compact />
               <Link href="/sales/new" className="btn desktop-only-btn" style={{ padding: "5px 12px", fontSize: 12 }}>+ New Order</Link>
-              <Link href="/sales/bulk-print" className="btn secondary desktop-only-btn" style={{ padding: "6px 13px", fontSize: 12.5 }}>Bulk Print</Link>
             </div>
           </div>
 
