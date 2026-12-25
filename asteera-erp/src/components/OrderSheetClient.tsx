@@ -6,6 +6,7 @@ import { BD_DISTRICTS, detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
 import HistoryRestoreButton from "@/components/HistoryRestoreButton";
 import FormulaBar from "@/components/FormulaBar";
+import type { CellFmt, CellMeta, MetaMap } from "@/lib/order-cell-meta";
 import { a1ToStable, colLetter, stableToA1 } from "@/lib/formula-refs";
 import { evaluateFormulas, type FormulaMap } from "@/lib/sheet-formulas";
 import { backfillCodChargesInline, syncAllPathaoInline } from "@/app/(app)/sales/pathao-actions";
@@ -243,6 +244,13 @@ function parsePastedAppendRows(rawText: string, defaultPageName: string, columns
   });
 }
 
+function nfText(txt: string, nf?: "comma" | "taka"): string {
+  if (!nf || txt === "" || !/^-?\d+(\.\d+)?$/.test(txt)) return txt;
+  const n = Number(txt);
+  const t = new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 }).format(n);
+  return nf === "taka" ? `৳ ${t}` : t;
+}
+
 type RowViewProps = {
   columns: ColDef[];
   editSeed: string | null;
@@ -268,6 +276,8 @@ type RowViewProps = {
   onUpdateCell: (id: number, key: keyof OrderSheetRow, val: string | number) => void;
   onCommitText: (id: number, key: keyof OrderSheetRow, text: string) => void;
   rowFormulas?: Record<string, string>;
+  rowMeta?: Record<string, CellMeta>;
+  onNote: (id: number, key: string) => void;
   rowErrors?: Record<string, string>;
   toA1: (stable: string) => string;
   rowNo: number;
@@ -301,6 +311,8 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
   onUpdateCell,
   onCommitText,
   rowFormulas,
+  rowMeta,
+  onNote,
   rowErrors,
   toA1,
   rowNo,
@@ -326,6 +338,8 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
         const inFillPreview = inFillRow && cIdx >= fillMinC && cIdx <= fillMaxC;
         const showHandle = isSelMaxR && cIdx === selMaxC;
         const isEditing = editingCol === cIdx && c.key !== "cod";
+        const cm = rowMeta?.[String(c.key)];
+        const fm = cm?.fmt;
 
         const selBorders = inSel ? {
           boxShadow: [
@@ -344,6 +358,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
             onMouseDown={(e) => onCellMouseDown(e, idx, cIdx)}
             onMouseEnter={() => onCellMouseEnter(idx, cIdx)}
             onDoubleClick={() => onCellDoubleClick(idx, cIdx)}
+            onContextMenu={(e) => { e.preventDefault(); onNote(r.id, String(c.key)); }}
             style={{
               padding: 0,
               height: 30,
@@ -354,6 +369,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
               borderBottom: "1px solid #d1d5db",
               cursor: "cell",
               ...stickyStyle,
+              ...(fm?.bg ? { background: fm.bg } : {}),
               ...(isPhoneCol && isDup ? { background: "#fee2e2" } : {}),
               ...(c.key === "district" && !String(r.district ?? "").trim() ? { background: "#fef3c7" } : {}),
               ...(inSel ? { background: "#dbeafe" } : {}),
@@ -444,23 +460,27 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  justifyContent: c.type === "number" ? "flex-end" : "space-between",
+                  justifyContent: fm?.al ? (fm.al === "center" ? "center" : fm.al === "right" ? "flex-end" : "flex-start") : c.type === "number" ? "flex-end" : "space-between",
                   height: "100%",
                   padding: "0 6px",
                   overflow: "hidden",
                   whiteSpace: "nowrap",
                   textOverflow: "ellipsis",
                   background: c.key === "cod" && !inSel ? "#f8fafc" : undefined,
-                  color: isPhoneCol && isDup ? "#b91c1c" : undefined,
-                  fontWeight: c.key === "cod" || (isPhoneCol && isDup) ? 700 : undefined,
+                  color: isPhoneCol && isDup ? "#b91c1c" : fm?.c,
+                  fontWeight: c.key === "cod" || (isPhoneCol && isDup) || fm?.b ? 700 : undefined,
+                  fontStyle: fm?.i ? "italic" : undefined,
                 }}
-                title={rowFormulas?.[String(c.key)] ? `ƒx ${toA1(rowFormulas[String(c.key)])}${rowErrors?.[String(c.key)] ? "  →  " + rowErrors[String(c.key)] : ""}` : String(r[c.key] ?? "")}
+                title={cm?.note ? `📝 ${cm.note}\n— ${cm.noteBy ?? ""} ${cm.noteAt ?? ""}` : rowFormulas?.[String(c.key)] ? `ƒx ${toA1(rowFormulas[String(c.key)])}${rowErrors?.[String(c.key)] ? "  →  " + rowErrors[String(c.key)] : ""}` : String(r[c.key] ?? "")}
               >
+                {cm?.note && (
+                  <span style={{ position: "absolute", top: 0, right: 0, width: 0, height: 0, borderTop: "8px solid #dc2626", borderLeft: "8px solid transparent" }} />
+                )}
                 {rowFormulas?.[String(c.key)] && (
                   <span style={{ position: "absolute", top: 0, left: 0, width: 0, height: 0, borderTop: "7px solid #16a34a", borderRight: "7px solid transparent" }} />
                 )}
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", color: rowErrors?.[String(c.key)] ? "#b91c1c" : undefined, fontWeight: rowErrors?.[String(c.key)] ? 700 : undefined }}>
-                  {rowErrors?.[String(c.key)] ? rowErrors[String(c.key)] : c.key === "courierFee" && r.feeEst && Number(r.courierFee) ? `≈${r.courierFee}` : (c.key === "courierFee" || c.key === "codCharge" || c.key === "courierCost" || c.key === "courierPaid") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : ""))}
+                  {rowErrors?.[String(c.key)] ? rowErrors[String(c.key)] : nfText(c.key === "courierFee" && r.feeEst && Number(r.courierFee) ? `≈${r.courierFee}` : (c.key === "courierFee" || c.key === "codCharge" || c.key === "courierCost" || c.key === "courierPaid") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : "")), fm?.nf)}
                 </span>
                 {c.type === "select" && (
                   <span
@@ -514,6 +534,7 @@ export default function OrderSheetClient({
   initialRows,
   initialLayout,
   initialFormulas,
+  initialMeta,
   skuCatalog,
   dupOrdersByPhone10,
   saveAction,
@@ -524,6 +545,7 @@ export default function OrderSheetClient({
   initialRows: OrderSheetRow[];
   initialLayout: SheetLayout;
   initialFormulas: FormulaMap;
+  initialMeta: MetaMap;
   skuCatalog: SkuCatalogEntry[];
   dupOrdersByPhone10: Record<string, DupOrder[]>;
   saveAction: (f: FormData) => Promise<void>;
@@ -535,6 +557,7 @@ export default function OrderSheetClient({
   const [layout, setLayout] = useState<SheetLayout>(initialLayout);
   // Cell formulas (stable references, see lib/formula-refs.ts) and their current error text.
   const [formulas, setFormulas] = useState<FormulaMap>(initialFormulas);
+  const [meta, setMeta] = useState<MetaMap>(initialMeta);
   const [formulaErrors, setFormulaErrors] = useState<Record<number, Record<string, string>>>({});
   const formulasRef = useRef<FormulaMap>(initialFormulas);
   formulasRef.current = formulas;
@@ -874,6 +897,47 @@ export default function OrderSheetClient({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  /** Saves format / note patches for cells right away (separate from order data, no auto-save wait). */
+  const saveMeta = useCallback((cells: { id: number; key: string; fmt?: CellFmt; note?: string }[]) => {
+    if (cells.length === 0) return;
+    void fetch("/api/sheet-meta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cells }) })
+      .then((r) => r.json())
+      .then((j: { ok?: boolean; cells?: { id: number; key: string; meta: CellMeta | null }[] }) => {
+        if (!j.ok) return;
+        setMeta((prev) => {
+          const next: MetaMap = { ...prev };
+          for (const c of j.cells ?? []) {
+            const row = { ...(next[c.id] ?? {}) };
+            if (c.meta) row[c.key] = c.meta; else delete row[c.key];
+            next[c.id] = row;
+          }
+          return next;
+        });
+      }).catch(() => {});
+  }, []);
+
+  const formatSelection = useCallback((patch: Partial<CellFmt> | "clear") => {
+    if (!sel) return;
+    const n = normSel(sel);
+    const cells: { id: number; key: string; fmt: CellFmt }[] = [];
+    for (let r = n.minR; r <= n.maxR; r++) for (let c = n.minC; c <= n.maxC; c++) {
+      const row = visibleRows[r], col = COLUMNS[c];
+      if (!row || !col) continue;
+      const cur = meta[row.id]?.[String(col.key)]?.fmt ?? {};
+      const next: CellFmt = patch === "clear" ? {} : { ...cur, ...patch };
+      for (const k of Object.keys(next) as (keyof CellFmt)[]) if (next[k] === undefined || next[k] === null) delete next[k];
+      cells.push({ id: row.id, key: String(col.key), fmt: next });
+    }
+    saveMeta(cells);
+  }, [sel, visibleRows, COLUMNS, meta, saveMeta]);
+
+  const editNote = useCallback((id: number, key: string) => {
+    const cur = meta[id]?.[key]?.note ?? "";
+    const text = window.prompt("Cell note (leave empty to remove):", cur);
+    if (text === null || text === cur) return;
+    saveMeta([{ id, key, note: text }]);
+  }, [meta, saveMeta]);
 
   // Positions that formulas use: letters = visible columns, numbers = position in the base (unsorted, unfiltered) row order.
   colPosRef.current = new Map(allCols.map((c, i) => [String(c.key), i]));
@@ -1617,6 +1681,28 @@ export default function OrderSheetClient({
           />
         );
       })()}
+      {norm && (() => {
+        const first = meta[visibleRows[norm.minR]?.id ?? -1]?.[String(COLUMNS[norm.minC]?.key)]?.fmt ?? {};
+        const btn = (active: boolean): React.CSSProperties => ({ padding: "1px 8px", fontSize: 12, border: "1px solid #cbd5e1", borderRadius: 4, background: active ? "#dbeafe" : "#fff", cursor: "pointer", minWidth: 26 });
+        return (
+          <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap", margin: "0 0 6px", fontSize: 11.5, color: "#475569" }}>
+            <button type="button" style={{ ...btn(!!first.b), fontWeight: 700 }} title="Bold" onClick={() => formatSelection({ b: first.b ? undefined : 1 })}>B</button>
+            <button type="button" style={{ ...btn(!!first.i), fontStyle: "italic" }} title="Italic" onClick={() => formatSelection({ i: first.i ? undefined : 1 })}>I</button>
+            <label title="Text colour">A <input type="color" value={first.c ?? "#000000"} onChange={(e) => formatSelection({ c: e.target.value })} style={{ width: 24, height: 20, padding: 0, border: "none", verticalAlign: "middle" }} /></label>
+            <label title="Fill colour">▧ <input type="color" value={first.bg ?? "#ffffff"} onChange={(e) => formatSelection({ bg: e.target.value })} style={{ width: 24, height: 20, padding: 0, border: "none", verticalAlign: "middle" }} /></label>
+            <button type="button" style={btn(first.al === "left")} title="Align left" onClick={() => formatSelection({ al: "left" })}>⬅</button>
+            <button type="button" style={btn(first.al === "center")} title="Align centre" onClick={() => formatSelection({ al: "center" })}>↔</button>
+            <button type="button" style={btn(first.al === "right")} title="Align right" onClick={() => formatSelection({ al: "right" })}>➡</button>
+            <select value={first.nf ?? ""} onChange={(e) => formatSelection({ nf: (e.target.value || undefined) as CellFmt["nf"] })} style={{ height: 24, fontSize: 11.5 }} title="Number format">
+              <option value="">Number: plain</option>
+              <option value="comma">1,000</option>
+              <option value="taka">৳ 1,000</option>
+            </select>
+            <button type="button" style={btn(false)} title="Remove formatting" onClick={() => formatSelection("clear")}>Clear format</button>
+            <button type="button" style={btn(false)} title="Add or edit a note on the selected cell (or right-click a cell)" onClick={() => { const r = visibleRows[norm.minR], c = COLUMNS[norm.minC]; if (r && c) editNote(r.id, String(c.key)); }}>📝 Note</button>
+          </div>
+        );
+      })()}
       <div
         ref={scrollContainerRef}
         className="card"
@@ -1737,6 +1823,8 @@ export default function OrderSheetClient({
                   onUpdateCell={updateCell}
                   onCommitText={commitText}
                   rowFormulas={formulas[r.id]}
+                  rowMeta={meta[r.id]}
+                  onNote={editNote}
                   rowErrors={formulaErrors[r.id]}
                   toA1={toA1}
                   rowNo={(rowPosRef.current.get(r.id) ?? 0) + 1}
