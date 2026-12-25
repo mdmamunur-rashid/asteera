@@ -6,6 +6,7 @@ import LogoUrlInput from "@/components/LogoUrlInput";
 import { PATHAO_EVENTS, SAME_AS_PATHAO, WEBHOOK_LOG_KEY, parseOffEvents, parseStatusMap, parseWebhookLog, webhookMapKey, webhookOffKey } from "@/lib/pathao-webhook";
 import { ORDER_STATUSES, PATHAO_STAGE_STATUS } from "@/lib/util";
 import SignatureInput from "@/components/SignatureInput";
+import SettingsSection from "@/components/SettingsSection";
 import {
   deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, resetStockLedgerSuppliers, runSheetSync,
   saveBranding, saveIntegrations, saveSheetConfig, saveSignature, saveWebhookEvents, setDefaultBrand,
@@ -29,13 +30,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
 
       {/* 1. Google Sheets Sync & Standalone Disconnect */}
-      <details className="card" style={{ borderLeft: `4px solid ${standalone ? "#10b981" : "#ff8c00"}` }}>
-        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
-          Google Sheets Sync &amp; Standalone Mode
-          <span className={`badge ${standalone ? "ok" : "warn"}`}>{standalone ? "Standalone" : "Sheets connected"}</span>
-          <span aria-hidden>▾</span>
-        </summary>
-        <div style={{ marginTop: 12 }}>
+      <SettingsSection icon="📊" tone={standalone ? "ok" : "warn"} title="Google Sheets Sync & Standalone Mode" desc="Connect or disconnect Google Sheets" badge={<span className={`badge ${standalone ? "ok" : "warn"}`}>{standalone ? "Standalone" : "Sheets connected"}</span>}>
         {standalone ? (
           <>
             <p><span className="badge ok">Standalone Mode Active</span> Google Sheets are disconnected. The ERP runs 100% independently on Supabase PostgreSQL.</p>
@@ -56,14 +51,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </div>
           </>
         )}
-        </div>
-      </details>
+      </SettingsSection>
 
-      <details className="card" style={{ borderLeft: "4px solid #dc2626" }}>
-        <summary className="btn danger" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
-          Danger Zone — Delete All Order Data <span aria-hidden>▾</span>
-        </summary>
-        <div style={{ marginTop: 12 }}>
+      <SettingsSection icon="⚠️" tone="danger" title="Danger Zone" desc="Delete all order data or reset stock, ledger and suppliers">
         <p style={{ fontSize: 13 }}>
           Permanently deletes <b>every order</b>, order line, return record and courier issue, and disconnects Google Sheets
           (clears the Sheet IDs). Products, stock purchases, expenses and settings are kept. <b>This cannot be undone.</b>
@@ -88,15 +78,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </label>
           <button className="btn danger">Delete All Stock, Ledger &amp; Suppliers</button>
         </form>
-        </div>
-      </details>
+      </SettingsSection>
 
       {/* 2. Brandings & Logo Selection */}
-      <details className="card">
-        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
-          Pages, Logos &amp; Brandings <span className="badge">{brands.length} {brands.length === 1 ? "page" : "pages"}</span> <span aria-hidden>▾</span>
-        </summary>
-        <div style={{ marginTop: 12 }}>
+      <SettingsSection icon="🏷️" title="Pages, Logos & Brandings" desc="Add pages, logos, Pathao store ID and credentials" badge={<span className="badge">{brands.length} {brands.length === 1 ? "page" : "pages"}</span>}>
         <form action={saveBranding} className="form" style={{ marginBottom: 18, paddingBottom: 14, borderBottom: "1px solid var(--line)" }}>
           <label>New Page / Brand Name<input name="name" placeholder="e.g. Asteera" required /></label>
           <label>Phone<input name="phone" placeholder="018..." /></label>
@@ -185,16 +170,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </div>
           ))}
         </div>
-        </div>
-      </details>
+      </SettingsSection>
 
       {/* 3. Invoice Authorized Signature */}
-      <details className="card">
-        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
-          Invoice Authorized Signature
-          <span className={`badge ${cfg.authorized_signature_url ? "ok" : ""}`}>{cfg.authorized_signature_url ? "Set" : "Not set"}</span> <span aria-hidden>▾</span>
-        </summary>
-        <div style={{ marginTop: 12 }}>
+      <SettingsSection icon="✍️" title="Invoice Authorized Signature" desc="Signature image printed on invoices" badge={<span className={`badge ${cfg.authorized_signature_url ? "ok" : ""}`}>{cfg.authorized_signature_url ? "Set" : "Not set"}</span>}>
         <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 0 }}>
           Upload or paste a signature image for invoices. Leave blank to keep the signature line empty for manual signing.
         </p>
@@ -202,15 +181,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <SignatureInput initialUrl={cfg.authorized_signature_url ?? ""} />
           <button className="btn" style={{ marginTop: 10 }}>Save Signature</button>
         </form>
-        </div>
-      </details>
+      </SettingsSection>
 
       {/* 4. Courier & SMS Credentials */}
-      <details className="card">
-        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
-          Courier (Steadfast / Pathao) &amp; SMS Settings <span aria-hidden>▾</span>
-        </summary>
-        <div style={{ marginTop: 12 }}>
+      <SettingsSection icon="🚚" title="Courier (Steadfast / Pathao) & SMS" desc="API keys, default store ID, webhook secret, SMS">
         <form action={saveIntegrations} className="form">
           <label>Steadfast API Key<input name="steadfast_api_key" defaultValue={cfg.steadfast_api_key ?? ""} type="password" /></label>
           <label>Steadfast Secret Key<input name="steadfast_secret_key" defaultValue={cfg.steadfast_secret_key ?? ""} type="password" /></label>
@@ -236,15 +210,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           Webhook URL for Pathao &amp; Steadfast: <code>https://asteeraerp.com/api/webhooks/courier</code><br />
           Website Orders API (POST single or bulk): <code>https://asteeraerp.com/api/orders/website</code>
         </p>
-        </div>
-      </details>
+      </SettingsSection>
 
       {/* 4b. Pathao webhook: which events update order status, per merchant */}
-      <details id="pathao-webhook" className="card" style={{ borderLeft: "5px solid #ff8c00", boxShadow: "0 0 0 2px rgba(255,140,0,.18)" }}>
-        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
-          <span className="badge warn">PATHAO WEBHOOK</span> Order Status Handling per Merchant <span aria-hidden>▾</span>
-        </summary>
-        <div style={{ marginTop: 12 }}>
+      <SettingsSection id="pathao-webhook" icon="🔔" tone="warn" title="Pathao Webhook — Order Status Handling" desc="Choose which Pathao events update order status, per merchant" badge={<span className="badge">{brands.length} {brands.length === 1 ? "merchant" : "merchants"}</span>}>
         <div style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 8, padding: "10px 12px", fontSize: 13, color: "#7c2d12", marginBottom: 12, lineHeight: 1.55 }}>
           <b>How to use:</b> open a merchant below → tick <b>Use</b> for each Pathao event that should change an order → choose the
           <b> order status</b> it sets (e.g. Picked → In Courier) → click <b>Save</b>.
@@ -322,18 +291,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </table>
           </div>
         )}
-        </div>
-      </details>
+      </SettingsSection>
 
       {/* 5. API & Integration Documentation */}
-      <details style={{ margin: "12px 0" }}>
-        <summary className="btn secondary" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", listStyle: "none" }}>
-          API &amp; Integration Documentation (Website Orders, Webhooks) <span aria-hidden>▾</span>
-        </summary>
-        <div style={{ marginTop: 12 }}>
+      <SettingsSection icon="📘" title="API & Integration Documentation" desc="Website orders API and webhook payload examples">
           <IntegrationDocsCard hasApiKey={Boolean((cfg.website_api_key || process.env.WEBSITE_API_KEY || "").trim())} />
-        </div>
-      </details>
+      </SettingsSection>
     </>
   );
 }
