@@ -10,6 +10,7 @@ import { getCostMap } from "@/lib/order-costs";
 import { getCustomCells, SHEET_LAYOUT_KEY } from "@/lib/order-custom";
 import { getFormulas } from "@/lib/order-formulas";
 import { getCellMeta } from "@/lib/order-cell-meta";
+import { cleanRules, COND_RULES_KEY, type CondRule } from "@/lib/cond-format";
 import { getSettingsMap } from "@/lib/settings";
 import { acceptDuplicate, bulkOrderAction, deleteOrder } from "../sales/actions";
 import { generateBills, saveSheetChanges } from "./actions";
@@ -42,6 +43,9 @@ export default async function SheetEditPage({
       const raw = JSON.parse(settingsMap[SHEET_LAYOUT_KEY] || "{}");
       initialLayout = { order: Array.isArray(raw.order) ? raw.order : [], hidden: Array.isArray(raw.hidden) ? raw.hidden : [], custom: Array.isArray(raw.custom) ? raw.custom : [], dropdowns: raw.dropdowns && typeof raw.dropdowns === "object" ? raw.dropdowns : {} };
     } catch { /* default layout */ }
+
+    let initialRules: CondRule[] = [];
+    try { initialRules = cleanRules(JSON.parse(settingsMap[COND_RULES_KEY] || "[]")); } catch { /* no rules */ }
 
     // Moderator entries still waiting for review (status New) are not sheet rows, but they ARE duplicates of sheet orders
     // (the Sales page counts them), so they take part in duplicate detection too.
@@ -169,6 +173,7 @@ export default async function SheetEditPage({
           initialLayout={initialLayout}
           initialFormulas={initialFormulas}
           initialMeta={initialMeta}
+          initialRules={initialRules}
           skuCatalog={skuCatalog}
           dupOrdersByPhone10={dupOrdersByPhone10}
           saveAction={saveSheetChanges}

@@ -7,6 +7,8 @@ import { BD_DISTRICTS, detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
 import HistoryRestoreButton from "@/components/HistoryRestoreButton";
 import FormulaBar from "@/components/FormulaBar";
+import CondFormatPanel from "@/components/CondFormatPanel";
+import { condMatches, type CondRule } from "@/lib/cond-format";
 import type { CellFmt, CellMeta, MetaMap } from "@/lib/order-cell-meta";
 import { a1ToStable, colLetter, shiftStable, stableToA1 } from "@/lib/formula-refs";
 import { evaluateFormulas, type FormulaMap } from "@/lib/sheet-formulas";
@@ -290,6 +292,7 @@ type RowViewProps = {
   onCommitText: (id: number, key: keyof OrderSheetRow, text: string) => void;
   rowFormulas?: Record<string, string>;
   rowMeta?: Record<string, CellMeta>;
+  rowCond?: Record<string, CellFmt>;
   onNote: (id: number, key: string) => void;
   rowErrors?: Record<string, string>;
   toA1: (stable: string) => string;
@@ -325,6 +328,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
   onCommitText,
   rowFormulas,
   rowMeta,
+  rowCond,
   onNote,
   rowErrors,
   toA1,
@@ -352,7 +356,8 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
         const showHandle = isSelMaxR && cIdx === selMaxC;
         const isEditing = editingCol === cIdx && c.key !== "cod";
         const cm = rowMeta?.[String(c.key)];
-        const fm = cm?.fmt;
+        const cond = rowCond?.[String(c.key)];
+        const fm = cond ? { ...cm?.fmt, ...cond } : cm?.fmt;
 
         const selBorders = inSel ? {
           boxShadow: [
@@ -548,6 +553,7 @@ export default function OrderSheetClient({
   initialLayout,
   initialFormulas,
   initialMeta,
+  initialRules,
   skuCatalog,
   dupOrdersByPhone10,
   saveAction,
@@ -559,6 +565,7 @@ export default function OrderSheetClient({
   initialLayout: SheetLayout;
   initialFormulas: FormulaMap;
   initialMeta: MetaMap;
+  initialRules: CondRule[];
   skuCatalog: SkuCatalogEntry[];
   dupOrdersByPhone10: Record<string, DupOrder[]>;
   saveAction: (f: FormData) => Promise<void>;
@@ -571,6 +578,9 @@ export default function OrderSheetClient({
   // Cell formulas (stable references, see lib/formula-refs.ts) and their current error text.
   const [formulas, setFormulas] = useState<FormulaMap>(initialFormulas);
   const [meta, setMeta] = useState<MetaMap>(initialMeta);
+  const [rules, setRules] = useState<CondRule[]>(initialRules);
+  const [condOpen, setCondOpen] = useState(false);
+  const condCache = useRef(new Map<number, { sig: string; fmt: Record<string, CellFmt> }>());
   const [formulaErrors, setFormulaErrors] = useState<Record<number, Record<string, string>>>({});
   const formulasRef = useRef<FormulaMap>(initialFormulas);
   formulasRef.current = formulas;
@@ -989,6 +999,41 @@ export default function OrderSheetClient({
     if (text === null || text === cur) return;
     saveMeta([{ id, key, note: text }]);
   }, [meta, saveMeta]);
+
+  const condByRow = useMemo(() => {
+    const acc = new Map<number, Record<string, CellFmt>>();
+    for (const rule of rules) {
+      const only = rule.orderIds ? new Set(rule.orderIds) : null;
+      const range = only ? rows.filter((r) => only.has(r.id)) : rows;
+      for (const key of rule.cols) {
+        const counts = new Map<string, number>();
+        if (rule.op === "duplicate") for (const r of range) {
+          const v = String(r[key as keyof OrderSheetRow] ?? "").trim().toLowerCase();
+          counts.set(v, (counts.get(v) ?? 0) + 1);
+        }
+        for (const r of range) {
+          const raw = r[key as keyof OrderSheetRow];
+          if (!condMatches(rule, raw, counts.get(String(raw ?? "").trim().toLowerCase()) ?? 0)) continue;
+          const row = acc.get(r.id) ?? {};
+          row[key] = { ...row[key], ...(rule.bg ? { bg: rule.bg } : {}), ...(rule.c ? { c: rule.c } : {}), ...(rule.b ? { b: 1 as const } : {}) };
+          acc.set(r.id, row);
+        }
+      }
+    }
+    const out = new Map<number, Record<string, CellFmt>>();
+    for (const [id, fmt] of acc) {
+      const sig = JSON.stringify(fmt);
+      let hit = condCache.current.get(id);
+      if (!hit || hit.sig !== sig) { hit = { sig, fmt }; condCache.current.set(id, hit); }
+      out.set(id, hit.fmt);
+    }
+    return out;
+  }, [rules, rows]);
+
+  const saveRules = useCallback((next: CondRule[]) => {
+    setRules(next);
+    void fetch("/api/sheet-rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rules: next }) }).catch(() => {});
+  }, []);
 
   // Positions that formulas use: letters = visible columns, numbers = position in the base (unsorted, unfiltered) row order.
   colPosRef.current = new Map(allCols.map((c, i) => [String(c.key), i]));
@@ -1756,6 +1801,19 @@ export default function OrderSheetClient({
           </div>
         );
       })()}
+      <button type="button" onClick={() => setCondOpen((v) => !v)} title="Highlight cells automatically by their value" style={{ padding: "2px 8px", fontSize: 11.5, border: "1px solid #cbd5e1", borderRadius: 4, background: rules.length ? "#dbeafe" : "#fff", cursor: "pointer" }}>Conditional format{rules.length ? ` (${rules.length})` : ""}</button>
+      {condOpen && (
+        <CondFormatPanel
+          rules={rules}
+          selection={norm ? {
+            cols: COLUMNS.slice(norm.minC, norm.maxC + 1).map((c) => String(c.key)),
+            orderIds: visibleRows.slice(norm.minR, norm.maxR + 1).map((r) => r.id),
+          } : null}
+          labelOf={(k) => allCols.find((c) => String(c.key) === k)?.label ?? k}
+          onChange={saveRules}
+          onClose={() => setCondOpen(false)}
+        />
+      )}
       </div>
       <div
         ref={scrollContainerRef}
@@ -1908,6 +1966,7 @@ export default function OrderSheetClient({
                   onCommitText={commitText}
                   rowFormulas={formulas[r.id]}
                   rowMeta={meta[r.id]}
+                  rowCond={condByRow.get(r.id)}
                   onNote={editNote}
                   rowErrors={formulaErrors[r.id]}
                   toA1={toA1}
