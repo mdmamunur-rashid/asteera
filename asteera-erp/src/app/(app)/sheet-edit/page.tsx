@@ -146,14 +146,13 @@ export default async function SheetEditPage({
     return (
       <>
         <div className="royal-bar" style={{ marginBottom: 6, paddingTop: 6, paddingBottom: 6 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <h2 style={{ margin: 0 }}>Order Sheet</h2>
-            <span className="badge info">{orders.length} rows</span>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <div id="sheet-actions" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }} />
             {missingCourierCount > 0 && (
               <span className="badge warn">{missingCourierCount} Ready to Bill missing Courier</span>
             )}
           </div>
-          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginLeft: "auto" }}>
             <form action={generateBills} style={{ margin: 0 }}>
               <button className="btn" disabled={readyToBillCount === 0} title="Generate invoice numbers for all Ready to Bill orders with a Courier selected">
                 ⚡ Generate Bill ({readyToBillCount})

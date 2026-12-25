@@ -1,6 +1,7 @@
 "use client";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import type { DupOrder } from "@/components/DuplicatesModalClient";
 import { BD_DISTRICTS, detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
@@ -614,6 +615,8 @@ export default function OrderSheetClient({
   const [isSelecting, setIsSelecting] = useState(false);
   const [fillTargetR, setFillTargetR] = useState<number | null>(null);
   const [copyToast, setCopyToast] = useState("");
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setActionSlot(document.getElementById("sheet-actions")); }, []);
   /** What was last copied inside the sheet, so formulas travel with a paste. */
   const clipRef = useRef<{ text: string; cells: SourceCell[][] } | null>(null);
   const pasteCellsRef = useRef<(targets: PasteTarget[]) => void>(() => {});
@@ -735,6 +738,8 @@ export default function OrderSheetClient({
     window.addEventListener("resize", measure);
     const ro = new ResizeObserver(measure);
     if (gridRef.current) ro.observe(gridRef.current);
+    const bar = document.getElementById("sheet-actions")?.parentElement;
+    if (bar) ro.observe(bar);
     return () => { window.removeEventListener("resize", measure); ro.disconnect(); };
   }, []);
 
@@ -1520,8 +1525,9 @@ export default function OrderSheetClient({
       }}
       style={{ outline: "none" }}
     >
-      <div className="toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      {/* The main actions are shown in the page's top bar, just before Generate Bill. */}
+      {actionSlot && createPortal(
+        <>
           <button
             type="button"
             className="btn"
@@ -1578,7 +1584,10 @@ export default function OrderSheetClient({
             </button>
           )}
           {copyToast && <span className="badge ok">{copyToast}</span>}
-        </div>
+        </>,
+        actionSlot,
+      )}
+      <div className="toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
 
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <select
