@@ -962,3 +962,12 @@ table input, table select {
 .invoice .inv-totals { font-size: 13px; color: #0f172a; }
 .invoice .inv-grand { color: #0f3d56; font-size: 18px; font-weight: 800; padding: 7px 0 5px !important; margin: 5px 0 !important; }
 .invoice .inv-foot { border-top: 1px dashed #94a3b8; margin-top: 16px; padding-top: 8px; text-align: center; font-size: 11px; color: #475569; font-weight: 600; }
+
+/* ---- Invoice numbers: lining, equal-width digits, a step larger and bolder than the text ---- */
+.invoice, .invoice * { font-variant-numeric: lining-nums tabular-nums; font-feature-settings: "lnum" 1, "tnum" 1; }
+.invoice .invoice-table tbody td:nth-child(1),
+.invoice .invoice-table tbody td:nth-child(n+4) { font-size: 13.5px; font-weight: 700; color: #020617; letter-spacing: 0.01em; }
+.invoice .inv-totals b, .invoice .inv-totals span:last-child { font-size: 14px; font-weight: 800; color: #020617; letter-spacing: 0.01em; }
+.invoice .inv-grand, .invoice .inv-grand span { font-size: 20px; font-weight: 800; }
+.invoice .inv-meta b + * , .invoice .inv-meta { letter-spacing: 0.01em; }
+.invoice .inv-words { font-size: 13.5px; font-weight: 800; }
