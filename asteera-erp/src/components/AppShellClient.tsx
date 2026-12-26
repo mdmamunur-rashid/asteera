@@ -39,7 +39,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/p-demand": "Production Demand",
   "/production": "Production Log",
   "/production/fabric-need": "SKU Fabric Need",
-  "/production/daily-sewing": "Daily Sewing",
+  "/production/daily-sewing": "Daily Production Summary",
   "/courier/returns": "Courier Returns",
   "/courier/issues": "Issues & Resolution",
   "/issues": "Issues & Resolution",

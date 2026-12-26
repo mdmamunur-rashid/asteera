@@ -1,25 +1,31 @@
 import Link from "next/link";
-import { and, desc, eq, gte, lte, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, lte, or, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
+import WorkTabs from "@/components/WorkTabs";
+import { getWorks } from "@/lib/production-works";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
+import { workName, workRows, workTypes } from "@/lib/work-rows";
 
 export const dynamic = "force-dynamic";
 
-export default async function DailySewingPage({
+export default async function DailyProductionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ supplierId?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ work?: string; supplierId?: string; from?: string; to?: string }>;
 }) {
-  const [{ supplierId = "", from = "", to = "" }, sups, brand] = await Promise.all([
+  const [{ work: rawWork = "", supplierId = "", from = "", to = "" }, sups, brand, works] = await Promise.all([
     searchParams,
     db.select().from(schema.suppliers),
     getDefaultBrand(),
+    getWorks(),
   ]);
+  const work = workName(rawWork);
+  const supId = Number(supplierId) || 0;
 
   const filters: SQL[] = [];
-  if (supplierId) filters.push(eq(schema.productionBatches.sewSupplierId, Number(supplierId)));
+  if (supId) filters.push(or(eq(schema.productionBatches.sewSupplierId, supId), eq(schema.productionBatches.printSupplierId, supId))!);
   if (from) filters.push(gte(schema.productionBatches.date, from));
   if (to) filters.push(lte(schema.productionBatches.date, to));
 
@@ -30,26 +36,33 @@ export default async function DailySewingPage({
     .orderBy(desc(schema.productionBatches.date), desc(schema.productionBatches.id))
     .limit(300);
 
-  const supMap = new Map(sups.map((s) => [s.id, s]));
-  const sewers = sups.filter((s) => s.type === "Sewing");
-  const supOptions = sewers.length > 0 ? sewers : sups;
-  const activeSup = supplierId ? supMap.get(Number(supplierId)) : undefined;
+  const rows = workRows(batches, works.filter((w) => (!from || w.date >= from) && (!to || w.date <= to)))
+    .filter((r) => (!work || r.type === work) && (!supId || r.supplierId === supId));
 
-  const totalQty = batches.reduce((s, b) => s + Number(b.qty), 0);
-  const totalAmount = batches.reduce((s, b) => s + Number(b.qty) * Number(b.sewUnitCost), 0);
+  const supMap = new Map(sups.map((s) => [s.id, s]));
+  const supType = work === "Sewing" ? "Sewing" : work === "Painting" ? "Printing" : "";
+  const typed = sups.filter((s) => s.type === supType);
+  const supOptions = typed.length > 0 ? typed : sups;
+  const activeSup = supId ? supMap.get(supId) : undefined;
+
+  const totalQty = rows.reduce((s, r) => s + Number(r.qty), 0);
+  const totalAmount = rows.reduce((s, r) => s + r.amount, 0);
 
   return (
     <>
       <div className="noprint" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-        <h2 style={{ margin: 0 }}>Daily Sewing Production &amp; Supplier Memo</h2>
+        <h2 style={{ margin: 0 }}>Daily Production Summary &amp; Supplier Memo</h2>
         <PrintButton />
       </div>
 
+      <WorkTabs types={workTypes(works)} active={work} path="/production/daily-sewing" keep={{ from, to }} />
+
       <form className="toolbar noprint">
+        {work && <input type="hidden" name="work" value={work} />}
         <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-          Sewing Supplier:
-          <select name="supplierId" defaultValue={supplierId}>
-            <option value="">All Sewing Suppliers</option>
+          Supplier:
+          <select name="supplierId" defaultValue={supplierId} key={work}>
+            <option value="">All Suppliers</option>
             {supOptions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
@@ -60,19 +73,19 @@ export default async function DailySewingPage({
           To <input type="date" name="to" defaultValue={to} />
         </label>
         <button className="btn secondary">Filter</button>
-        {(supplierId || from || to) && <Link href="/production/daily-sewing" className="btn danger">Reset</Link>}
+        {(supplierId || from || to) && <Link href={work ? `/production/daily-sewing?work=${encodeURIComponent(work)}` : "/production/daily-sewing"} className="btn danger">Reset</Link>}
       </form>
 
       <div className="invoice" style={{ maxWidth: "100%" }}>
         <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "2px solid var(--primary)", paddingBottom: 10, marginBottom: 14 }}>
           <div>
             {brand.logoUrl && <img src={brand.logoUrl} alt={brand.name} style={{ maxHeight: 56, maxWidth: 180, objectFit: "contain" }} />}
-            <h3 style={{ margin: "4px 0 0" }}>{brand.name} — Daily Sewing Memo</h3>
+            <h3 style={{ margin: "4px 0 0" }}>{brand.name} — {work ? `Daily ${work} Memo` : "Daily Production Summary"}</h3>
             {activeSup && <small><b>Supplier:</b> {activeSup.name} {activeSup.phone ? `(${activeSup.phone})` : ""}</small>}
           </div>
           <div style={{ textAlign: "right", fontSize: 13 }}>
             <b>Period:</b> {from || "Start"} to {to || "Today"}<br />
-            <b>Batches:</b> {batches.length}
+            <b>Entries:</b> {rows.length}
           </div>
         </div>
 
@@ -81,40 +94,43 @@ export default async function DailySewingPage({
             <tr>
               <th>Batch</th>
               <th>Date</th>
+              <th>Work</th>
               <th>SKU &amp; Item</th>
-              <th>Sewing Supplier</th>
+              <th>Supplier</th>
               <th>Qty</th>
-              <th>Unit Cost (৳)</th>
+              <th>Rate (৳)</th>
               <th>Total Bill (৳)</th>
               <th>Received</th>
               <th>Status</th>
             </tr>
           </thead>
           <tbody>
-            {batches.map((b) => (
-              <tr key={b.id}>
-                <td>#{b.id}</td>
-                <td>{b.date}</td>
-                <td><b>{b.sku}</b> {b.itemName ? `— ${b.itemName}` : ""}</td>
-                <td>{b.sewSupplierId ? supMap.get(b.sewSupplierId)?.name ?? "—" : "—"}</td>
-                <td>{fmt(b.qty)}</td>
-                <td>৳ {fmt(b.sewUnitCost)}</td>
-                <td><b>৳ {fmt(b.qty * b.sewUnitCost)}</b></td>
-                <td>{fmt(b.sewReceivedQty)} {b.sewReceivedDate ? `(${b.sewReceivedDate})` : ""}</td>
-                <td><span className={`badge ${b.sewStatus === "Done" ? "ok" : "warn"}`}>{b.sewStatus}</span></td>
+            {rows.map((r) => (
+              <tr key={r.key}>
+                <td>{r.batchId ? `#${r.batchId}` : "—"}</td>
+                <td>{r.date}</td>
+                <td>{r.type}</td>
+                <td><b>{r.sku}</b> {r.itemName ? `— ${r.itemName}` : ""}</td>
+                <td>{r.supplierId ? supMap.get(r.supplierId)?.name ?? "—" : "—"}</td>
+                <td>{fmt(r.qty)}</td>
+                <td>৳ {fmt(r.rate)}{r.stage === "print" ? ` × ${fmt(r.billQty)} fabric` : ""}</td>
+                <td><b>৳ {fmt(r.amount)}</b></td>
+                <td>{fmt(r.receivedQty)} {r.receivedDate ? `(${r.receivedDate})` : ""}</td>
+                <td><span className={`badge ${r.status === "Done" ? "ok" : "warn"}`}>{r.status}</span></td>
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={4} style={{ textAlign: "right" }}><b>Grand Total</b></td>
-              <td><b>{fmt(totalQty)}</b></td>
+              <td colSpan={5} style={{ textAlign: "right" }}><b>Grand Total</b></td>
+              {/* the same pieces appear once per work, so a quantity total only means something for one work */}
+              <td><b>{work ? fmt(totalQty) : ""}</b></td>
               <td />
               <td colSpan={3}><b>৳ {fmt(totalAmount)}</b></td>
             </tr>
           </tfoot>
         </table>
-        {batches.length === 0 && <p>No sewing batches match this filter.</p>}
+        {rows.length === 0 && <p>No work matches this filter.</p>}
 
         <div className="sig-row">
           <div className="sig-box"><div className="sig-space" /><div className="sig-line">AUTHORIZED SIGNATURE</div></div>

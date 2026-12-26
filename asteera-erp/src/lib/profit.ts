@@ -2,6 +2,8 @@ import { and, gte, inArray, lte, notInArray, asc, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getCostMap } from "./order-costs";
 import { courierSpend, notCsvCourierExpense } from "./courier-spend";
+import { getWorks } from "./production-works";
+import { STAGE_WORKS } from "./work-rows";
 
 /**
  * Profit of made-to-order goods: sold price − (fabric + print/sewing + actual courier cost + extra return cost + expenses).
@@ -60,6 +62,10 @@ export async function computeProfit(from: string, to: string): Promise<Profit> {
     db.select({ id: schema.expenses.id, date: schema.expenses.date, category: schema.expenses.category, purpose: schema.expenses.purpose, amount: schema.expenses.amount }).from(schema.expenses)
       .where(and(gte(schema.expenses.date, from), lte(schema.expenses.date, to), notCsvCourierExpense)).orderBy(asc(schema.expenses.date)),
   ]);
+
+  // Sewing and painting are already in each sold piece's cost; other works count as spending once done.
+  const otherWorks = (await getWorks()).filter((w) => w.status === "Done" && !STAGE_WORKS.includes(w.type) && w.date >= from && w.date <= to);
+  expenseRows.push(...otherWorks.map((w) => ({ id: -w.id, date: w.date, category: `${w.type} work`, purpose: w.sku, amount: w.qty * w.rate })));
 
   // Orders whose SKU text is empty fall back to their product lines.
   const noText = orders.filter((o) => !o.productSku.trim()).map((o) => o.id);

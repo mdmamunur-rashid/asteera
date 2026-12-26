@@ -2,25 +2,32 @@ import Link from "next/link";
 import { asc, desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import ProductionBatchFormClient from "@/components/ProductionBatchFormClient";
+import WorkTabs from "@/components/WorkTabs";
+import { getWorks } from "@/lib/production-works";
+import { workName, workRows, workTypes, type WorkRow } from "@/lib/work-rows";
 import { fmt, STAGE_STATUSES, today } from "@/lib/util";
-import { createBatch, deleteBatch, updateStage } from "./actions";
+import { createBatch, createWork, deleteBatch, deleteWork, updateStage, updateWork } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-function StageForm({ id, stage, status }: { id: number; stage: "print" | "sew"; status: string }) {
+function StatusForm({ row, work }: { row: WorkRow; work: string }) {
   return (
-    <form action={updateStage} className="toolbar" style={{ marginBottom: 0 }}>
-      <input type="hidden" name="id" value={id} /><input type="hidden" name="stage" value={stage} />
-      <select name="status" defaultValue={status}>{STAGE_STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
+    <form action={row.stage ? updateStage : updateWork} className="toolbar" style={{ marginBottom: 0 }}>
+      <input type="hidden" name="id" value={row.batchId ?? row.workId ?? 0} />
+      {row.stage && <input type="hidden" name="stage" value={row.stage} />}
+      <input type="hidden" name="work" value={work} />
+      <select name="status" defaultValue={row.status}>{STAGE_STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
       <button className="btn secondary">Set</button>
     </form>
   );
 }
 
-export default async function Production({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
-  const { error, ok } = await searchParams;
-  const [batches, sups, fabrics, items, refs] = await Promise.all([
+export default async function Production({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string; work?: string }> }) {
+  const { error, ok, work: rawWork = "" } = await searchParams;
+  const work = workName(rawWork);
+  const [batches, works, sups, fabrics, items, refs] = await Promise.all([
     db.select().from(schema.productionBatches).orderBy(desc(schema.productionBatches.id)).limit(200),
+    getWorks(),
     db.select().from(schema.suppliers),
     db.select().from(schema.fabrics),
     db.select({ sku: schema.items.sku, name: schema.items.name, size: schema.items.size }).from(schema.items).orderBy(asc(schema.items.sku)),
@@ -29,6 +36,8 @@ export default async function Production({ searchParams }: { searchParams: Promi
   const supName = (id: number | null) => sups.find((s) => s.id === id)?.name ?? "—";
   const printers = sups.filter((s) => s.type === "Printing");
   const sewers = sups.filter((s) => s.type === "Sewing");
+  const types = workTypes(works);
+  const rows = workRows(batches, works).filter((r) => !work || r.type === work);
 
   return (
     <>
@@ -38,7 +47,8 @@ export default async function Production({ searchParams }: { searchParams: Promi
       </div>
       {error && <div className="err">{error}</div>}
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
-      <details className="card" open>
+      <WorkTabs types={types} active={work} path="/production" />
+      <details className="card" open={!work}>
         <summary><b>+ New Batch (Auto-fills from SKU Fabric Reference)</b></summary>
         <ProductionBatchFormClient
           defaultDate={today()}
@@ -56,23 +66,46 @@ export default async function Production({ searchParams }: { searchParams: Promi
           createAction={createBatch}
         />
       </details>
-      <div className="card">
+      <details className="card" key={work} open={Boolean(work)}>
+        <summary><b>+ Add single work (custom or any new type)</b></summary>
+        <form action={createWork} className="form" style={{ marginTop: 12 }}>
+          <label>Work (pick or type a new one)
+            <input name="type" list="work-types" required defaultValue={work || "Custom"} maxLength={40} />
+            <datalist id="work-types">{types.map((t) => <option key={t} value={t} />)}</datalist>
+          </label>
+          <label>Date<input type="date" name="date" defaultValue={today()} /></label>
+          <label>SKU / work detail
+            <input name="sku" list="work-skus" required maxLength={60} />
+            <datalist id="work-skus">{items.map((i) => <option key={`${i.sku}-${i.size}`} value={i.sku}>{i.name}</option>)}</datalist>
+          </label>
+          <label>Qty<input type="number" step="any" name="qty" required /></label>
+          <label>Rate / unit (৳)<input type="number" step="any" name="rate" defaultValue={0} /></label>
+          <label>Supplier
+            <select name="supplierId"><option value="">—</option>{sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          </label>
+          <button className="btn">Add work</button>
+        </form>
+      </details>
+      <div className="card" style={{ overflowX: "auto" }}>
         <table>
-          <thead><tr><th>#</th><th>Date</th><th>SKU</th><th>Qty</th><th>Fabric used</th><th>Printing</th><th>Sewing</th><th>Actions</th></tr></thead>
-          <tbody>{batches.map((b) => (
-            <tr key={b.id}>
-              <td>{b.id}</td><td>{b.date}</td><td>{b.sku}<br /><small>{b.itemName}</small></td><td>{fmt(b.qty)}</td><td>{fmt(b.qty * b.fabricPerUnit)}</td>
-              <td><span className={`badge ${b.printStatus === "Done" ? "ok" : ""}`}>{b.printStatus}</span> <small>{supName(b.printSupplierId)}</small><StageForm id={b.id} stage="print" status={b.printStatus} /></td>
-              <td><span className={`badge ${b.sewStatus === "Done" ? "ok" : ""}`}>{b.sewStatus}</span> <small>{supName(b.sewSupplierId)}</small><StageForm id={b.id} stage="sew" status={b.sewStatus} /></td>
+          <thead><tr><th>Batch</th><th>Date</th><th>Work</th><th>SKU</th><th>Qty</th><th>Supplier</th><th>Rate × Qty</th><th>Bill (৳)</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr key={r.key}>
+              <td>{r.batchId ? `#${r.batchId}` : "—"}</td><td>{r.date}</td><td><b>{r.type}</b></td>
+              <td>{r.sku}<br /><small>{r.itemName}</small></td><td>{fmt(r.qty)}</td><td>{supName(r.supplierId)}</td>
+              <td>{fmt(r.rate)} × {fmt(r.billQty)}{r.stage === "print" ? " fabric" : ""}</td><td>{fmt(r.amount)}</td>
+              <td><span className={`badge ${r.status === "Done" ? "ok" : ""}`}>{r.status}</span><StatusForm row={r} work={work} /></td>
               <td>
-                <form action={deleteBatch} style={{ margin: 0 }}>
-                  <input type="hidden" name="id" value={b.id} />
-                  <button className="link">Delete</button>
+                <form action={r.stage ? deleteBatch : deleteWork} style={{ margin: 0 }}>
+                  <input type="hidden" name="id" value={r.batchId ?? r.workId ?? 0} />
+                  <input type="hidden" name="work" value={work} />
+                  <button className="link">{r.stage ? "Delete batch" : "Delete"}</button>
                 </form>
               </td>
             </tr>
           ))}</tbody>
         </table>
+        {rows.length === 0 && <p>No {work.toLowerCase() || "production"} work yet.</p>}
       </div>
     </>
   );

@@ -3,6 +3,7 @@ import { eq, inArray, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
+import { getWorks } from "@/lib/production-works";
 import { requireSession } from "@/lib/auth";
 import { str } from "@/lib/util";
 
@@ -49,6 +50,7 @@ export async function deleteSupplier(f: FormData) {
   const id = Number(f.get("id"));
   if (!id) redirect("/suppliers");
 
+  const works = await getWorks();
   const [po, led, prod] = await Promise.all([
     db.select({ id: schema.purchaseOrders.id }).from(schema.purchaseOrders).where(eq(schema.purchaseOrders.supplierId, id)).limit(1),
     db.select({ id: schema.ledgerEntries.id }).from(schema.ledgerEntries).where(eq(schema.ledgerEntries.supplierId, id)).limit(1),
@@ -56,7 +58,7 @@ export async function deleteSupplier(f: FormData) {
       .where(or(eq(schema.productionBatches.printSupplierId, id), eq(schema.productionBatches.sewSupplierId, id))).limit(1),
   ]);
 
-  if (po.length > 0 || led.length > 0 || prod.length > 0) {
+  if (po.length > 0 || led.length > 0 || prod.length > 0 || works.some((w) => w.supplierId === id)) {
     redirect("/suppliers?error=Supplier+has+purchase%2C+ledger%2C+or+production+history+and+can%27t+be+deleted");
   }
 
@@ -86,6 +88,7 @@ export async function cleanInvalidSuppliers() {
     if (r.s) usedIds.add(r.s);
   }
   for (const r of fabs) if (r.sid) usedIds.add(r.sid);
+  for (const w of await getWorks()) if (w.supplierId) usedIds.add(w.supplierId);
 
   const deletableIds = numericOnly.map((s) => s.id).filter((id) => !usedIds.has(id));
   if (deletableIds.length > 0) {

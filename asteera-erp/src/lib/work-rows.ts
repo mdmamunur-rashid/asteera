@@ -1,0 +1,58 @@
+/** One row per piece of work (sewing, painting, or any custom work), from production batches and standalone work entries. */
+export const STAGE_WORKS = ["Sewing", "Painting"];
+const DEFAULT_WORKS = [...STAGE_WORKS, "Custom"];
+
+export type Work = {
+  id: number; date: string; type: string; sku: string; itemName: string; supplierId: number | null;
+  qty: number; rate: number; status: string; receivedQty: number; receivedDate: string | null;
+};
+
+type Batch = {
+  id: number; date: string; sku: string; itemName: string; qty: number; fabricPerUnit: number;
+  printSupplierId: number | null; printRate: number; printStatus: string; printReceivedQty: number; printReceivedDate: string | null;
+  sewSupplierId: number | null; sewUnitCost: number; sewStatus: string; sewReceivedQty: number; sewReceivedDate: string | null;
+};
+
+export type WorkRow = {
+  key: string; type: string; date: string; batchId: number | null; workId: number | null; stage: "print" | "sew" | null;
+  sku: string; itemName: string; supplierId: number | null; qty: number;
+  /** What the rate is multiplied by: pieces, except painting of a batch, which is billed per fabric unit. */
+  billQty: number; rate: number; amount: number; status: string; receivedQty: number; receivedDate: string | null;
+};
+
+/** "printing", " SEWING " -> "Painting", "Sewing"; custom names keep one spelling. */
+export function workName(raw: string): string {
+  const t = raw.trim().replace(/\s+/g, " ").toLowerCase();
+  if (!t) return "";
+  if (t === "printing" || t === "print") return "Painting";
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+export function workTypes(works: Work[]): string[] {
+  return [...new Set([...DEFAULT_WORKS, ...works.map((w) => w.type)])];
+}
+
+export function workRows(batches: Batch[], works: Work[]): WorkRow[] {
+  const rows: WorkRow[] = [];
+  for (const b of batches) {
+    const sew = Boolean(b.sewSupplierId) || b.sewStatus !== "Not Started";
+    const paint = Boolean(b.printSupplierId) || b.printStatus !== "Not Started";
+    const neither = !sew && !paint; // nothing assigned yet: list both so the batch never disappears
+    const base = { date: b.date, batchId: b.id, workId: null, sku: b.sku, itemName: b.itemName, qty: b.qty };
+    if (sew || neither) {
+      rows.push({ ...base, key: `s${b.id}`, type: "Sewing", stage: "sew", supplierId: b.sewSupplierId, billQty: b.qty, rate: b.sewUnitCost,
+        amount: b.qty * b.sewUnitCost, status: b.sewStatus, receivedQty: b.sewReceivedQty, receivedDate: b.sewReceivedDate });
+    }
+    if (paint || neither) {
+      const fabric = b.qty * b.fabricPerUnit;
+      rows.push({ ...base, key: `p${b.id}`, type: "Painting", stage: "print", supplierId: b.printSupplierId, billQty: fabric, rate: b.printRate,
+        amount: fabric * b.printRate, status: b.printStatus, receivedQty: b.printReceivedQty, receivedDate: b.printReceivedDate });
+    }
+  }
+  for (const w of works) {
+    rows.push({ key: `w${w.id}`, type: w.type, date: w.date, batchId: null, workId: w.id, stage: null, sku: w.sku, itemName: w.itemName,
+      supplierId: w.supplierId, qty: w.qty, billQty: w.qty, rate: w.rate, amount: w.qty * w.rate, status: w.status,
+      receivedQty: w.receivedQty, receivedDate: w.receivedDate });
+  }
+  return rows.sort((a, b) => b.date.localeCompare(a.date) || (b.batchId ?? b.workId ?? 0) - (a.batchId ?? a.workId ?? 0));
+}

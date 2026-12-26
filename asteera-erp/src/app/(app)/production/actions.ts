@@ -5,6 +5,61 @@ import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { num, STAGE_STATUSES, str, today } from "@/lib/util";
+import { ensureWorksTable } from "@/lib/production-works";
+import { workName } from "@/lib/work-rows";
+import { sql } from "drizzle-orm";
+
+/** Back to the production log, staying on the work filter the user was on. */
+const logUrl = (work: string) => (work ? `/production?work=${encodeURIComponent(work)}` : "/production");
+
+export async function createWork(f: FormData) {
+  await requireSession();
+  const type = workName(str(f, "type")).slice(0, 40), sku = str(f, "sku").slice(0, 60), qty = num(f, "qty");
+  if (!type || !sku || qty <= 0) redirect("/production?error=Work%2C+SKU+and+quantity+required");
+  const [item] = await db.select().from(schema.items).where(eq(schema.items.sku, sku)).limit(1);
+  await ensureWorksTable();
+  await db.execute(sql`INSERT INTO production_works (date, work_type, sku, item_name, supplier_id, qty, rate)
+    VALUES (${str(f, "date") || today()}, ${type}, ${sku}, ${item?.name ?? ""}, ${Number(f.get("supplierId")) || null}, ${qty}, ${num(f, "rate")})`);
+  revalidatePath("/production");
+  revalidatePath("/production/daily-sewing");
+  redirect(logUrl(type));
+}
+
+/** Status of a single work; "Done" writes the supplier's bill (amount paid preserved). */
+export async function updateWork(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id")), status = str(f, "status");
+  if (!STAGE_STATUSES.includes(status)) redirect("/production?error=Invalid+status");
+  await ensureWorksTable();
+  const done = status === "Done";
+  const [w] = Array.from(await db.execute(sql`UPDATE production_works
+    SET status = ${status}, received_qty = CASE WHEN ${done}::boolean THEN qty ELSE 0 END, received_date = ${done ? today() : null}::date
+    WHERE id = ${id}
+    RETURNING date::text AS date, work_type, sku, supplier_id, qty, rate`)) as Record<string, unknown>[];
+  if (!w) redirect("/production?error=Work+not+found");
+  if (done && w.supplier_id) {
+    const qty = Number(w.qty), rate = Number(w.rate);
+    await upsertLedger(`PRD-W-${id}`, String(w.date), Number(w.supplier_id), String(w.sku), `${w.work_type} work #${id}`, qty, rate, qty * rate);
+  }
+  revalidatePath("/production");
+  revalidatePath("/production/daily-sewing");
+  revalidatePath("/ledger");
+  redirect(logUrl(str(f, "work")));
+}
+
+export async function deleteWork(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  if (id > 0) {
+    await ensureWorksTable();
+    await db.execute(sql`DELETE FROM production_works WHERE id = ${id}`);
+    await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, `PRD-W-${id}`));
+  }
+  revalidatePath("/production");
+  revalidatePath("/production/daily-sewing");
+  revalidatePath("/ledger");
+  redirect(logUrl(str(f, "work")));
+}
 
 export async function createBatch(f: FormData) {
   await requireSession();
@@ -39,7 +94,7 @@ export async function updateStage(f: FormData) {
     }).where(eq(schema.productionBatches.id, id));
     if (status === "Done" && b.printSupplierId) {
       const totalFabric = b.qty * b.fabricPerUnit, due = totalFabric * b.printRate;
-      await upsertLedger(`PRD-P-${id}`, b.date || today(), b.printSupplierId, b.sku, `Printing batch #${id}`, totalFabric, b.printRate, due);
+      await upsertLedger(`PRD-P-${id}`, b.date || today(), b.printSupplierId, b.sku, `Painting batch #${id}`, totalFabric, b.printRate, due);
     }
   } else {
     await db.update(schema.productionBatches).set({
@@ -52,7 +107,7 @@ export async function updateStage(f: FormData) {
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");
   revalidatePath("/ledger");
-  redirect("/production");
+  redirect(logUrl(str(f, "work")));
 }
 
 async function upsertLedger(ref: string, date: string, supplierId: number, sku: string, description: string, qty: number, unitCost: number, totalDue: number) {

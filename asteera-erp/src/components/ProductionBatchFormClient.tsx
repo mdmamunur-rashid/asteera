@@ -87,10 +87,10 @@ export default function ProductionBatchFormClient({
       <label>Fabric per unit (Goj)
         <input type="number" step="any" name="fabricPerUnit" value={fabricPerUnit} onChange={(e) => setFabricPerUnit(Number(e.target.value) || 0)} />
       </label>
-      <label>Print supplier
+      <label>Painting supplier
         <select name="printSupplierId"><option value="">—</option>{printers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
       </label>
-      <label>Print rate / fabric unit
+      <label>Painting rate / fabric unit
         <input type="number" step="any" name="printRate" value={printRate} onChange={(e) => setPrintRate(Number(e.target.value) || 0)} />
       </label>
       <label>Sewing supplier

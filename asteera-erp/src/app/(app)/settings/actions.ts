@@ -2,7 +2,9 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { ensureWorksTable } from "@/lib/production-works";
 import { canAccess, requireSession } from "@/lib/auth";
 import { normalizeLogoUrl, setSetting } from "@/lib/settings";
 import { syncFromGoogleSheets } from "@/lib/sheets-sync";
@@ -111,7 +113,9 @@ export async function resetStockLedgerSuppliers(f: FormData) {
   if (str(f, "confirm") !== "RESET STOCK AND LEDGER") {
     redirect("/settings?error=Confirmation+text+did+not+match.+No+data+was+deleted.");
   }
+  await ensureWorksTable();
   await db.transaction(async (tx) => {
+    await tx.execute(sql`DELETE FROM production_works`);
     await tx.delete(schema.purchaseLines);
     await tx.delete(schema.purchaseOrders);
     await tx.delete(schema.fabricPurchases);
