@@ -107,10 +107,11 @@ export async function estimateDeliveryFees(limit = 100, onlyIds?: number[]): Pro
     if (!res.ok) { failed++; sample ||= res.message; }
     else {
       const d = (res.json.data ?? {}) as Record<string, unknown>;
-      const fee = Number(d.final_price ?? d.price ?? 0);
+      const discount = (Number(d.discount) || 0) + (Number(d.promo_discount) || 0);
+      const fee = Number(d.price ?? 0) || (Number(d.final_price ?? 0) || 0) + discount; // the fee BEFORE discount
       if (fee > 0) {
+        await savePathaoDiscount(r.id, discount);
         if (needsFee(r.id)) await saveOrderCosts([{ id: r.id, deliveryFee: fee, feeEstimated: true }]);
-        await savePathaoDiscount(r.id, (Number(d.discount) || 0) + (Number(d.promo_discount) || 0));
         filled++;
       }
       else { failed++; sample ||= "Pathao price response had no price"; }

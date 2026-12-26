@@ -130,14 +130,15 @@ export async function applyCourierSettlement(f: FormData) {
 
   // Courier charges per order, from the CSV: total (Final_Fee) -> Courier Cost; delivery / COD split when the CSV has them.
   try {
+    // Discounts first: the courier's own total (Final_Fee) saved below then has the last word on the cost.
+    for (const r of valid) if (Number(r.deliveryFee) > 0) await savePathaoDiscount(Number(r.orderId), Number(r.discount) || 0);
     await saveOrderCosts(valid.map((r) => ({
       id: Number(r.orderId),
       ...(Number(r.fee) > 0 ? { courier: Number(r.fee), actualCost: true } : {}),
-      ...(Number(r.deliveryFee) > 0 ? { deliveryFee: Math.max(0, Number(r.deliveryFee) - (Number(r.discount) || 0)), feeEstimated: false } : {}),
+      ...(Number(r.deliveryFee) > 0 ? { deliveryFee: Number(r.deliveryFee), feeEstimated: false } : {}),
       ...(Number(r.codFee) > 0 ? { codCharge: Number(r.codFee) } : {}),
     })).filter((x) => x.courier !== undefined || x.deliveryFee !== undefined || x.codCharge !== undefined));
     for (const r of valid) {
-      if (Number(r.deliveryFee) > 0) await savePathaoDiscount(Number(r.orderId), Number(r.discount) || 0);
       if ((r.nextStatus === "Returned" || r.nextStatus === "Partial Delivery") && Number(r.fee) > 0) await saveReturnCourierCost(Number(r.orderId), Number(r.fee));
     }
   } catch { /* cost columns must never block the settlement */ }

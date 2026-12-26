@@ -10,7 +10,7 @@ import { db } from "@/db";
  *  - cod_charge          Cash-on-delivery fee = amount collected × Pathao's cod_percentage. Recalculated on every webhook.
  *  - courier_cost        What you actually owe / were billed (typed by hand in the order sheet).
  *  - return_courier_cost Courier cost of a Returned / Partial Delivery order (typed on the Returns page).
- *  - pathao_discount     Discount + promo discount from Pathao's price plan. Already taken off delivery_fee. NULL = not asked yet.
+ *  - pathao_discount     Discount + promo discount from Pathao's price plan. delivery_fee is the fee BEFORE it. NULL = not asked yet.
  */
 let ensured: Promise<void> | null = null;
 function ensureTable(): Promise<void> {
@@ -25,6 +25,16 @@ function ensureTable(): Promise<void> {
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS fee_estimated SMALLINT NOT NULL DEFAULT 0`);
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS cod_checked_at BIGINT NOT NULL DEFAULT 0`);
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS pathao_discount NUMERIC(12,2)`);
+    // Once (the settings row is the marker, in the same statement): delivery_fee now means the fee BEFORE discount.
+    // Estimates were saved after discount, so the discount is added back; their cost already matches. Other costs that
+    // the ERP worked out as fee + COD now take the discount off, except parcels the courier has already paid out.
+    await db.execute(sql`WITH marker AS (INSERT INTO settings (k, v) VALUES ('order_costs_gross_v1', 'done') ON CONFLICT (k) DO NOTHING RETURNING k)
+      UPDATE order_costs c SET
+        delivery_fee = CASE WHEN c.fee_estimated = 1 THEN c.delivery_fee + c.pathao_discount ELSE c.delivery_fee END,
+        courier_cost = CASE WHEN c.fee_estimated <> 1 AND c.courier_cost = c.delivery_fee + c.cod_charge
+          AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.id = c.order_id AND o.courier_paid > 0)
+          THEN GREATEST(c.delivery_fee - c.pathao_discount, 0) + c.cod_charge ELSE c.courier_cost END
+      WHERE c.pathao_discount > 0 AND c.delivery_fee > 0 AND EXISTS (SELECT 1 FROM marker)`);
   })().catch((e) => { ensured = null; throw e; });
   return ensured;
 }
@@ -60,7 +70,7 @@ async function feeParts(id: number): Promise<{ fee: number; cod: number; cost: n
 /** Sets the courier cost of orders that have a delivery fee but no cost yet. */
 export async function fillCourierCosts(): Promise<void> {
   await ensureTable();
-  await db.execute(sql`UPDATE order_costs SET courier_cost = delivery_fee + cod_charge WHERE courier_cost = 0 AND delivery_fee > 0`);
+  await db.execute(sql`UPDATE order_costs SET courier_cost = GREATEST(delivery_fee - COALESCE(pathao_discount, 0), 0) + cod_charge WHERE courier_cost = 0 AND delivery_fee > 0`);
 }
 
 /** Upserts only the fields that are provided. */
@@ -68,7 +78,7 @@ export async function saveOrderCosts(items: { id: number; courier?: number; deli
   if (items.length === 0) return;
   await ensureTable();
   for (const it of items) {
-    // Courier cost = Pathao delivery fee + COD charge, unless this save carries the courier's real total (payment CSV).
+    // Courier cost = Pathao delivery fee - discount + COD charge (as on Pathao's invoice), unless this save carries the courier's real total (payment CSV).
     const derive = !it.actualCost && (it.deliveryFee !== undefined || it.codCharge !== undefined);
     const before = derive ? await feeParts(it.id) : null;
     if (it.courier !== undefined) {
@@ -89,7 +99,7 @@ export async function saveOrderCosts(items: { id: number; courier?: number; deli
       // Only when a part actually changed (or no cost is set), so a hand-typed or CSV cost survives ordinary re-saves.
       const after = await feeParts(it.id);
       if (after.fee > 0 && (after.fee !== before.fee || after.cod !== before.cod || after.cost === 0)) {
-        await db.execute(sql`UPDATE order_costs SET courier_cost = delivery_fee + cod_charge WHERE order_id = ${it.id}`);
+        await db.execute(sql`UPDATE order_costs SET courier_cost = GREATEST(delivery_fee - COALESCE(pathao_discount, 0), 0) + cod_charge WHERE order_id = ${it.id}`);
       }
     }
   }
@@ -113,7 +123,9 @@ export async function markCodChecked(orderId: number): Promise<void> {
 
 export async function savePathaoDiscount(orderId: number, discount: number): Promise<void> {
   await ensureTable();
-  await db.execute(sql`INSERT INTO order_costs (order_id, pathao_discount) VALUES (${orderId}, ${n(discount)}) ON CONFLICT (order_id) DO UPDATE SET pathao_discount = EXCLUDED.pathao_discount`);
+  await db.execute(sql`INSERT INTO order_costs (order_id, pathao_discount) VALUES (${orderId}, ${n(discount)}) ON CONFLICT (order_id) DO UPDATE SET pathao_discount = EXCLUDED.pathao_discount,
+    courier_cost = CASE WHEN order_costs.delivery_fee > 0 AND order_costs.pathao_discount IS DISTINCT FROM EXCLUDED.pathao_discount
+      THEN GREATEST(order_costs.delivery_fee - EXCLUDED.pathao_discount, 0) + order_costs.cod_charge ELSE order_costs.courier_cost END`);
 }
 
 /** Kept for callers that only set the courier cost. */

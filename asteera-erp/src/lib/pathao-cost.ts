@@ -3,22 +3,27 @@ import { db, schema } from "@/db";
 import { getBrandByName } from "./settings";
 import { pathaoRequest } from "./integrations";
 import { getOrderLoc } from "./pathao-loc";
+import { guessOrderLoc } from "./pathao-guess-loc";
 import { getCodCheckedMap, getCostMap, markCodChecked, saveOrderCosts } from "./order-costs";
 
-// Pathao's COD percentage belongs to the merchant's price plan, not to the parcel: cache it per page.
+// Pathao's COD percentage depends on the delivery zone (their invoices show 0.5% inside Dhaka, 1% elsewhere): cache per page and zone.
 const pctCache = new Map<string, { pct: number; exp: number }>();
 const PCT_TTL = 6 * 3600 * 1000;
 
 /** cod_percentage from Pathao's price-plan API (0.01 = 1%). null when it cannot be fetched. */
 export async function getCodPercentage(pageName: string, orderId?: number): Promise<number | null> {
   const brand = await getBrandByName(pageName);
-  const key = brand.name;
-  const hit = pctCache.get(key);
-  if (hit && hit.exp > Date.now()) return hit.pct;
-
   let cityId = 0, zoneId = 0;
   const loc = orderId ? await getOrderLoc(orderId).catch(() => null) : null;
   if (loc) { cityId = loc.cityId; zoneId = loc.zoneId; }
+  else if (orderId) {
+    const [o] = await db.select({ district: schema.orders.district, address: schema.orders.address }).from(schema.orders).where(eq(schema.orders.id, orderId)).limit(1);
+    const g = o ? await guessOrderLoc(pageName, o.district, o.address).catch(() => null) : null;
+    if (g) { cityId = g.cityId; zoneId = g.zoneId; }
+  }
+  const key = `${brand.name}|${cityId}|${zoneId}`;
+  const hit = pctCache.get(key);
+  if (hit && hit.exp > Date.now()) return hit.pct;
   type Rows = { data?: { data?: { city_id?: number; zone_id?: number }[] } };
   if (!cityId || !zoneId) {
     const cities = await pathaoRequest(pageName, "GET", "/aladdin/api/v1/city-list");
@@ -92,4 +97,28 @@ export async function recalcCodCharge(orderId: number, event: string, collectedA
   } catch {
     /* cost tracking must never break a webhook */
   }
+}
+
+/**
+ * One-off: COD charges saved before the rate followed the zone. Only values the ERP itself calculated (0.5% or 1% of
+ * the amount to collect) on orders not yet paid out by the courier are changed.
+ */
+export async function recheckCodByZone(): Promise<{ changed: number; failed: number }> {
+  const rows = await db.select({ id: schema.orders.id, pageName: schema.orders.pageName, total: schema.orders.total, paid: schema.orders.paid, status: schema.orders.status, courierPaid: schema.orders.courierPaid })
+    .from(schema.orders).where(eq(schema.orders.courier, "Pathao"));
+  const costs = await getCostMap();
+  let changed = 0, failed = 0;
+  for (const o of rows) {
+    const cur = costs.get(o.id)?.codCharge ?? 0;
+    const basis = Math.max(0, o.total - o.paid);
+    if (cur <= 0 || basis <= 0 || Number(o.courierPaid) > 0 || o.status === "Returned" || o.status === "Cancelled") continue;
+    if (![0.005, 0.01].some((p) => Math.abs(cur - basis * p) < 0.02)) continue;
+    const pct = await getCodPercentage(o.pageName, o.id).catch(() => null);
+    if (pct === null) { failed++; continue; }
+    const next = Math.round(basis * pct * 100) / 100;
+    if (Math.abs(next - cur) < 0.01) continue;
+    await saveOrderCosts([{ id: o.id, codCharge: next }]);
+    changed++;
+  }
+  return { changed, failed };
 }

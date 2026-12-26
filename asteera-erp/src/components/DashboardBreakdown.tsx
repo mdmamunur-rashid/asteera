@@ -29,11 +29,11 @@ function totals(orders: PathaoOrder[], costs: Map<number, OrderCost>) {
     t.parcels++;
     if (c.feeEstimated) t.estimated++;
     const discount = c.deliveryFee > 0 ? c.discount : 0;
-    t.gross += c.deliveryFee + discount;
+    t.gross += c.deliveryFee;
     t.discount += discount;
-    t.fee += c.deliveryFee;
+    t.fee += c.deliveryFee - discount;
     t.cod += c.codCharge;
-    t.other += cost - c.deliveryFee - c.codCharge;
+    t.other += cost - (c.deliveryFee - discount) - c.codCharge;
     t.cost += cost;
   }
   return t;

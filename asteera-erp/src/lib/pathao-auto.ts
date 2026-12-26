@@ -1,4 +1,5 @@
 import { estimateDeliveryFees, syncAllPathao } from "./pathao-sync";
+import { recheckCodByZone } from "./pathao-cost";
 import { getSettingsMap, setSetting } from "./settings";
 import { WEBHOOK_LOG_KEY, parseWebhookLog } from "./pathao-webhook";
 
@@ -20,6 +21,16 @@ async function note(event: string, result: string) {
 async function run() {
   if (running) return;
   running = true;
+  try {
+    if (!(await getSettingsMap()).cod_zone_recheck_v1) {
+      const r = await recheckCodByZone();
+      // Marked done only when every order could be checked; otherwise the next run tries again.
+      if (r.failed === 0) await setSetting("cod_zone_recheck_v1", new Date().toISOString());
+      await note("cod-recheck", `${r.changed} COD charges corrected to the zone's rate${r.failed ? `, ${r.failed} could not be checked` : ""}`);
+    }
+  } catch (e) {
+    console.error("COD recheck failed", e);
+  }
   try {
     const r = await syncAllPathao(2000);
     console.log(`Pathao auto sync: checked ${r.checked}, updated ${r.changed}, failed ${r.failed}`);
