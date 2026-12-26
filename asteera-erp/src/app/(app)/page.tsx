@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
+import { PathaoBreakdown, ProfitBreakdown, StockBreakdown } from "@/components/DashboardBreakdown";
 import { canAccess, getDefaultLandingRoute, getSession, resolvePermissions } from "@/lib/auth";
 import { getStockMap } from "@/lib/queries";
 import { getDefaultBrand } from "@/lib/settings";
@@ -146,6 +147,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     : returnedOrdersToday.map((r) => ({ id: r.id, cost: Number(r.returnCost) }));
   totalReturnCost = dayReturns.reduce((s, r) => s + courierSpend(costs.get(r.id), r.cost).returnExtra, 0);
 
+  const pathaoMonth = await db
+    .select({ id: schema.orders.id, date: schema.orders.date, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid })
+    .from(schema.orders)
+    .where(sql`TO_CHAR(${schema.orders.date}, 'YYYY-MM') = ${month} AND ${schema.orders.courier} = 'Pathao' AND ${schema.orders.status} NOT IN ('Cancelled','New')`);
+  const stockLines = items.map((i) => ({
+    id: i.id, sku: i.sku, name: i.name, size: i.size, price: i.purchasePrice,
+    purchased: stock.get(i.id)?.purchased ?? 0, sold: stock.get(i.id)?.sold ?? 0, remaining: stock.get(i.id)?.remaining ?? 0,
+  }));
+
   const productRows = Array.from(prodMap.values()).sort((a, b) => b.salesAmt - a.salesAmt);
   const totalDaySales = productRows.reduce((s, r) => s + r.salesAmt, 0);
   const totalDayCost = productRows.reduce((s, r) => s + r.costAmt, 0);
@@ -163,6 +173,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div className="stat c-amber"><b>৳ {fmt(poOwed)}</b><span>Owed on purchase orders</span></div>
         <div className="stat c-violet"><b>৳ {fmt(ledgerRow[0].due)}</b><span>Owed to production suppliers</span></div>
       </div>
+
+      <PathaoBreakdown day={pathaoMonth.filter((o) => o.date === reportDate)} month={pathaoMonth} dayLabel={reportDate} monthLabel={month} costs={costs} />
 
       {/* Daily Product-Wise Profit / Loss Report (Printable) */}
       <div className="card">
@@ -191,6 +203,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <span>Net {netProfitLoss >= 0 ? "Profit" : "Loss"}</span>
           </div>
         </div>
+
+        <ProfitBreakdown sales={totalDaySales} cogs={totalDayCost} courier={totalDayCourier} returns={totalReturnCost} expenses={totalDayExpenses} />
 
         <table className="invoice-table">
           <thead>
@@ -246,6 +260,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </table>
         {productRows.length === 0 && <p style={{ color: "var(--muted)" }}>No product sales or returns recorded on {reportDate}.</p>}
       </div>
+
+      <StockBreakdown lines={stockLines} />
 
       <div className="card noprint">
         <h3>Orders by status</h3>
