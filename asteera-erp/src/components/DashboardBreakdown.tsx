@@ -109,28 +109,27 @@ export function StockBreakdown({ lines }: { lines: StockLine[] }) {
   const value = (l: StockLine) => l.remaining * l.price;
   const plus = lines.filter((l) => l.remaining > 0).reduce((s, l) => s + value(l), 0);
   const short = lines.filter((l) => l.remaining < 0).sort((a, b) => value(a) - value(b));
-  const minus = short.reduce((s, l) => s + value(l), 0);
   return (
     <div className="card noprint">
       <h3 style={{ marginTop: 0, color: "var(--teal)" }}>Stock value calculation</h3>
       <table style={{ maxWidth: 420 }}>
         <tbody>
-          <tr><td>Items in stock (remaining × purchase price)</td><td style={right}>{money(plus)}</td></tr>
-          <tr><td>− Items sold beyond recorded purchases ({short.length})</td><td style={right}>{money(minus)}</td></tr>
-          <tr style={{ fontWeight: 700, background: "#f1f5f9" }}><td>= Stock value</td><td style={right}>{money(plus + minus)}</td></tr>
+          <tr><td>Items with stock</td><td style={right}>{lines.filter((l) => l.remaining > 0).length}</td></tr>
+          <tr><td>Pieces in stock</td><td style={right}>{fmt(lines.reduce((s, l) => s + Math.max(0, l.remaining), 0))}</td></tr>
+          <tr style={{ fontWeight: 700, background: "#f1f5f9" }}><td>Stock value (pieces × purchase price)</td><td style={right}>{money(plus)}</td></tr>
         </tbody>
       </table>
       {short.length > 0 && (
         <details style={{ marginTop: 10 }}>
-          <summary style={{ cursor: "pointer", fontWeight: 700 }}>Items below zero ({short.length}) — enter their purchases</summary>
+          <summary style={{ cursor: "pointer", fontWeight: 700 }}>Not counted: items below zero ({short.length}) — enter their purchases</summary>
           <table style={{ marginTop: 8 }}>
-            <thead><tr><th>SKU</th><th>Product</th><th style={right}>Purchased</th><th style={right}>Sold</th><th style={right}>Remaining</th><th style={right}>Price</th><th style={right}>Value</th></tr></thead>
+            <thead><tr><th>SKU</th><th>Product</th><th style={right}>Purchased</th><th style={right}>Sold</th><th style={right}>Remaining</th><th style={right}>Price</th></tr></thead>
             <tbody>
               {short.map((l) => (
                 <tr key={l.id}>
                   <td>{l.sku}</td><td>{l.name}{l.size ? ` (${l.size})` : ""}</td>
                   <td style={right}>{fmt(l.purchased)}</td><td style={right}>{fmt(l.sold)}</td><td style={right}>{fmt(l.remaining)}</td>
-                  <td style={right}>{money(l.price)}</td><td style={right}>{money(value(l))}</td>
+                  <td style={right}>{money(l.price)}</td>
                 </tr>
               ))}
             </tbody>

@@ -61,7 +61,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   ]);
 
   const itemMap = new Map(items.map((i) => [i.id, i]));
-  const stockValue = items.reduce((s, i) => s + (stock.get(i.id)?.remaining ?? 0) * i.purchasePrice, 0);
+  const stockValue = items.reduce((s, i) => s + Math.max(0, stock.get(i.id)?.remaining ?? 0) * i.purchasePrice, 0); // only what is on the shelf
   const low = items.filter((i) => (stock.get(i.id)?.remaining ?? 0) <= i.reorderLevel);
   const poOwed = Number(poRow[0].cost) - Number(poPaid[0].p);
 
@@ -195,7 +195,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <Kpi label="Expenses this month" value={taka(Number(expRow[0].t))} />
       </div>
       <div className="dash-kpis noprint">
-        <Kpi label="Stock value (at cost)" value={taka(stockValue)} tone={stockValue < 0 ? "bad" : undefined} hint={shortStock > 0 ? `${shortStock} item(s) below zero` : undefined} />
+        <Kpi label="Stock value (at cost)" value={taka(stockValue)} hint={shortStock > 0 ? `${shortStock} item(s) below zero, not counted` : undefined} />
         <Kpi label="Owed on purchase orders" value={taka(poOwed)} />
         <Kpi label="Owed to production suppliers" value={taka(Number(ledgerRow[0].due))} />
       </div>
