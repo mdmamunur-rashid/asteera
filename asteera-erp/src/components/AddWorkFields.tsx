@@ -19,6 +19,7 @@ export default function AddWorkFields({ work, types, settings, skuRates, skus, s
   const price = unitPrice(type, skuRates[sku.trim().toLowerCase()], use.rate);
   const pieces = Number(qty) || 0;
   const total = pieces * price.perPiece * price.rate;
+  const fabricPerPiece = skuRates[sku.trim().toLowerCase()]?.fabricPerUnit ?? 0;
   const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
   return (
     <>
@@ -31,12 +32,14 @@ export default function AddWorkFields({ work, types, settings, skuRates, skus, s
         <datalist id="work-skus">{skus.map((i) => <option key={i.key} value={i.sku}>{i.name}</option>)}</datalist>
       </label>
       <label>Qty<input type="number" step="any" name="qty" required value={qty} onChange={(e) => setQty(e.target.value)} /></label>
-      <label>Rate / unit (goj)
-        <input value={price.rate} readOnly tabIndex={-1} style={{ background: "#f1f5f9", color: "var(--muted)" }} />
+      <label>Needed fabric (goj)
+        <input value={money(pieces * fabricPerPiece)} readOnly tabIndex={-1} style={{ background: "#f1f5f9" }} />
+        {fabricPerPiece > 0 && pieces > 0 && <small>{money(pieces)} × {money(fabricPerPiece)} goj per piece</small>}
+        {fabricPerPiece <= 0 && sku && <small style={{ color: "#b91c1c" }}>No fabric per unit for this SKU in SKU Fabric Need</small>}
       </label>
       <label>Total cost (৳)
         <input value={money(total)} readOnly tabIndex={-1} style={{ background: "#f1f5f9", fontWeight: 700 }} />
-        {price.goj && pieces > 0 && <small>{money(pieces)} × {money(price.perPiece)} goj × ৳{money(price.rate)}</small>}
+        {pieces > 0 && price.rate > 0 && <small>{money(pieces)}{price.goj ? ` × ${money(price.perPiece)} goj` : ""} × ৳{money(price.rate)}</small>}
         {price.missing && type && sku && <small style={{ color: "#b91c1c" }}>{price.missing}</small>}
       </label>
       {use.supplier && supplier}
