@@ -7,6 +7,7 @@ import { BD_DISTRICTS, detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
 import HistoryRestoreButton from "@/components/HistoryRestoreButton";
 import FormulaBar from "@/components/FormulaBar";
+import CustomerHistoryModal, { DUP_COLORS, type DupColor, type HistoryOrder } from "@/components/CustomerHistoryModal";
 import CondFormatPanel from "@/components/CondFormatPanel";
 import { condMatches, type CondRule } from "@/lib/cond-format";
 import type { CellFmt, CellMeta, MetaMap } from "@/lib/order-cell-meta";
@@ -303,6 +304,7 @@ type RowViewProps = {
   checked: boolean;
   dupCount: number;
   p10: string;
+  dupColor?: DupColor;
   selMinC: number;
   selMaxC: number;
   isSelMaxR: boolean;
@@ -339,6 +341,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
   checked,
   dupCount,
   p10,
+  dupColor = DUP_COLORS[0],
   selMinC,
   selMaxC,
   isSelMaxR,
@@ -365,7 +368,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
   selMinRFlag,
   selMaxRFlag,
 }: RowViewProps) {
-  const isDup = dupCount > 1 && r.status !== "Cancelled";
+  const isDup = dupCount > 1;
   const rowBg = dirty ? "#fffbeb" : "#fff";
 
   return (
@@ -416,7 +419,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
               cursor: "cell",
               ...stickyStyle,
               ...(fm?.bg ? { background: fm.bg } : {}),
-              ...(isPhoneCol && isDup ? { background: "#fee2e2" } : {}),
+              ...(isPhoneCol && isDup ? { background: dupColor.bg } : {}),
               ...(c.key === "district" && !String(r.district ?? "").trim() ? { background: "#fef3c7" } : {}),
               ...(inSel ? { background: "#dbeafe" } : {}),
               ...(inFillPreview ? { background: "#eff6ff", outline: "1px dashed #2563eb" } : {}),
@@ -513,7 +516,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                   whiteSpace: "nowrap",
                   textOverflow: "ellipsis",
                   background: isComputed(c.key) && !inSel ? "#f8fafc" : undefined,
-                  color: (isPhoneCol && isDup) || (c.key === "courierPayable" && Number(r.courierPayable) < 0) ? "#b91c1c" : fm?.c,
+                  color: isPhoneCol && isDup ? dupColor.fg : c.key === "courierPayable" && Number(r.courierPayable) < 0 ? "#b91c1c" : fm?.c,
                   fontWeight: c.key === "cod" || (isPhoneCol && isDup) || fm?.b ? 700 : undefined,
                   fontStyle: fm?.i ? "italic" : undefined,
                   textDecoration: fm?.u ? "underline" : undefined,
@@ -539,9 +542,9 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                 {isPhoneCol && isDup && (
                   <button
                     type="button"
-                    className="badge bad"
-                    style={{ border: "none", cursor: "pointer", flexShrink: 0, fontSize: 10.5, marginLeft: 4 }}
-                    title="Click to compare duplicate orders with delivery status"
+                    className="badge"
+                    style={{ border: "none", cursor: "pointer", flexShrink: 0, fontSize: 10.5, marginLeft: 4, background: dupColor.fg, color: "#fff" }}
+                    title={`${dupCount} orders from this number. Click to see the full history`}
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={(e) => { e.stopPropagation(); onOpenDup(p10); }}
                   >
@@ -604,6 +607,13 @@ export default function OrderSheetClient({
 }) {
   const [rows, setRows] = useState<OrderSheetRow[]>(() => withPayable(initialRows));
   useEffect(() => { setRows((prev) => withPayable(prev)); }, [rows]);
+  const serverIdsRef = useRef(new Set(initialRows.map((r) => r.id)));
+  useEffect(() => {
+    const now = new Set(initialRows.map((r) => r.id));
+    const gone = new Set([...serverIdsRef.current].filter((id) => !now.has(id)));
+    serverIdsRef.current = now;
+    if (gone.size > 0) setRows((prev) => prev.filter((r) => !gone.has(r.id)));
+  }, [initialRows]);
   const [layout, setLayout] = useState<SheetLayout>(initialLayout);
   // Cell formulas (stable references, see lib/formula-refs.ts) and their current error text.
   const [formulas, setFormulas] = useState<FormulaMap>(initialFormulas);
@@ -642,7 +652,10 @@ export default function OrderSheetClient({
   // Phones with 2+ open (not accepted) orders, for the Find Duplicates list.
   const [dupSearch, setDupSearch] = useState("");
   const allDupGroups = useMemo(() => Object.entries(dupOrdersByPhone10)
-    .map(([p10, list]) => ({ p10, list, open: list.filter((o) => o.dupAccepted === 0) }))
+    .map(([p10, all]) => {
+      const list = all.filter((o) => o.status !== "Cancelled");
+      return { p10, list, open: list.filter((o) => o.dupAccepted === 0) };
+    })
     .filter((g) => g.list.length > 1)
     .sort((a, b) => b.open.length - a.open.length), [dupOrdersByPhone10]);
   const dupGroups = useMemo(() => allDupGroups.filter((g) => g.open.length > 1), [allDupGroups]); // still need attention
@@ -736,15 +749,23 @@ export default function OrderSheetClient({
     return () => { alive = false; };
   }, [hist?.scope, hist?.orderId, hist?.field]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const phoneCounts = useMemo(() => {
+  const { phoneCounts, phoneColors } = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const r of rows) {
-      const p10 = last10Digits(r.phone);
-      if (p10.length < 10 || r.status === "Cancelled") continue;
-      counts.set(p10, (counts.get(p10) ?? 0) + 1);
+    const inSheet = new Set(rows.map((r) => r.id));
+    // Oldest first, so a customer keeps the same colour when new orders arrive.
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const p10 = last10Digits(rows[i].phone);
+      if (p10.length === 10) counts.set(p10, (counts.get(p10) ?? 0) + 1);
     }
-    return counts;
-  }, [rows]);
+    // Entries still waiting for review are not sheet rows but belong to the customer's history.
+    for (const [p10, list] of Object.entries(dupOrdersByPhone10)) {
+      const extra = list.filter((o) => !inSheet.has(o.id) && o.status === "New").length;
+      if (extra > 0) counts.set(p10, (counts.get(p10) ?? 0) + extra);
+    }
+    const colors = new Map<string, DupColor>();
+    for (const [p10, n] of counts) if (n > 1) colors.set(p10, DUP_COLORS[colors.size % DUP_COLORS.length]);
+    return { phoneCounts: counts, phoneColors: colors };
+  }, [rows, dupOrdersByPhone10]);
 
   // Display-only sort: row numbers, Query No and formula addresses stay attached to their orders.
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
@@ -864,6 +885,8 @@ export default function OrderSheetClient({
       if (key === "discount") {
         if (skuSub > 0) {
           next.total = Math.max(0, skuSub + (Number(next.deliveryCharge) || 0) - (Number(next.discount) || 0));
+        } else {
+          next.total = Math.max(0, (Number(r.total) || 0) + (Number(r.discount) || 0) - (Number(next.discount) || 0));
         }
       } else if (key === "total" || key === "deliveryCharge" || key === "address" || key === "district") {
         if (skuSub > 0) {
@@ -871,7 +894,7 @@ export default function OrderSheetClient({
         }
       }
       next.cod = Math.max(0, (Number(next.total) || 0) - (Number(next.paid) || 0));
-      if (key === "total" || key === "paid") {
+      if (key === "total" || key === "paid" || key === "discount") {
         next.paymentMode = Number(next.total) > 0 && next.cod <= 0 ? "Paid" : "COD";
       }
     }
@@ -974,7 +997,7 @@ export default function OrderSheetClient({
         const list = byId.get(r.id);
         if (!list) return r;
         let cur = r;
-        for (const u of list) cur = applyRowFormula(cur, u.key, u.value);
+        for (const u of [...list].sort((x, y) => Number(y.key === "discount") - Number(x.key === "discount"))) cur = applyRowFormula(cur, u.key, u.value);
         return cur;
       })
     );
@@ -1655,7 +1678,22 @@ export default function OrderSheetClient({
   }, [changedRows, editing, saveNow]);
   const hasFilters = Object.values(filters).some((v) => v.trim() !== "");
   const fmt = (n: number) => new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 }).format(n);
-  const popupOrders = dupPopupPhone10 ? (dupOrdersByPhone10[dupPopupPhone10] ?? []) : [];
+  const popupOrders: HistoryOrder[] = [];
+  if (dupPopupPhone10) {
+    const known = new Map((dupOrdersByPhone10[dupPopupPhone10] ?? []).map((o) => [o.id, o]));
+    for (const r of rows) {
+      if (last10Digits(r.phone) !== dupPopupPhone10) continue;
+      const k = known.get(r.id);
+      popupOrders.push({
+        id: r.id, queryNo: r.queryNo, invoiceNo: r.invoiceNo, date: r.date, customerName: r.customerName, phone: r.phone, address: r.address,
+        pageName: r.pageName, status: r.status, paymentMode: r.paymentMode, total: Number(r.total) || 0, paid: Number(r.paid) || 0,
+        discount: Number(r.discount) || 0, courier: r.courier, trackingNo: r.trackingNo, note: r.note,
+        dupAccepted: k?.dupAccepted ?? r.dupAccepted ?? 0,
+        items: k?.items ?? (r.productSku ? [{ sku: r.productSku, name: r.productNameList, size: r.size, qty: Number(r.productQty) || 1, price: 0 }] : []),
+      });
+    }
+    for (const o of known.values()) if (o.status === "New") popupOrders.push(o);
+  }
   const norm = sel ? normSel(sel) : null;
 
   return (
@@ -2043,7 +2081,7 @@ export default function OrderSheetClient({
           <tbody>
             {visibleRows.map((r, idx) => {
               const p10 = last10Digits(r.phone);
-              const dupCount = p10.length === 10 ? Math.max(phoneCounts.get(p10) ?? 0, (dupOrdersByPhone10[p10]?.length ?? 0)) : 0;
+              const dupCount = phoneCounts.get(p10) ?? 0;
               const inRowSel = norm !== null && idx >= norm.minR && idx <= norm.maxR;
               const inFillRow = norm !== null && fillTargetR !== null && (
                 (fillTargetR > norm.maxR && idx > norm.maxR && idx <= fillTargetR) ||
@@ -2060,6 +2098,7 @@ export default function OrderSheetClient({
                   checked={selectedIds.includes(r.id)}
                   dupCount={dupCount}
                   p10={p10}
+                  dupColor={phoneColors.get(p10)}
                   selMinC={inRowSel && norm ? norm.minC : -1}
                   selMaxC={inRowSel && norm ? norm.maxC : -1}
                   isSelMaxR={norm !== null && idx === norm.maxR}
@@ -2297,72 +2336,14 @@ export default function OrderSheetClient({
       )}
 
       {dupPopupPhone10 && (
-        <div
-          style={{
-            position: "fixed", inset: 0, background: "rgba(15, 23, 42, 0.65)", zIndex: 220,
-            overflowY: "auto", padding: 24, display: "flex", justifyContent: "center", alignItems: "flex-start",
-          }}
-          onClick={(e) => { if (e.target === e.currentTarget) setDupPopupPhone10(null); }}
-        >
-          <div style={{ background: "#fff", borderRadius: 12, maxWidth: 1050, width: "100%", padding: 20, boxShadow: "0 20px 50px rgba(0,0,0,.3)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--line)", paddingBottom: 12, marginBottom: 14 }}>
-              <div>
-                <h3 style={{ margin: 0, color: "var(--teal)" }}>Duplicate Orders Comparison — Phone ({dupPopupPhone10})</h3>
-                <small style={{ color: "var(--muted)" }}>
-                  {popupOrders.length} matching order(s) with delivery status. Review side-by-side to Edit, Delete, or Accept Duplication.
-                </small>
-              </div>
-              <div style={{ display: "flex", gap: 8 }}>
-                {popupOrders.length > 1 && (
-                  <form action={acceptAction} style={{ margin: 0 }}>
-                    <input type="hidden" name="returnTo" value="/sheet-edit?tab=orders" />
-                    {popupOrders.map((o) => <input key={o.id} type="hidden" name="ids" value={o.id} />)}
-                    <button className="btn secondary">Accept Duplication</button>
-                  </form>
-                )}
-                <button type="button" className="btn secondary" onClick={() => setDupPopupPhone10(null)}>Close ✕</button>
-              </div>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 12 }}>
-              {popupOrders.map((o) => (
-                <div key={o.id} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: 12, background: "#fafafa", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 10 }}>
-                  <div style={{ fontSize: 13 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                      <Link href={`/sales/${o.id}`}><b>#{o.invoiceNo}</b></Link>
-                      <span>
-                        <span className={`badge ${o.status === "Delivered" ? "ok" : o.status === "Returned" || o.status === "Cancelled" ? "bad" : "info"}`}>
-                          {o.status}
-                        </span>{" "}
-                        {o.dupAccepted === 1 && <span className="badge ok">Accepted</span>}
-                      </span>
-                    </div>
-                    <div><b>Date:</b> {o.date} {o.pageName ? `· ${o.pageName}` : ""}</div>
-                    <div><b>Customer:</b> {o.customerName}</div>
-                    <div><b>Phone:</b> {o.phone}</div>
-                    <div><b>Address:</b> {o.address || "—"}</div>
-                    <div><b>Courier:</b> {o.courier ? `${o.courier} (${o.trackingNo || "—"})` : "—"}</div>
-                    <div><b>Total:</b> ৳ {fmt(o.total)} · <b>Paid:</b> ৳ {fmt(o.paid)} · <b>COD:</b> ৳ {fmt(Math.max(0, o.total - o.paid))}</div>
-                    {o.items.length > 0 && (
-                      <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-                        {o.items.map((it, i) => <li key={i}>{it.sku} — {it.name} {it.size} × {fmt(it.qty)} (৳ {fmt(it.price)})</li>)}
-                      </ul>
-                    )}
-                    {o.note && <div style={{ marginTop: 4 }}><b>Note:</b> {o.note}</div>}
-                  </div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <Link href={`/sales/${o.id}`} className="btn secondary" style={{ padding: "5px 12px", fontSize: 12 }}>Edit</Link>
-                    <form action={deleteAction} style={{ margin: 0 }}>
-                      <input type="hidden" name="id" value={o.id} />
-                      <input type="hidden" name="returnTo" value="/sheet-edit?tab=orders" />
-                      <button className="btn danger" style={{ padding: "5px 12px", fontSize: 12 }}>Delete</button>
-                    </form>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <CustomerHistoryModal
+          phone10={dupPopupPhone10}
+          orders={popupOrders}
+          color={phoneColors.get(dupPopupPhone10) ?? DUP_COLORS[0]}
+          acceptAction={acceptAction}
+          deleteAction={deleteAction}
+          onClose={() => setDupPopupPhone10(null)}
+        />
       )}
     </div>
   );

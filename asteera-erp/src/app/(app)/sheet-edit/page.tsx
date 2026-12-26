@@ -119,7 +119,7 @@ export default async function SheetEditPage({
     const dupOrdersByPhone10: Record<string, DupOrder[]> = {};
     for (const o of [...orders, ...pendingNew]) {
       const p10 = last10(o.phone);
-      if (p10.length < 10 || o.status === "Cancelled") continue;
+      if (p10.length < 10) continue;
       const oLines = linesByOrder.get(o.id) ?? [];
       (dupOrdersByPhone10[p10] ??= []).push({
         id: o.id,
