@@ -74,22 +74,25 @@ export function filterRows(rows: WorkRow[], f: WorkFilter): WorkRow[] {
 }
 
 /** Per kind of work: which name fields it uses, and the fixed rate of works that are not priced by SKU. */
-export type FieldSettings = Record<string, { supplier: boolean; worker: boolean; rate: number }>;
-export const fieldsFor = (settings: FieldSettings, type: string) => settings[type] ?? { supplier: true, worker: true, rate: 0 };
+export type FieldSettings = Record<string, { supplier: boolean; worker: boolean; rate: number; perGoj: boolean }>;
+export const fieldsFor = (settings: FieldSettings, type: string) => settings[type] ?? { supplier: true, worker: true, rate: 0, perGoj: true };
 
 /** A SKU's figures from "SKU Fabric Need". */
 export type SkuRate = { sewUnitCost: number; printRate: number; fabricPerUnit: number; works?: Record<string, number> };
 
 /**
- * The automatic price of new work. Every rate is per goj of fabric: total = pieces × the SKU's goj per piece × rate.
+ * The automatic price of new work. A rate is either per goj of fabric (total = pieces × the SKU's goj per piece × rate)
+ * or per piece (total = pieces × rate).
  * Sewing and Printing take the rate from the SKU; other works take the SKU's own rate, else the work's general rate, and
- * fall back to pieces × rate when the SKU has no fabric figure. `missing` says what still has to be set up.
+ * fall back to pieces × rate when the SKU has no fabric figure.
+ * `missing` says what still has to be set up.
  */
-export function unitPrice(type: string, sku: SkuRate | undefined, workRate: number): { rate: number; perPiece: number; goj: boolean; missing: string } {
-  const fabric = sku?.fabricPerUnit ?? 0;
+export function unitPrice(type: string, sku: SkuRate | undefined, workRate: number, perGoj = true): { rate: number; perPiece: number; goj: boolean; missing: string } {
+  const fabric = perGoj ? sku?.fabricPerUnit ?? 0 : 0;
   if (type === "Sewing" || type === "Printing") {
     const rate = (type === "Sewing" ? sku?.sewUnitCost : sku?.printRate) ?? 0;
     const what = type === "Sewing" ? "sewing rate" : "print rate";
+    if (!perGoj) return { rate, perPiece: 1, goj: false, missing: rate > 0 ? "" : `No ${what} for this SKU in SKU Fabric Need` };
     return { rate, perPiece: fabric, goj: true, missing: rate > 0 && fabric > 0 ? "" : `No ${what} or goj for this SKU in SKU Fabric Need` };
   }
   const rate = sku?.works?.[type] || workRate;

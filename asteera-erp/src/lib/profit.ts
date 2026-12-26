@@ -4,7 +4,8 @@ import { billDay } from "./bill-day";
 import { getCostMap } from "./order-costs";
 import { courierSpend, notCsvCourierExpense } from "./courier-spend";
 import { getWorks } from "./production-works";
-import { STAGE_WORKS } from "./work-rows";
+import { getFieldSettings } from "./production-fields";
+import { STAGE_WORKS, fieldsFor } from "./work-rows";
 
 /**
  * Profit of made-to-order goods: sold price − (fabric + print/sewing + actual courier cost + extra return cost + expenses).
@@ -27,6 +28,8 @@ export type Profit = {
 type UnitCost = { fabric: number; making: number };
 
 async function unitCosts(): Promise<Map<string, UnitCost>> {
+  const settings = await getFieldSettings();
+  const sewPerGoj = fieldsFor(settings, "Sewing").perGoj, printPerGoj = fieldsFor(settings, "Printing").perGoj;
   const [items, refs, batches, purchases] = await Promise.all([
     db.select({ sku: schema.items.sku, price: schema.items.purchasePrice }).from(schema.items),
     db.select().from(schema.skuProductionRefs),
@@ -36,10 +39,10 @@ async function unitCosts(): Promise<Map<string, UnitCost>> {
   ]);
   const fabricPrice = new Map(purchases.map((p) => [p.fabricId, Number(p.qty) > 0 ? Number(p.value) / Number(p.qty) : 0]));
   const key = (sku: string) => sku.trim().toLowerCase();
-  // In "SKU Fabric Need" both rates are per goj; old production batches recorded sewing per piece.
-  const fromRecipe = (r: { fabricId: number | null; fabricPerUnit: number; printRate: number; sewUnitCost: number }, sewingPerGoj = false): UnitCost => ({
+  // "SKU Fabric Need" rates follow each work's basis (per goj or per piece); old batches printed per goj, sewed per piece.
+  const fromRecipe = (r: { fabricId: number | null; fabricPerUnit: number; printRate: number; sewUnitCost: number }, ref = false): UnitCost => ({
     fabric: r.fabricPerUnit * (r.fabricId ? fabricPrice.get(r.fabricId) ?? 0 : 0),
-    making: r.fabricPerUnit * r.printRate + (sewingPerGoj && r.fabricPerUnit > 0 ? r.fabricPerUnit : 1) * r.sewUnitCost,
+    making: (ref && !printPerGoj ? 1 : r.fabricPerUnit) * r.printRate + (ref && sewPerGoj && r.fabricPerUnit > 0 ? r.fabricPerUnit : 1) * r.sewUnitCost,
   });
   const out = new Map<string, UnitCost>();
   for (const i of items) if (i.price > 0) out.set(key(i.sku), { fabric: 0, making: i.price });

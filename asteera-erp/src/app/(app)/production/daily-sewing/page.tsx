@@ -25,7 +25,7 @@ export default async function DailyProductionPage({ searchParams }: { searchPara
   const filter = readFilter(params);
   const { work, from, to } = filter;
   // With one work selected, a switched-off field drops its column; under "All works" it shows "—".
-  const show = work ? fieldsFor(settings, work) : { supplier: true, worker: true, rate: 0 };
+  const show = work ? fieldsFor(settings, work) : { supplier: true, worker: true, rate: 0, perGoj: true };
   const supId = Number(filter.supplierId) || 0;
   const rows = filterRows(workRows(batches, works, workers), filter);
   const { work: _tab, ...keep } = filter;
@@ -70,7 +70,7 @@ export default async function DailyProductionPage({ searchParams }: { searchPara
               {show.supplier && <th>Supplier</th>}
               {show.worker && <th>Worker</th>}
               <th>Qty</th>
-              <th>Rate/unit (goj)</th>
+              <th>Rate (৳) × Qty / goj</th>
               <th>Total Bill (৳)</th>
               <th>Received</th>
               <th>Status</th>
@@ -86,7 +86,7 @@ export default async function DailyProductionPage({ searchParams }: { searchPara
                 {show.supplier && <td>{fieldsFor(settings, r.type).supplier && r.supplierId ? supMap.get(r.supplierId)?.name ?? "—" : "—"}</td>}
                 {show.worker && <td>{fieldsFor(settings, r.type).worker && r.worker || "—"}</td>}
                 <td>{fmt(r.qty)}</td>
-                <td>৳ {fmt(r.rate)}{r.perGoj ? ` × ${fmt(r.billQty)} goj` : ""}</td>
+                <td>৳ {fmt(r.rate)}{` × ${fmt(r.billQty)} ${r.perGoj ? "goj" : "pcs"}`}</td>
                 <td><b>৳ {fmt(r.amount)}</b></td>
                 <td>{fmt(r.receivedQty)} {r.receivedDate ? `(${r.receivedDate})` : ""}</td>
                 <td><span className={`badge ${r.status === "Done" ? "ok" : "warn"}`}>{r.status}</span></td>

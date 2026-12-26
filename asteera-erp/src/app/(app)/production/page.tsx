@@ -72,20 +72,22 @@ export default async function Production({ searchParams }: { searchParams: Promi
             <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><input type="checkbox" name="useSupplier" value="1" defaultChecked /> Supplier</label>
             <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><input type="checkbox" name="useWorker" value="1" defaultChecked /> Worker</label>
           <input type="number" step="any" min="0" name="newRate" placeholder="Rate (৳)" style={{ width: 110 }} />
+          <select name="newBasis" defaultValue="goj" aria-label="Rate is per"><option value="goj">per goj</option><option value="qty">per qty</option></select>
             <button className="btn">+ Add work</button>
           </form>
           <form action={saveFieldSettings} style={{ marginTop: 10 }}>
             <input type="hidden" name="back" value={back} />
             <table>
-              <thead><tr><th>Work</th><th>Supplier</th><th>Worker</th><th>Rate (৳)</th></tr></thead>
+              <thead><tr><th>Work</th><th>Supplier</th><th>Worker</th><th>Rate (৳)</th><th>Rate is per</th></tr></thead>
               <tbody>{types.map((t) => {
                 const use = fieldsFor(settings, t);
                 return (
-                  <tr key={`${t}-${use.supplier}-${use.worker}-${use.rate}`}>
+                  <tr key={`${t}-${use.supplier}-${use.worker}-${use.rate}-${use.perGoj}`}>
                     <td><b>{t}</b><input type="hidden" name="types" value={t} /></td>
                     <td><input type="checkbox" name="supplier" value={t} defaultChecked={use.supplier} aria-label={`Supplier for ${t}`} /></td>
                     <td><input type="checkbox" name="worker" value={t} defaultChecked={use.worker} aria-label={`Worker for ${t}`} /></td>
                   <td>{STAGE_WORKS.includes(t) ? <small>from SKU Fabric Need</small> : <input type="number" step="any" min="0" name={`rate:${t}`} defaultValue={use.rate} aria-label={`Rate for ${t}`} style={{ width: 100 }} />}</td>
+                  <td><select name={`basis:${t}`} defaultValue={use.perGoj ? "goj" : "qty"} aria-label={`Rate basis for ${t}`}><option value="goj">Goj</option><option value="qty">Qty (piece)</option></select></td>
                   </tr>
                 );
               })}</tbody>
@@ -114,7 +116,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
       <WorkFilters path="/production" filter={filter} types={types} suppliers={sups} workers={names} use={work ? fieldsFor(settings, work) : undefined} />
       <div className="card" style={{ overflowX: "auto" }}>
         <table>
-          <thead><tr><th>Batch</th><th>Date</th><th>Work</th><th>SKU</th><th>Qty</th><th>Supplier</th><th>Worker</th><th>Rate/unit (goj) × Qty</th><th>Total cost (৳)</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Batch</th><th>Date</th><th>Work</th><th>SKU</th><th>Qty</th><th>Supplier</th><th>Worker</th><th>Rate × Qty / goj</th><th>Total cost (৳)</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.key}>
               <td>{r.batchId ? `#${r.batchId}` : "—"}</td><td>{r.date}</td><td><b>{r.type}</b></td>
@@ -138,7 +140,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
                   <button className="btn secondary">Save</button>
                 </form>}
               </td>
-              <td>{fmt(r.rate)} × {fmt(r.billQty)}{r.perGoj ? " goj" : ""}</td><td>{fmt(r.amount)}</td>
+              <td>{fmt(r.rate)} × {fmt(r.billQty)}{r.perGoj ? " goj" : " pcs"}</td><td>{fmt(r.amount)}</td>
               <td><span className={`badge ${r.status === "Done" ? "ok" : ""}`}>{r.status}</span><StatusForm row={r} back={back} /></td>
               <td>
                 <Link href={`/production/history?key=${r.key}`}>History</Link>

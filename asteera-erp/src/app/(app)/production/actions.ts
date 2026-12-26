@@ -44,7 +44,7 @@ export async function createWork(f: FormData) {
   // The rate is never taken from the form.
   const [ref] = (await db.select().from(schema.skuProductionRefs)).filter((r) => r.sku.trim().toLowerCase() === sku.trim().toLowerCase());
   const own = (await getSkuWorkRates())[sku.trim().toLowerCase()];
-  const price = unitPrice(type, { sewUnitCost: ref?.sewUnitCost ?? 0, printRate: ref?.printRate ?? 0, fabricPerUnit: ref?.fabricPerUnit ?? 0, works: own }, use.rate);
+  const price = unitPrice(type, { sewUnitCost: ref?.sewUnitCost ?? 0, printRate: ref?.printRate ?? 0, fabricPerUnit: ref?.fabricPerUnit ?? 0, works: own }, use.rate, str(f, "basis") ? str(f, "basis") === "goj" : use.perGoj);
   // Sewing and printing are paid work: refuse rather than record a ৳0 bill.
   if ((type === "Sewing" || type === "Printing") && price.missing) redirect(`/production?${new URLSearchParams({ work: type, error: `${price.missing} (${sku}). Add it there first.` })}`);
   const [added] = Array.from(await db.execute(sql`INSERT INTO production_works (date, work_type, sku, item_name, supplier_id, qty, rate, fabric_per_unit)
@@ -81,9 +81,10 @@ export async function saveFieldSettings(f: FormData) {
   for (const type of f.getAll("types").map((t) => workName(String(t)).slice(0, 40)).filter(Boolean)) {
     const was = fieldsFor(current, type), supplier = supplierOn.has(type), worker = workerOn.has(type);
     const rate = f.has(`rate:${type}`) ? Math.max(0, num(f, `rate:${type}`)) : was.rate;
-    if (was.supplier === supplier && was.worker === worker && was.rate === rate) continue;
-    await setFields(type, supplier, worker, rate);
-    await logWork(session.name, "Edited", { key: "", type, sku: "" }, `Settings: supplier ${onOff(supplier)}, worker ${onOff(worker)}, rate ${rate}`);
+    const perGoj = f.has(`basis:${type}`) ? str(f, `basis:${type}`) === "goj" : was.perGoj;
+    if (was.supplier === supplier && was.worker === worker && was.rate === rate && was.perGoj === perGoj) continue;
+    await setFields(type, supplier, worker, rate, perGoj);
+    await logWork(session.name, "Edited", { key: "", type, sku: "" }, `Settings: supplier ${onOff(supplier)}, worker ${onOff(worker)}, rate ${rate} per ${perGoj ? "goj" : "qty"}`);
   }
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");
@@ -96,7 +97,7 @@ export async function addWorkType(f: FormData) {
   const type = workName(str(f, "newWork")).slice(0, 40);
   if (!type) redirect("/production?error=Type+a+work+name");
   if (!workTypes(await getWorks(), await getFieldSettings()).includes(type)) {
-    await setFields(type, f.get("useSupplier") === "1", f.get("useWorker") === "1", Math.max(0, num(f, "newRate")));
+    await setFields(type, f.get("useSupplier") === "1", f.get("useWorker") === "1", Math.max(0, num(f, "newRate")), str(f, "newBasis") !== "qty");
     await logWork(session.name, "Added", { key: "", type, sku: "" }, "New work");
   }
   revalidatePath("/production");

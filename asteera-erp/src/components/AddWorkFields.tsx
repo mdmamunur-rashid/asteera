@@ -14,9 +14,12 @@ export default function AddWorkFields({ work, types, settings, skuRates, skus, s
   const [picked, setPicked] = useState("");
   const [sku, setSku] = useState("");
   const [qty, setQty] = useState("");
+  // The work's usual basis unless changed for this entry; remembered only for the work it was chosen on.
+  const [chosen, setChosen] = useState<{ type: string; perGoj: boolean } | null>(null);
   const type = work || (picked === "__new__" ? "" : picked);
   const use = fieldsFor(settings, type);
-  const price = unitPrice(type, skuRates[sku.trim().toLowerCase()], use.rate);
+  const perGoj = chosen && chosen.type === type ? chosen.perGoj : use.perGoj;
+  const price = unitPrice(type, skuRates[sku.trim().toLowerCase()], use.rate, perGoj);
   const pieces = Number(qty) || 0;
   const total = pieces * price.perPiece * price.rate;
   const fabricPerPiece = skuRates[sku.trim().toLowerCase()]?.fabricPerUnit ?? 0;
@@ -32,6 +35,12 @@ export default function AddWorkFields({ work, types, settings, skuRates, skus, s
         <datalist id="work-skus">{skus.map((i) => <option key={i.key} value={i.sku}>{i.name}</option>)}</datalist>
       </label>
       <label>Qty<input type="number" step="any" name="qty" required value={qty} onChange={(e) => setQty(e.target.value)} /></label>
+      <label>Rate is per
+        <select name="basis" value={perGoj ? "goj" : "qty"} onChange={(e) => setChosen({ type, perGoj: e.target.value === "goj" })}>
+          <option value="goj">Goj</option>
+          <option value="qty">Qty (piece)</option>
+        </select>
+      </label>
       <label>Needed fabric (goj)
         <input value={money(pieces * fabricPerPiece)} readOnly tabIndex={-1} style={{ background: "#f1f5f9" }} />
         {fabricPerPiece > 0 && pieces > 0 && <small>{money(pieces)} × {money(fabricPerPiece)} goj per piece</small>}
