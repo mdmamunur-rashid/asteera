@@ -7,6 +7,7 @@ import { pathaoRequest } from "@/lib/integrations";
 import { hasV2, pathaoV2Request, v2Problem } from "@/lib/pathao-v2";
 import { getOrderLoc } from "@/lib/pathao-loc";
 import { guessOrderLoc } from "@/lib/pathao-guess-loc";
+import { detectDistrict } from "@/lib/bd-districts";
 import { getCostMap } from "@/lib/order-costs";
 
 export type CheckValue = { key: string; value: string };
@@ -34,7 +35,7 @@ export async function checkConsignment(consignmentId: string, page: string): Pro
   if (order) {
     const cost = (await getCostMap()).get(order.id);
     flatten("erp", {
-      invoice: order.invoiceNo, page: order.pageName, status: order.status, total: order.total, paid: order.paid,
+      invoice: order.invoiceNo, page: order.pageName, district: order.district, address: order.address, status: order.status, total: order.total, paid: order.paid,
       delivery_fee: cost?.deliveryFee ?? "", discount: cost?.discountChecked ? cost.discount : "not asked yet", cod_charge: cost?.codCharge ?? "",
     }, values);
   } else errors.push("No order in the ERP has this Courier Tracking No.");
@@ -56,7 +57,11 @@ export async function checkConsignment(consignmentId: string, page: string): Pro
     const loc = saved ?? (order && !v2 ? await guessOrderLoc(name, order.district, address).catch(() => null) : null);
     if (loc && !v2) values.push({ key: "api.location_used", value: `${loc.cityName} / ${loc.zoneName} (${saved ? "saved on the order" : "worked out from the address"})` });
     if (!loc?.zoneId && !(v2 && address.length >= 10)) {
-      errors.push(v2 ? "Price not asked: the order has no usable address." : "Price not asked: no district could be read from the order's address.");
+      const district = (order?.district ?? "").trim() || detectDistrict(address);
+      errors.push(v2 ? "Price not asked: the order has no usable address."
+        : !order ? "Price not asked: no order in the ERP has this ID."
+        : !district ? "Price not asked: the District column is empty and the address names no district. Fill in District for this order."
+        : `Price not asked: district "${district}" was not found in Pathao's city list, or Pathao did not send the list.`);
       break;
     }
     const where = loc?.zoneId ? { recipient_city: loc.cityId, recipient_zone: loc.zoneId } : { recipient_address: address };

@@ -28,11 +28,16 @@ const words = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9ঀ-৿]+/g, "
 const canon = (name: string) => (/b\.?\s*baria/i.test(name) ? "Brahmanbaria" : detectDistrict(name) || name.trim()).toLowerCase();
 
 export async function guessOrderLoc(pageName: string, district: string, address: string): Promise<GuessedLoc | null> {
-  const wanted = (district ?? "").trim() || detectDistrict(address ?? "");
-  if (!wanted) return null;
+  // The District column first, then what the address says (for a blank or unrecognised District).
+  const wanted = [(district ?? "").trim(), detectDistrict(address ?? "")].filter(Boolean);
+  if (!wanted.length) return null;
   const cities = await list(pageName, "/aladdin/api/v1/city-list", "city_id", "city_name");
-  const target = canon(wanted);
-  const city = cities.find((c) => c.name.toLowerCase() === wanted.toLowerCase()) ?? cities.find((c) => canon(c.name) === target);
+  let city: Item | undefined, target = "";
+  for (const w of wanted) {
+    target = canon(w);
+    city = cities.find((c) => c.name.toLowerCase() === w.toLowerCase()) ?? cities.find((c) => canon(c.name) === target);
+    if (city) break;
+  }
   if (!city) return null;
   const zones = await list(pageName, `/aladdin/api/v1/cities/${city.id}/zone-list`, "zone_id", "zone_name");
   const hay = words(address ?? "");

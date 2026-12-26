@@ -4,10 +4,10 @@ import { checkConsignment, type CheckResult } from "@/app/(app)/settings/pathao-
 
 /** Ready-made choices: label -> the value names that answer it. */
 const CHOICES: Record<string, string[]> = {
-  "Summary": ["erp.invoice", "order.order_status", "order.delivery_fee", "price.discount", "price.promo_discount", "price.final_price", "erp.delivery_fee", "erp.discount", "api.location_used"],
+  "Summary": ["erp.invoice", "order.order_status", "order.delivery_fee", "price.discount", "price.promo_discount", "price.final_price", "erp.delivery_fee", "erp.discount", "erp.district", "erp.address", "api.location_used"],
   "Order status": ["order.order_status", "order.order_status_slug", "erp.status"],
   "Delivery fee": ["order.delivery_fee", "price.price", "price.final_price", "erp.delivery_fee"],
-  "Discount": ["price.discount", "price.promo_discount", "erp.discount", "api.location_used"],
+  "Discount": ["price.discount", "price.promo_discount", "erp.discount", "erp.district", "erp.address", "api.location_used"],
   "COD charge": ["price.cod_percentage", "erp.cod_charge"],
 };
 const ALL = "All values";
