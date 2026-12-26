@@ -7,6 +7,7 @@ import { PATHAO_EVENTS, SAME_AS_PATHAO, WEBHOOK_LOG_KEY, parseOffEvents, parseSt
 import { ORDER_STATUSES, PATHAO_STAGE_STATUS } from "@/lib/util";
 import SignatureInput from "@/components/SignatureInput";
 import { V2_DEFAULT_HOST, V2_HOST_KEY, v2RefreshKey } from "@/lib/pathao-v2";
+import PathaoCheck from "@/components/PathaoCheck";
 import SettingsSection from "@/components/SettingsSection";
 import {
   deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, resetStockLedgerSuppliers, runSheetSync,
@@ -237,6 +238,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           Webhook URL for Pathao &amp; Steadfast: <code>https://asteeraerp.com/api/webhooks/courier</code><br />
           Website Orders API (POST single or bulk): <code>https://asteeraerp.com/api/orders/website</code>
         </p>
+      </SettingsSection>
+
+      <SettingsSection id="pathao-check" icon="🔍" title="Check a Pathao consignment" desc="Paste a consignment ID to see what Pathao returns (read-only)">
+        <PathaoCheck pages={brands.map((b) => b.name)} />
       </SettingsSection>
 
       {/* 4b. Pathao webhook: which events update order status, per merchant */}
