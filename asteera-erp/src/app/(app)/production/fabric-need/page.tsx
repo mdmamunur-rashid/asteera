@@ -34,7 +34,7 @@ export default async function SkuFabricNeedPage({
     <>
       <h2>SKU Fabric Need &amp; Production Reference Setup</h2>
       <p style={{ fontSize: 13, color: "var(--muted)", marginTop: -8 }}>
-        Configure master fabric requirement (goj/unit), print rate, and sewing/embroidery cost per SKU. Profit uses these to cost each piece sold.
+        Configure master fabric requirement (goj/unit), print rate, and sewing/embroidery rate per SKU. Both rates are per goj. Profit uses these to cost each piece sold.
       </p>
 
       {error && <div className="err">{error}</div>}
@@ -56,8 +56,8 @@ export default async function SkuFabricNeedPage({
             </select>
           </label>
           <label>Fabric / Unit (Goj)<input type="number" step="any" name="fabricPerUnit" defaultValue={3.5} required /></label>
-          <label>Print Rate (৳)<input type="number" step="any" name="printRate" defaultValue={35} /></label>
-          <label>Sewing / Emb. Cost (৳)<input type="number" step="any" name="sewUnitCost" defaultValue={100} /></label>
+          <label>Print Rate / goj (৳)<input type="number" step="any" name="printRate" defaultValue={35} /></label>
+          <label>Sewing / Emb. Rate / goj (৳)<input type="number" step="any" name="sewUnitCost" defaultValue={100} /></label>
           {extraWorks.map((t) => (
             <label key={t}>{t} Rate (৳)<input type="number" step="any" min="0" name={`workRate:${t}`} placeholder={settings[t]?.rate ? `${settings[t].rate}` : ""} /></label>
           ))}
@@ -75,8 +75,8 @@ export default async function SkuFabricNeedPage({
               <th>Product</th>
               <th>Fabric</th>
               <th>Fabric / Unit</th>
-              <th>Print Rate (৳)</th>
-              <th>Sewing Cost (৳)</th>
+              <th>Print Rate / goj (৳)</th>
+              <th>Sewing Rate / goj (৳)</th>
               {extraWorks.map((t) => <th key={t}>{t} (৳)</th>)}
               <th>Notes</th>
               <th>Save / Delete</th>

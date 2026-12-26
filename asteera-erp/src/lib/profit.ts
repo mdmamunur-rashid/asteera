@@ -36,14 +36,15 @@ async function unitCosts(): Promise<Map<string, UnitCost>> {
   ]);
   const fabricPrice = new Map(purchases.map((p) => [p.fabricId, Number(p.qty) > 0 ? Number(p.value) / Number(p.qty) : 0]));
   const key = (sku: string) => sku.trim().toLowerCase();
-  const fromRecipe = (r: { fabricId: number | null; fabricPerUnit: number; printRate: number; sewUnitCost: number }): UnitCost => ({
+  // In "SKU Fabric Need" both rates are per goj; old production batches recorded sewing per piece.
+  const fromRecipe = (r: { fabricId: number | null; fabricPerUnit: number; printRate: number; sewUnitCost: number }, sewingPerGoj = false): UnitCost => ({
     fabric: r.fabricPerUnit * (r.fabricId ? fabricPrice.get(r.fabricId) ?? 0 : 0),
-    making: r.fabricPerUnit * r.printRate + r.sewUnitCost,
+    making: r.fabricPerUnit * r.printRate + (sewingPerGoj && r.fabricPerUnit > 0 ? r.fabricPerUnit : 1) * r.sewUnitCost,
   });
   const out = new Map<string, UnitCost>();
   for (const i of items) if (i.price > 0) out.set(key(i.sku), { fabric: 0, making: i.price });
   for (const b of batches) { const c = fromRecipe(b); if (c.fabric + c.making > 0) out.set(key(b.sku), c); } // later batches win
-  for (const r of refs) { const c = fromRecipe(r); if (c.fabric + c.making > 0) out.set(key(r.sku), c); }
+  for (const r of refs) { const c = fromRecipe(r, true); if (c.fabric + c.making > 0) out.set(key(r.sku), c); }
   return out;
 }
 
@@ -66,7 +67,7 @@ export async function computeProfit(from: string, to: string): Promise<Profit> {
 
   // Sewing and printing are already in each sold piece's cost; other works count as spending once done.
   const otherWorks = (await getWorks()).filter((w) => w.status === "Done" && !STAGE_WORKS.includes(w.type) && w.date >= from && w.date <= to);
-  expenseRows.push(...otherWorks.map((w) => ({ id: -w.id, date: w.date, category: `${w.type} work`, purpose: w.sku, amount: w.qty * w.rate })));
+  expenseRows.push(...otherWorks.map((w) => ({ id: -w.id, date: w.date, category: `${w.type} work`, purpose: w.sku, amount: w.qty * (w.fabricPerUnit || 1) * w.rate })));
 
   // Orders whose SKU text is empty fall back to their product lines.
   const noText = orders.filter((o) => !o.productSku.trim()).map((o) => o.id);
