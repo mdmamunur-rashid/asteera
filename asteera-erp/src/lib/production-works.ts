@@ -19,6 +19,7 @@ export function ensureWorksTable(): Promise<void> {
       received_qty NUMERIC(12,2) NOT NULL DEFAULT 0,
       received_date DATE
     )`)
+    .then(() => db.execute(sql`ALTER TABLE production_works ADD COLUMN IF NOT EXISTS fabric_per_unit NUMERIC(12,3) NOT NULL DEFAULT 0`))
     .then(() => undefined)
     .catch((e) => { ensured = null; throw e; });
   return ensured;
@@ -26,11 +27,11 @@ export function ensureWorksTable(): Promise<void> {
 
 export async function getWorks(): Promise<Work[]> {
   await ensureWorksTable();
-  const rows = Array.from(await db.execute(sql`SELECT id, date::text AS date, work_type, sku, item_name, supplier_id, qty, rate, status, received_qty, received_date::text AS received_date FROM production_works ORDER BY date DESC, id DESC`)) as Record<string, unknown>[];
+  const rows = Array.from(await db.execute(sql`SELECT id, date::text AS date, work_type, sku, item_name, supplier_id, qty, rate, status, received_qty, received_date::text AS received_date, fabric_per_unit FROM production_works ORDER BY date DESC, id DESC`)) as Record<string, unknown>[];
   return rows.map((r) => ({
     id: Number(r.id), date: String(r.date), type: String(r.work_type), sku: String(r.sku), itemName: String(r.item_name),
     supplierId: r.supplier_id == null ? null : Number(r.supplier_id), qty: Number(r.qty) || 0, rate: Number(r.rate) || 0,
-    status: String(r.status), receivedQty: Number(r.received_qty) || 0, receivedDate: r.received_date == null ? null : String(r.received_date),
+    status: String(r.status), receivedQty: Number(r.received_qty) || 0, receivedDate: r.received_date == null ? null : String(r.received_date), fabricPerUnit: Number(r.fabric_per_unit) || 0,
   }));
 }
 

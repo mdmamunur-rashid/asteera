@@ -9,7 +9,7 @@ import { ensureWorksTable, getWorkers, getWorks, setWorker } from "@/lib/product
 import { logWork } from "@/lib/production-log";
 import { getFieldSettings, setFields } from "@/lib/production-fields";
 import { requireProduction } from "@/lib/production-access";
-import { fieldsFor, workName, workRows, workTypes, type WorkRow } from "@/lib/work-rows";
+import { fieldsFor, unitPrice, workName, workRows, workTypes, type WorkRow } from "@/lib/work-rows";
 import { sql } from "drizzle-orm";
 
 /** Back to the production log with the filters the user had. */
@@ -40,8 +40,13 @@ export async function createWork(f: FormData) {
   const use = fieldsFor(await getFieldSettings(), type);
   const supplierId = use.supplier ? Number(f.get("supplierId")) || null : null;
   const worker = use.worker ? str(f, "worker") : "";
-  const [added] = Array.from(await db.execute(sql`INSERT INTO production_works (date, work_type, sku, item_name, supplier_id, qty, rate)
-    VALUES (${str(f, "date") || today()}, ${type}, ${sku}, ${item?.name ?? ""}, ${supplierId}, ${qty}, ${num(f, "rate")}) RETURNING id`)) as Record<string, unknown>[];
+  // The rate is never taken from the form.
+  const [ref] = (await db.select().from(schema.skuProductionRefs)).filter((r) => r.sku.trim().toLowerCase() === sku.trim().toLowerCase());
+  const price = unitPrice(type, ref, use.rate);
+  // Sewing and printing are paid work: refuse rather than record a ৳0 bill.
+  if ((type === "Sewing" || type === "Printing") && price.missing) redirect(`/production?${new URLSearchParams({ work: type, error: `${price.missing} (${sku}). Add it there first.` })}`);
+  const [added] = Array.from(await db.execute(sql`INSERT INTO production_works (date, work_type, sku, item_name, supplier_id, qty, rate, fabric_per_unit)
+    VALUES (${str(f, "date") || today()}, ${type}, ${sku}, ${item?.name ?? ""}, ${supplierId}, ${qty}, ${price.rate}, ${price.goj ? price.perPiece : 0}) RETURNING id`)) as Record<string, unknown>[];
   if (worker) await setWorker(`w${added.id}`, worker);
   for (const r of await rowsOf("work", Number(added.id))) await logWork(session.name, "Added", r, describe(r, await supplierName(r.supplierId)));
   revalidatePath("/production");
@@ -73,9 +78,10 @@ export async function saveFieldSettings(f: FormData) {
   const onOff = (v: boolean) => (v ? "on" : "off");
   for (const type of f.getAll("types").map((t) => workName(String(t)).slice(0, 40)).filter(Boolean)) {
     const was = fieldsFor(current, type), supplier = supplierOn.has(type), worker = workerOn.has(type);
-    if (was.supplier === supplier && was.worker === worker) continue;
-    await setFields(type, supplier, worker);
-    await logWork(session.name, "Edited", { key: "", type, sku: "" }, `Fields: supplier ${onOff(supplier)}, worker ${onOff(worker)}`);
+    const rate = f.has(`rate:${type}`) ? Math.max(0, num(f, `rate:${type}`)) : was.rate;
+    if (was.supplier === supplier && was.worker === worker && was.rate === rate) continue;
+    await setFields(type, supplier, worker, rate);
+    await logWork(session.name, "Edited", { key: "", type, sku: "" }, `Settings: supplier ${onOff(supplier)}, worker ${onOff(worker)}, rate ${rate}`);
   }
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");
@@ -88,7 +94,7 @@ export async function addWorkType(f: FormData) {
   const type = workName(str(f, "newWork")).slice(0, 40);
   if (!type) redirect("/production?error=Type+a+work+name");
   if (!workTypes(await getWorks(), await getFieldSettings()).includes(type)) {
-    await setFields(type, f.get("useSupplier") === "1", f.get("useWorker") === "1");
+    await setFields(type, f.get("useSupplier") === "1", f.get("useWorker") === "1", Math.max(0, num(f, "newRate")));
     await logWork(session.name, "Added", { key: "", type, sku: "" }, "New work");
   }
   revalidatePath("/production");
@@ -144,11 +150,12 @@ export async function updateWork(f: FormData) {
   const [w] = Array.from(await db.execute(sql`UPDATE production_works
     SET status = ${status}, received_qty = CASE WHEN ${done}::boolean THEN qty ELSE 0 END, received_date = ${done ? today() : null}::date
     WHERE id = ${id}
-    RETURNING date::text AS date, work_type, sku, supplier_id, qty, rate`)) as Record<string, unknown>[];
+    RETURNING date::text AS date, work_type, sku, supplier_id, qty, rate, fabric_per_unit`)) as Record<string, unknown>[];
   if (!w) redirect("/production?error=Work+not+found");
   if (before && before.status !== status) await logWork(session.name, "Edited", before, `Status: ${before.status} → ${status}`);
   if (done && w.supplier_id) {
-    const qty = Number(w.qty), rate = Number(w.rate);
+    const fabric = Number(w.fabric_per_unit) || 0;
+    const qty = Number(w.qty) * (fabric > 0 ? fabric : 1), rate = Number(w.rate);
     await upsertLedger(`PRD-W-${id}`, String(w.date), Number(w.supplier_id), String(w.sku), `${w.work_type} work #${id}`, qty, rate, qty * rate);
   }
   revalidatePath("/production");

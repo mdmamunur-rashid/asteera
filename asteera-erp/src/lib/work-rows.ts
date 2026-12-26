@@ -4,6 +4,8 @@ export const STAGE_WORKS = ["Sewing", "Printing"];
 export type Work = {
   id: number; date: string; type: string; sku: string; itemName: string; supplierId: number | null;
   qty: number; rate: number; status: string; receivedQty: number; receivedDate: string | null;
+  /** Goj of fabric per piece: printing is billed per goj. 0 for other works and older entries. */
+  fabricPerUnit?: number;
 };
 
 type Batch = {
@@ -16,7 +18,7 @@ export type WorkRow = {
   key: string; type: string; date: string; batchId: number | null; workId: number | null; stage: "print" | "sew" | null;
   sku: string; itemName: string; supplierId: number | null; qty: number; worker: string;
   /** What the rate is multiplied by: pieces, except printing of a batch, which is billed per fabric unit. */
-  billQty: number; rate: number; amount: number; status: string; receivedQty: number; receivedDate: string | null;
+  billQty: number; perGoj: boolean; rate: number; amount: number; status: string; receivedQty: number; receivedDate: string | null;
 };
 
 /** "print", " SEWING " -> "Printing", "Sewing"; custom names keep one spelling. */
@@ -40,18 +42,20 @@ export function workRows(batches: Batch[], works: Work[], workers: Map<string, s
     const neither = !sew && !print; // nothing assigned yet: list both so the batch never disappears
     const base = { date: b.date, batchId: b.id, workId: null, sku: b.sku, itemName: b.itemName, qty: b.qty };
     if (sew || neither) {
-      rows.push({ ...base, key: `s${b.id}`, type: "Sewing", stage: "sew", supplierId: b.sewSupplierId, billQty: b.qty, rate: b.sewUnitCost,
+      rows.push({ ...base, key: `s${b.id}`, type: "Sewing", stage: "sew", supplierId: b.sewSupplierId, billQty: b.qty, perGoj: false, rate: b.sewUnitCost,
         amount: b.qty * b.sewUnitCost, status: b.sewStatus, receivedQty: b.sewReceivedQty, receivedDate: b.sewReceivedDate });
     }
     if (print || neither) {
       const fabric = b.qty * b.fabricPerUnit;
-      rows.push({ ...base, key: `p${b.id}`, type: "Printing", stage: "print", supplierId: b.printSupplierId, billQty: fabric, rate: b.printRate,
+      rows.push({ ...base, key: `p${b.id}`, type: "Printing", stage: "print", supplierId: b.printSupplierId, billQty: fabric, perGoj: true, rate: b.printRate,
         amount: fabric * b.printRate, status: b.printStatus, receivedQty: b.printReceivedQty, receivedDate: b.printReceivedDate });
     }
   }
   for (const w of works) {
+    const perGoj = (w.fabricPerUnit ?? 0) > 0;
+    const billQty = perGoj ? w.qty * w.fabricPerUnit! : w.qty;
     rows.push({ key: `w${w.id}`, type: w.type, date: w.date, batchId: null, workId: w.id, stage: null, sku: w.sku, itemName: w.itemName,
-      supplierId: w.supplierId, qty: w.qty, billQty: w.qty, rate: w.rate, amount: w.qty * w.rate, status: w.status,
+      supplierId: w.supplierId, qty: w.qty, billQty, perGoj, rate: w.rate, amount: billQty * w.rate, status: w.status,
       receivedQty: w.receivedQty, receivedDate: w.receivedDate });
   }
   return rows.map((r) => ({ ...r, worker: workers.get(r.key) ?? "" })).sort((a, b) => b.date.localeCompare(a.date) || (b.batchId ?? b.workId ?? 0) - (a.batchId ?? a.workId ?? 0));
@@ -69,6 +73,25 @@ export function filterRows(rows: WorkRow[], f: WorkFilter): WorkRow[] {
     && (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to));
 }
 
-/** Which of the two name fields a kind of work uses; both unless switched off. */
-export type FieldSettings = Record<string, { supplier: boolean; worker: boolean }>;
-export const fieldsFor = (settings: FieldSettings, type: string) => settings[type] ?? { supplier: true, worker: true };
+/** Per kind of work: which name fields it uses, and the fixed rate of works that are not priced by SKU. */
+export type FieldSettings = Record<string, { supplier: boolean; worker: boolean; rate: number }>;
+export const fieldsFor = (settings: FieldSettings, type: string) => settings[type] ?? { supplier: true, worker: true, rate: 0 };
+
+/** A SKU's figures from "SKU Fabric Need". */
+export type SkuRate = { sewUnitCost: number; printRate: number; fabricPerUnit: number };
+
+/**
+ * The automatic price of new work. Sewing: the SKU's sewing cost per piece. Printing: goj per piece × the SKU's print
+ * rate per goj. Anything else: the rate set for that work. `missing` says what still has to be set up.
+ */
+export function unitPrice(type: string, sku: SkuRate | undefined, workRate: number): { rate: number; perPiece: number; goj: boolean; missing: string } {
+  if (type === "Sewing") {
+    const rate = sku?.sewUnitCost ?? 0;
+    return { rate, perPiece: 1, goj: false, missing: rate > 0 ? "" : "No sewing cost for this SKU in SKU Fabric Need" };
+  }
+  if (type === "Printing") {
+    const rate = sku?.printRate ?? 0, perPiece = sku?.fabricPerUnit ?? 0;
+    return { rate, perPiece, goj: true, missing: rate > 0 && perPiece > 0 ? "" : "No print rate or goj for this SKU in SKU Fabric Need" };
+  }
+  return { rate: workRate, perPiece: 1, goj: false, missing: workRate > 0 ? "" : "No rate set for this work in ⚙ Works (All works tab)" };
+}
