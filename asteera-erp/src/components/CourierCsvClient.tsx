@@ -247,6 +247,7 @@ export default function CourierCsvClient({
           <select value={courier} onChange={(e) => setCourier(e.target.value)}>
             <option>Pathao</option>
             <option>Steadfast</option>
+            <option>Carrybee</option>
             <option>RedX</option>
             <option>Other</option>
           </select>

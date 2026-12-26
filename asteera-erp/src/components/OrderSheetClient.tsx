@@ -94,7 +94,7 @@ export const BASE_COLUMNS: ColDef[] = [
   { key: "address", label: "Customer Address", width: 200 },
   { key: "district", label: "District", width: 105 },
   { key: "status", label: "Order Status", type: "select", options: ALL_STATUSES, width: 120 },
-  { key: "courier", label: "Delivery Method", type: "select", options: ["", "Pathao", "Steadfast", "RedX", "Other"], width: 115 },
+  { key: "courier", label: "Delivery Method", type: "select", options: ["", "Pathao", "Steadfast", "Carrybee", "RedX", "Other"], width: 115 },
   { key: "invoiceNo", label: "Order Invoice No.", width: 130 },
   { key: "trackingNo", label: "Courier Tracking No", width: 135 },
   { key: "billDate", label: "Bill Date", type: "date", width: 120 },

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useState, type ReactNode } from "react";
 
-export type NavChild = { href: string; label: string };
+export type NavChild = { href: string; label: string; mod?: string };
 export type NavItem = { href?: string; label: string; mod: string; children?: NavChild[] };
 
 const ICONS: Record<string, ReactNode> = {
@@ -41,7 +41,7 @@ function SidebarNavInner({ items }: { items: NavItem[] }) {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState("");
 
-  function isHrefActive(href: string, isTopLevel = false): boolean {
+  function isHrefActive(href: string): boolean {
     const [base, qs] = href.split("?");
     if (base === "/") return pathname === "/";
     if (pathname !== base) return false;
@@ -52,7 +52,7 @@ function SidebarNavInner({ items }: { items: NavItem[] }) {
       }
       return true;
     }
-    if (isTopLevel && base === "/sales") {
+    if (base === "/sales") {
       return !searchParams.get("brand") && !searchParams.get("courier") && searchParams.get("status") !== "Hold";
     }
     return true;
@@ -116,7 +116,7 @@ function SidebarNavInner({ items }: { items: NavItem[] }) {
           }
 
           const href = item.href ?? "/";
-          const active = isHrefActive(href, true);
+          const active = isHrefActive(href);
           return (
             <Link key={href + item.label} href={href} className={`nav-item${active ? " active" : ""}`}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>

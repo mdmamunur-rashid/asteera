@@ -14,6 +14,7 @@ function revalidateDispatch() {
 /** Single-order / no-JS fallback form submit (redirects back with a message). */
 export async function dispatchSelectedToCourier(f: FormData) {
   await requireSession();
+  if (str(f, "courier") === "Carrybee") redirect("/courier/dispatch?courier=Carrybee&error=Carrybee+is+not+connected+by+API");
   const courier = str(f, "courier") === "Steadfast" ? "Steadfast" : "Pathao";
   const ids = f.getAll("ids").map(Number).filter((n) => n > 0);
   const backTo = `/courier/dispatch?courier=${encodeURIComponent(courier)}`;
@@ -41,6 +42,7 @@ export async function dispatchChunk(
   rawIds: number[],
 ): Promise<{ okCount: number; skipped: number; errors: string[] }> {
   await requireSession();
+  if (courierRaw === "Carrybee") return { okCount: 0, skipped: 0, errors: ["Carrybee is not connected by API"] };
   const courier = courierRaw === "Steadfast" ? "Steadfast" : "Pathao";
   const ids = Array.from(new Set(rawIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))).slice(0, 25);
   if (ids.length === 0) return { okCount: 0, skipped: 0, errors: [] };

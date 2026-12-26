@@ -13,7 +13,7 @@ export default async function CourierDispatchPage({
   searchParams: Promise<{ courier?: string; ok?: string; error?: string }>;
 }) {
   const { courier: rawCourier, ok, error } = await searchParams;
-  const courier: "Pathao" | "Steadfast" = rawCourier === "Steadfast" ? "Steadfast" : "Pathao";
+  const courier = rawCourier === "Steadfast" || rawCourier === "Carrybee" ? rawCourier : "Pathao";
 
   const [rows, counts] = await Promise.all([
     db
@@ -51,12 +51,20 @@ export default async function CourierDispatchPage({
         <Link href="/courier/dispatch?courier=Steadfast" className={`tab ${courier === "Steadfast" ? "active" : ""}`}>
           Steadfast Billed ({countMap.get("Steadfast") ?? 0})
         </Link>
+        <Link href="/courier/dispatch?courier=Carrybee" className={`tab ${courier === "Carrybee" ? "active" : ""}`}>
+          Carrybee Billed ({countMap.get("Carrybee") ?? 0})
+        </Link>
       </div>
 
       {error && <div className="err">{error}</div>}
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
 
+      {courier === "Carrybee" && (
+        <div className="card" style={{ marginBottom: 10 }}>Carrybee is not connected by API, so book these parcels in Carrybee yourself. The list below shows the billed orders.</div>
+      )}
+
       <CourierDispatchClient
+        key={courier}
         courier={courier}
         rows={rows.map((r, idx) => {
           const b = resolvedBrands[idx];

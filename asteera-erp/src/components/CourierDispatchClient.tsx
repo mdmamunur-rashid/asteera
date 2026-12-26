@@ -31,7 +31,7 @@ export default function CourierDispatchClient({
   dispatchAction,
   dispatchChunkAction,
 }: {
-  courier: "Pathao" | "Steadfast";
+  courier: "Pathao" | "Steadfast" | "Carrybee";
   rows: CourierBilledRow[];
   dispatchAction: (f: FormData) => Promise<void>;
   dispatchChunkAction: (courier: string, ids: number[]) => Promise<{ okCount: number; skipped: number; errors: string[] }>;
@@ -41,6 +41,7 @@ export default function CourierDispatchClient({
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [summary, setSummary] = useState<{ ok: number; skipped: number; total: number; errors: string[] } | null>(null);
   const busy = progress !== null;
+  const canSend = courier !== "Carrybee"; // no API connection
   const allChecked = rows.length > 0 && selected.length === rows.length;
   const fmt = (n: number) => new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 }).format(n);
 
@@ -80,14 +81,14 @@ export default function CourierDispatchClient({
 
   return (
     <div className="card">
-      <div className="toolbar" style={{ marginBottom: 10 }}>
+      {canSend && <div className="toolbar" style={{ marginBottom: 10 }}>
         <button className="btn" disabled={selected.length === 0 || busy} onClick={() => sendInChunks(selected)}>
           Send Selected ({selected.length}) to {courier} →
         </button>
         <button className="btn secondary" disabled={rows.length === 0 || busy} onClick={() => sendInChunks(rows.map((r) => r.id))}>
           Send All ({rows.length}) to {courier}
         </button>
-      </div>
+      </div>}
 
       {progress && (
         <div style={{ marginBottom: 10 }}>
@@ -165,13 +166,13 @@ export default function CourierDispatchClient({
                     </span>
                   </td>
                   <td>
-                    <form action={dispatchAction} style={{ margin: 0 }}>
+                    {!canSend ? <Link href={`/sales/${r.id}`} className="btn secondary" style={{ padding: "4px 10px", fontSize: 11.5 }}>Open</Link> : <form action={dispatchAction} style={{ margin: 0 }}>
                       <input type="hidden" name="courier" value={courier} />
                       <input type="hidden" name="ids" value={r.id} />
                       <button className="btn" style={{ padding: "4px 10px", fontSize: 11.5 }}>
                         Send to {courier}
                       </button>
-                    </form>
+                    </form>}
                   </td>
                 </tr>
               );

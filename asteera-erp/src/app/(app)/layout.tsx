@@ -18,44 +18,61 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     ? { uid: dbUser.id, name: dbUser.name, role: dbUser.role, permissions: resolvePermissions(dbUser.role, dbUser.permissions) }
     : s;
 
+  // Menu order and grouping as laid out by the owner. A child's `mod` is the permission it needs (default: its group's).
   const NAV: NavItem[] = [
     { href: "/", label: "Dashboard", mod: "dashboard" },
     { href: "/product-check", label: "Product check", mod: "product-check" },
-    { href: "/inventory", label: "Inventory", mod: "inventory" },
-    { href: "/suppliers", label: "Suppliers", mod: "suppliers" },
+    {
+      label: "Product", mod: "inventory",
+      children: [
+        { href: "/inventory", label: "Inventory" },
+        { href: "/suppliers", label: "Suppliers", mod: "suppliers" },
+      ],
+    },
     {
       label: "Purchase", mod: "purchases",
       children: [
-        { href: "/fabrics", label: "Fabric purchase" },
-        { href: "/purchases", label: "Product purchase" },
+        { href: "/fabrics", label: "Fabric Purchase" },
+        { href: "/purchases", label: "Product Purchase" },
       ],
     },
-    { href: "/wholesale", label: "Wholesale", mod: "wholesale" },
-    { href: "/sales", label: "Sales / Orders", mod: "sales" },
+    {
+      label: "Sales", mod: "sales",
+      children: [
+        { href: "/sales", label: "Sales & Orders" },
+        { href: "/wholesale", label: "Wholesale", mod: "wholesale" },
+      ],
+    },
     { href: "/moderator-orders", label: "Orders from Moderator", mod: "moderator-orders" },
     { href: "/sheet-edit?tab=orders", label: "Order Sheet", mod: "sheet-edit" },
-    { href: "/tasks", label: "Task & follow up", mod: "tasks" },
-    { href: "/expenses", label: "Expenses", mod: "expenses" },
-    { href: "/cash-flow", label: "Cash Flow", mod: "cash-flow" },
-    { href: "/p-demand", label: "P. Demand", mod: "p-demand" },
-    { href: "/issues", label: "Issues & Resolution", mod: "issues" },
-    { href: "/history", label: "Edit History", mod: "history" },
-    {
-      label: "Material Production", mod: "production",
-      children: [
-        { href: "/production", label: "Production log" },
-        { href: "/production/fabric-need", label: "SKU Fabric need" },
-        { href: "/production/daily-sewing", label: "Daily Sewing Production" },
-      ],
-    },
     {
       label: "Courier", mod: "courier",
       children: [
         { href: "/courier/dispatch?courier=Pathao", label: "Pathao Orders (Billed)" },
         { href: "/courier/dispatch?courier=Steadfast", label: "Steadfast Orders (Billed)" },
+        { href: "/courier/dispatch?courier=Carrybee", label: "Carrybee (Billed)" },
         { href: "/sales?status=Hold", label: "Pickup Failed" },
         { href: "/courier/returns", label: "Return order" },
         { href: "/courier/payment-csv", label: "Courier payment CSV" },
+      ],
+    },
+    {
+      label: "Task & issues", mod: "tasks",
+      children: [
+        { href: "/tasks", label: "Task & follow up" },
+        { href: "/issues", label: "Issues & Resolution", mod: "issues" },
+      ],
+    },
+    { href: "/expenses", label: "Expenses", mod: "expenses" },
+    { href: "/cash-flow", label: "Cash Flow", mod: "cash-flow" },
+    {
+      label: "Material Production", mod: "production",
+      children: [
+        { href: "/p-demand", label: "P. Demand", mod: "p-demand" },
+        { href: "/production", label: "Production log" },
+        { href: "/production/fabric-need", label: "SKU Fabric need" },
+        { href: "/production/daily-sewing", label: "Daily Sewing Production" },
+        { href: "/history", label: "Edit History", mod: "history" },
       ],
     },
     {
@@ -67,9 +84,13 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       ],
     },
     { href: "/campaigns", label: "Facebook Campaign Tracker", mod: "campaigns" },
-    { href: "/ledger", label: "Supplier ledger", mod: "ledger" },
-    { href: "/wholesale-ledger", label: "Wholesale ledger", mod: "wholesale-ledger" },
-    { href: "/users", label: "Users & Role Control", mod: "users" },
+    {
+      label: "Ledger", mod: "ledger",
+      children: [
+        { href: "/ledger", label: "Supplier ledger" },
+        { href: "/wholesale-ledger", label: "Wholesale ledger", mod: "wholesale-ledger" },
+      ],
+    },
     {
       label: "Stock", mod: "stock",
       children: [
@@ -77,6 +98,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         { href: "/inventory", label: "Product Stock" },
       ],
     },
+    { href: "/users", label: "Users & Role Control", mod: "users" },
     { href: "/settings", label: "Settings, Logos & Sheet Sync", mod: "settings" },
     {
       label: "Report", mod: "report",
@@ -108,7 +130,13 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     report: "dashboard",
   };
 
-  const allowed = NAV.filter((item) => canAccess(liveSession, permAlias[item.mod] ?? item.mod));
+  const may = (mod: string) => canAccess(liveSession, permAlias[mod] ?? mod);
+  // A group shows when at least one of its pages is allowed, with only those pages.
+  const allowed = NAV.flatMap((item): NavItem[] => {
+    if (!item.children) return may(item.mod) ? [item] : [];
+    const children = item.children.filter((c) => may(c.mod ?? item.mod));
+    return children.length > 0 ? [{ ...item, children }] : [];
+  });
   const initial = (liveSession?.name?.[0] ?? "A").toUpperCase();
 
   const sidebar = (
