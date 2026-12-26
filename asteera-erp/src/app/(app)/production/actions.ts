@@ -44,7 +44,7 @@ export async function createWork(f: FormData) {
   // The rate is never taken from the form.
   const [ref] = (await db.select().from(schema.skuProductionRefs)).filter((r) => r.sku.trim().toLowerCase() === sku.trim().toLowerCase());
   const own = (await getSkuWorkRates())[sku.trim().toLowerCase()];
-  const price = unitPrice(type, { sewUnitCost: ref?.sewUnitCost ?? 0, printRate: ref?.printRate ?? 0, fabricPerUnit: ref?.fabricPerUnit ?? 0, works: own }, use.rate, str(f, "basis") ? str(f, "basis") === "goj" : use.perGoj);
+  const price = unitPrice(type, { sewUnitCost: ref?.sewUnitCost ?? 0, printRate: ref?.printRate ?? 0, fabricPerUnit: ref?.fabricPerUnit ?? 0, works: own }, use.rate, use.perGoj);
   // Sewing and printing are paid work: refuse rather than record a ৳0 bill.
   if ((type === "Sewing" || type === "Printing") && price.missing) redirect(`/production?${new URLSearchParams({ work: type, error: `${price.missing} (${sku}). Add it there first.` })}`);
   const [added] = Array.from(await db.execute(sql`INSERT INTO production_works (date, work_type, sku, item_name, supplier_id, qty, rate, fabric_per_unit)
