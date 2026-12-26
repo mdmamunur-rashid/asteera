@@ -541,6 +541,11 @@ table input, table select {
   gap: 4px;
 }
 
+/* Forms with a note under some boxes: keep the boxes level by aligning from the top. */
+.form.form-top { align-items: start; }
+.form.form-top > .btn { margin-top: 19px; }
+@media (max-width: 768px) { .form.form-top > .btn { margin-top: 0; } }
+
 /* Elegant Compact Buttons */
 .btn {
   background: linear-gradient(135deg, #bd9230, #966d18);

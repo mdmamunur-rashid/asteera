@@ -96,7 +96,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
       )}
       <details className="card" key={work} open>
         <summary><b>+ Add {work ? `${work} work` : "work"}</b></summary>
-        <form action={createWork} className="form" style={{ marginTop: 12 }}>
+        <form action={createWork} className="form form-top" style={{ marginTop: 12 }}>
           <AddWorkFields work={work} types={types} settings={settings} skuRates={skuRates}
             skus={items.map((i) => ({ key: `${i.sku}-${i.size}`, sku: i.sku, name: i.name }))}
             supplier={(
