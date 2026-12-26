@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import AppShellClient from "@/components/AppShellClient";
 import SidebarNav, { type NavItem } from "@/components/SidebarNav";
 import { canAccess, getDefaultLandingRoute, getSession, resolvePermissions } from "@/lib/auth";
+import { closedToModerator } from "@/lib/moderator-access";
 import { getDefaultBrand, isStandaloneMode } from "@/lib/settings";
 import { logout } from "../login/actions";
 
@@ -131,10 +132,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   };
 
   const may = (mod: string) => canAccess(liveSession, permAlias[mod] ?? mod);
+  const isModerator = liveSession?.role?.toLowerCase() === "moderator";
+  const open = (href: string) => !isModerator || !closedToModerator(href);
   // A group shows when at least one of its pages is allowed, with only those pages.
   const allowed = NAV.flatMap((item): NavItem[] => {
-    if (!item.children) return may(item.mod) ? [item] : [];
-    const children = item.children.filter((c) => may(c.mod ?? item.mod));
+    if (!item.children) return may(item.mod) && open(item.href ?? "") ? [item] : [];
+    const children = item.children.filter((c) => may(c.mod ?? item.mod) && open(c.href ?? ""));
     return children.length > 0 ? [{ ...item, children }] : [];
   });
   const initial = (liveSession?.name?.[0] ?? "A").toUpperCase();
@@ -173,7 +176,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   const homeHref = getDefaultLandingRoute(liveSession);
   return (
-    <AppShellClient brandName={brand.name} isAdmin={liveSession?.role?.toLowerCase() === "admin"} homeHref={homeHref} sidebar={sidebar}>
+    <AppShellClient brandName={brand.name} isAdmin={liveSession?.role?.toLowerCase() === "admin"} isModerator={isModerator} homeHref={homeHref} sidebar={sidebar}>
       {children}
     </AppShellClient>
   );

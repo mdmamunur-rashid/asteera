@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { and, desc, eq, gte, like, lte, or, type SQL } from "drizzle-orm";
+import { inArray, and, desc, eq, gte, like, lte, or, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import ModeratorOrdersClient from "@/components/ModeratorOrdersClient";
-import { canViewAllOrders, getAllowedPages, getSession, resolvePermissions } from "@/lib/auth";
+import { canViewAllOrders, extractAllowedPages, getAllowedPages, getSession, resolvePermissions } from "@/lib/auth";
 import { getBrandings } from "@/lib/settings";
 import { fmt } from "@/lib/util";
 import { deleteOrder } from "../sales/actions";
@@ -38,6 +38,7 @@ export default async function ModeratorOrdersPage({
     return k !== "website" && k !== "aroni world";
   });
   const brandNames = getAllowedPages(liveSession, allBrands);
+  const pageLimit = liveSession?.role?.toLowerCase() === "moderator" && !restrictOwner ? extractAllowedPages(liveSession.permissions) : [];
 
   // Scope for moderator counts (includes ALL orders submitted by moderators in date range so admin can count per moderator!)
   const countScope: SQL[] = [];
@@ -46,6 +47,8 @@ export default async function ModeratorOrdersPage({
   if (brand) countScope.push(eq(schema.orders.pageName, brand));
   if (restrictOwner) countScope.push(eq(schema.orders.initiateBy, restrictOwner));
 
+  if (pageLimit.length > 0) countScope.push(inArray(schema.orders.pageName, pageLimit));
+
   // Scope for pending orders waiting in "Orders from Moderator" (status = 'New')
   const listScope: SQL[] = [eq(schema.orders.status, "New")];
   if (from) listScope.push(gte(schema.orders.date, from));
@@ -53,6 +56,7 @@ export default async function ModeratorOrdersPage({
   if (brand) listScope.push(eq(schema.orders.pageName, brand));
   if (restrictOwner) listScope.push(eq(schema.orders.initiateBy, restrictOwner));
   else if (moderator) listScope.push(eq(schema.orders.initiateBy, moderator));
+  if (pageLimit.length > 0) listScope.push(inArray(schema.orders.pageName, pageLimit));
   if (term) {
     listScope.push(or(like(schema.orders.customerName, term), like(schema.orders.phone, term), like(schema.orders.productSku, term))!);
   }

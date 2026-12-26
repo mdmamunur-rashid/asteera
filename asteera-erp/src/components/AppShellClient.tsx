@@ -77,12 +77,14 @@ type SystemStats = {
 export default function AppShellClient({
   brandName,
   isAdmin = false,
+  isModerator = false,
   homeHref = "/",
   sidebar,
   children,
 }: {
   brandName: string;
   isAdmin?: boolean;
+  isModerator?: boolean;
   homeHref?: string;
   sidebar: ReactNode;
   children: ReactNode;
@@ -380,11 +382,11 @@ export default function AppShellClient({
             </svg>
             <span>Home</span>
           </Link>
-          <Link href="/sales" className={`mbn-item${pathname === "/sales" ? " active" : ""}`}>
+          <Link href={isModerator ? "/moderator-orders" : "/sales"} className={`mbn-item${pathname === (isModerator ? "/moderator-orders" : "/sales") ? " active" : ""}`}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M6 2h12v20l-3-2-3 2-3-2-3 2V2z" /><path d="M9 7h6M9 11h6" />
             </svg>
-            <span>Orders</span>
+            <span>{isModerator ? "My Orders" : "Orders"}</span>
           </Link>
           <Link href="/sales/new" className={`mbn-item mbn-cta${pathname === "/sales/new" ? " active" : ""}`}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -392,12 +394,12 @@ export default function AppShellClient({
             </svg>
             <span>New</span>
           </Link>
-          <Link href="/sheet-edit?tab=orders" className={`mbn-item${pathname.startsWith("/sheet-edit") ? " active" : ""}`}>
+          {!isModerator && <Link href="/sheet-edit?tab=orders" className={`mbn-item${pathname.startsWith("/sheet-edit") ? " active" : ""}`}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18" />
             </svg>
             <span>Sheet</span>
-          </Link>
+          </Link>}
           <button type="button" className={`mbn-item${open ? " active" : ""}`} onClick={() => setOpen(true)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
