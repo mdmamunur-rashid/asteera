@@ -36,7 +36,14 @@ export async function guessOrderLoc(pageName: string, district: string, address:
   if (!city) return null;
   const zones = await list(pageName, `/aladdin/api/v1/cities/${city.id}/zone-list`, "zone_id", "zone_name");
   const hay = words(address ?? "");
-  const named = zones.filter((z) => words(z.name).trim() && hay.includes(words(z.name))).sort((a, b) => b.name.length - a.name.length)[0];
-  const zone = named ?? zones.find((z) => /sadar/i.test(z.name)) ?? zones[0];
+  // "Keraniganj Sadar" also matches an address that only says "Keraniganj".
+  const base = (name: string) => words(name.replace(/\bsadar\b|\(.*?\)/gi, " "));
+  const named = zones.filter((z) => base(z.name).trim().length > 2 && base(z.name).trim() !== city.name.toLowerCase() && hay.includes(base(z.name)))
+    .sort((a, b) => b.name.length - a.name.length)[0];
+  // Nothing named: in Dhaka an inside-city zone (a "Sadar" zone there is a suburb, priced higher); elsewhere the district town.
+  const usual = target === "dhaka"
+    ? ["dhanmondi", "mirpur", "mohammadpur", "gulshan", "uttara"].map((n) => zones.find((z) => z.name.toLowerCase().includes(n))).find(Boolean)
+    : zones.find((z) => /sadar/i.test(z.name));
+  const zone = named ?? usual ?? zones[0];
   return zone ? { cityId: city.id, zoneId: zone.id, cityName: city.name, zoneName: zone.name } : null;
 }
