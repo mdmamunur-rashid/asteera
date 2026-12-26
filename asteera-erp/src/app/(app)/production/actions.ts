@@ -61,6 +61,43 @@ export async function saveWorker(f: FormData) {
   redirect(logUrl(str(f, "back")));
 }
 
+/** Change the supplier of one row. An unpaid bill moves with it; a bill with money paid on it stays put. */
+export async function saveSupplier(f: FormData) {
+  const session = await requireProduction("production-log");
+  const key = str(f, "key"), back = str(f, "back");
+  const fail = (message: string) => `/production?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(back)), error: message })}`;
+  if (!/^[spw]\d+$/.test(key)) redirect(logUrl(back));
+  const id = Number(key.slice(1)), supplierId = Number(f.get("supplierId")) || null;
+  const row = (await rowsOf(key.startsWith("w") ? "work" : "batch", id)).find((r) => r.key === key);
+  if (!row || row.supplierId === supplierId) redirect(logUrl(back));
+  if (row.stage && !supplierId) redirect(fail("Choose a supplier for this batch work"));
+
+  const ref = `PRD-${key[0].toUpperCase()}-${id}`;
+  const [bill] = await db.select().from(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, ref)).limit(1);
+  if (bill && bill.amountPaid > 0) redirect(fail("Supplier not changed: this bill already has a payment. Remove the payment in Supplier Ledger first."));
+
+  if (row.stage === "print") await db.update(schema.productionBatches).set({ printSupplierId: supplierId }).where(eq(schema.productionBatches.id, id));
+  else if (row.stage === "sew") await db.update(schema.productionBatches).set({ sewSupplierId: supplierId }).where(eq(schema.productionBatches.id, id));
+  else {
+    await ensureWorksTable();
+    await db.execute(sql`UPDATE production_works SET supplier_id = ${supplierId} WHERE id = ${id}`);
+  }
+
+  if (bill && supplierId) await db.update(schema.ledgerEntries).set({ supplierId }).where(eq(schema.ledgerEntries.ref, ref));
+  else if (bill) await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, ref));
+  else if (supplierId && row.status === "Done") {
+    const qty = row.stage === "sew" ? row.receivedQty || row.qty : row.billQty;
+    const description = row.stage ? `${row.type} batch #${id}` : `${row.type} work #${id}`;
+    await upsertLedger(ref, row.date, supplierId, row.sku, description, qty, row.rate, qty * row.rate);
+  }
+
+  await logWork(session.name, "Edited", row, `Supplier: ${(await supplierName(row.supplierId)) || "—"} → ${(await supplierName(supplierId)) || "—"}`);
+  revalidatePath("/production");
+  revalidatePath("/production/daily-sewing");
+  revalidatePath("/ledger");
+  redirect(logUrl(back));
+}
+
 /** Status of a single work; "Done" writes the supplier's bill (amount paid preserved). */
 export async function updateWork(f: FormData) {
   const session = await requireProduction("production-log");

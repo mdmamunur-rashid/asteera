@@ -9,7 +9,7 @@ import { requireProduction } from "@/lib/production-access";
 import { getWorkers, getWorks } from "@/lib/production-works";
 import { filterRows, readFilter, workRows, workTypes, type WorkFilter, type WorkRow } from "@/lib/work-rows";
 import { fmt, STAGE_STATUSES, today } from "@/lib/util";
-import { createWork, deleteBatch, deleteWork, saveWorker, updateStage, updateWork } from "./actions";
+import { createWork, deleteBatch, deleteWork, saveSupplier, saveWorker, updateStage, updateWork } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +38,6 @@ export default async function Production({ searchParams }: { searchParams: Promi
     db.select().from(schema.suppliers),
     db.select({ sku: schema.items.sku, name: schema.items.name, size: schema.items.size }).from(schema.items).orderBy(asc(schema.items.sku)),
   ]);
-  const supName = (id: number | null) => sups.find((s) => s.id === id)?.name ?? "—";
   const types = workTypes(works);
   const names = [...new Set(workers.values())].sort();
   const rows = filterRows(workRows(batches, works, workers), filter);
@@ -85,7 +84,18 @@ export default async function Production({ searchParams }: { searchParams: Promi
           <tbody>{rows.map((r) => (
             <tr key={r.key}>
               <td>{r.batchId ? `#${r.batchId}` : "—"}</td><td>{r.date}</td><td><b>{r.type}</b></td>
-              <td>{r.sku}<br /><small>{r.itemName}</small></td><td>{fmt(r.qty)}</td><td>{supName(r.supplierId)}</td>
+              <td>{r.sku}<br /><small>{r.itemName}</small></td><td>{fmt(r.qty)}</td>
+              <td>
+                <form action={saveSupplier} className="toolbar" style={{ marginBottom: 0, flexWrap: "nowrap" }}>
+                  <input type="hidden" name="key" value={r.key} />
+                  <input type="hidden" name="back" value={back} />
+                  <select name="supplierId" defaultValue={r.supplierId ?? ""} key={r.supplierId ?? 0}>
+                    <option value="">—</option>
+                    {sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                  <button className="btn secondary">Save</button>
+                </form>
+              </td>
               <td>
                 <form action={saveWorker} className="toolbar" style={{ marginBottom: 0, flexWrap: "nowrap" }}>
                   <input type="hidden" name="key" value={r.key} />
