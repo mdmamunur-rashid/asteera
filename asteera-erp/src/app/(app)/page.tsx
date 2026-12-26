@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
+import { Attention, BarList, Kpi, SalesTrend } from "@/components/DashboardWidgets";
 import { PathaoBreakdown, ProfitBreakdown, StockBreakdown } from "@/components/DashboardBreakdown";
 import { canAccess, getDefaultLandingRoute, getSession, resolvePermissions } from "@/lib/auth";
 import { getStockMap } from "@/lib/queries";
@@ -162,49 +163,84 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const totalDayExpenses = Number(todayExpRow[0].t);
   const netProfitLoss = totalDaySales - totalDayCost - totalDayCourier - totalReturnCost - totalDayExpenses;
 
+  // Order value of each of the 14 days ending on the report date.
+  const trendDates = Array.from({ length: 14 }, (_, i) => new Date(Date.parse(`${reportDate}T00:00:00Z`) - (13 - i) * 86_400_000).toISOString().slice(0, 10));
+  const trendRows = await db
+    .select({ date: schema.orders.date, total: sql<number>`COALESCE(SUM(${schema.orders.total}),0)`, orders: sql<number>`COUNT(*)` })
+    .from(schema.orders)
+    .where(sql`${schema.orders.date} >= ${trendDates[0]} AND ${schema.orders.date} <= ${reportDate} AND ${schema.orders.status} NOT IN ('Cancelled','New')`)
+    .groupBy(schema.orders.date);
+  const trendMap = new Map(trendRows.map((r) => [String(r.date), r]));
+  const trend = trendDates.map((date) => ({ date, total: Number(trendMap.get(date)?.total ?? 0), orders: Number(trendMap.get(date)?.orders ?? 0) }));
+
+  const statusCount = (name: string) => Number(statusRows.find((r) => r.s === name)?.c ?? 0);
+  const shortStock = stockLines.filter((l) => l.remaining < 0).length;
+  const taka = (n: number) => `${n < 0 ? "−" : ""}৳ ${fmt(Math.abs(n))}`;
+
   return (
     <>
-      <h2 className="noprint">Dashboard</h2>
-      <div className="grid noprint" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
-        <div className="stat c-green"><b>৳ {fmt(salesRow[0].t)}</b><span>Sales this month ({salesRow[0].c} invoices)</span></div>
-        <div className="stat c-blue"><b>৳ {fmt(Number(salesRow[0].t) - Number(salesRow[0].paid))}</b><span>Receivable this month</span></div>
-        <div className="stat c-rose"><b>৳ {fmt(expRow[0].t)}</b><span>Expenses this month</span></div>
-        <div className="stat c-teal"><b>৳ {fmt(stockValue)}</b><span>Stock value (at cost)</span></div>
-        <div className="stat c-amber"><b>৳ {fmt(poOwed)}</b><span>Owed on purchase orders</span></div>
-        <div className="stat c-violet"><b>৳ {fmt(ledgerRow[0].due)}</b><span>Owed to production suppliers</span></div>
+      <div className="dash-head noprint">
+        <h2>Dashboard</h2>
+        <form className="toolbar" style={{ marginBottom: 0 }}>
+          <input type="date" name="date" defaultValue={reportDate} />
+          <button className="btn secondary">Load Date</button>
+          <PrintButton />
+        </form>
       </div>
 
-      <PathaoBreakdown day={pathaoMonth.filter((o) => o.date === reportDate)} month={pathaoMonth} dayLabel={reportDate} monthLabel={month} costs={costs} />
+      <div className="dash-kpis noprint">
+        <Kpi label={`Net ${netProfitLoss >= 0 ? "profit" : "loss"} · ${reportDate}`} value={taka(netProfitLoss)} tone={netProfitLoss >= 0 ? "good" : "bad"} hint={`Sales ${taka(totalDaySales)}`} />
+        <Kpi label={`Sales · ${month}`} value={taka(Number(salesRow[0].t))} hint={`${salesRow[0].c} orders`} />
+        <Kpi label="Receivable this month" value={taka(Number(salesRow[0].t) - Number(salesRow[0].paid))} />
+        <Kpi label="Expenses this month" value={taka(Number(expRow[0].t))} />
+      </div>
+      <div className="dash-kpis noprint">
+        <Kpi label="Stock value (at cost)" value={taka(stockValue)} tone={stockValue < 0 ? "bad" : undefined} hint={shortStock > 0 ? `${shortStock} item(s) below zero` : undefined} />
+        <Kpi label="Owed on purchase orders" value={taka(poOwed)} />
+        <Kpi label="Owed to production suppliers" value={taka(Number(ledgerRow[0].due))} />
+      </div>
+
+      <Attention items={[
+        { label: "Ready to Bill", count: statusCount("Ready to Bill"), href: "/sales?status=Ready+to+Bill" },
+        { label: "Billed, not sent", count: statusCount("Billed"), href: "/courier/dispatch?courier=Pathao" },
+        { label: "Pickup failed / Hold", count: statusCount("Hold"), href: "/sales?status=Hold" },
+        { label: "Exchanges", count: statusCount("Exchange"), href: "/tasks" },
+        { label: "Website pending", count: statusCount(""), href: "/sheet-edit?tab=orders" },
+        { label: "Items to reorder", count: low.length, href: "/inventory" },
+      ]} />
+
+      <div className="dash-cols noprint">
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Order value, last 14 days</h3>
+          <SalesTrend days={trend} />
+        </div>
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Profit calculation · {reportDate}</h3>
+          <ProfitBreakdown sales={totalDaySales} cogs={totalDayCost} courier={totalDayCourier} returns={totalReturnCost} expenses={totalDayExpenses} />
+        </div>
+      </div>
+
+      <div className="noprint">
+        <PathaoBreakdown day={pathaoMonth.filter((o) => o.date === reportDate)} month={pathaoMonth} dayLabel={reportDate} monthLabel={month} costs={costs} />
+      </div>
+
+      <div className="dash-cols noprint">
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Orders by status</h3>
+          <BarList empty="No orders yet." rows={[...statusRows].sort((x, y) => Number(y.c) - Number(x.c)).map((r) => ({ label: r.s || "Website Pending", value: Number(r.c), text: String(r.c), href: r.s ? `/sales?status=${encodeURIComponent(r.s)}` : undefined }))} />
+        </div>
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Sales by page · {month}</h3>
+          <BarList empty="No orders this month." rows={[...brandRows].sort((x, y) => Number(y.t) - Number(x.t)).map((r) => ({ label: r.p || "Unassigned", value: Number(r.t), text: `${taka(Number(r.t))} · ${r.c}` }))} />
+        </div>
+      </div>
 
       {/* Daily Product-Wise Profit / Loss Report (Printable) */}
       <div className="card">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
-          <div>
-            <h3 style={{ margin: 0, color: "var(--teal)" }}>{brand.name} — Daily Profit &amp; Loss Report</h3>
-            <small style={{ color: "var(--muted)" }}>Date: <b>{reportDate}</b> · Product-wise breakdown &amp; returns</small>
-          </div>
-          <div className="toolbar noprint" style={{ marginBottom: 0 }}>
-            <form className="toolbar" style={{ marginBottom: 0 }}>
-              <input type="date" name="date" defaultValue={reportDate} />
-              <button className="btn secondary">Load Date</button>
-            </form>
-            <PrintButton />
-          </div>
+        <div style={{ marginBottom: 12 }}>
+          <h3 style={{ margin: 0, color: "var(--teal)" }}>{brand.name} — Daily Profit &amp; Loss Report</h3>
+          <small style={{ color: "var(--muted)" }}>Date: <b>{reportDate}</b> · product-wise, with {totalReturnCount} return(s)</small>
         </div>
-
-        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", marginBottom: 14 }}>
-          <div className="stat c-green"><b>৳ {fmt(totalDaySales)}</b><span>Sales ({reportDate})</span></div>
-          <div className="stat c-teal"><b>৳ {fmt(totalDayCost)}</b><span>Product Cost (COGS)</span></div>
-          <div className="stat c-violet"><b>৳ {fmt(totalDayCourier)}</b><span>Courier Cost</span></div>
-          <div className="stat c-rose"><b>{totalReturnCount} ({fmt(totalReturnQty)} qty)</b><span>Returns Count · Cost ৳ {fmt(totalReturnCost)}</span></div>
-          <div className="stat c-amber"><b>৳ {fmt(totalDayExpenses)}</b><span>Expenses ({reportDate})</span></div>
-          <div className={`stat ${netProfitLoss >= 0 ? "c-green" : "c-rose"}`}>
-            <b>{netProfitLoss >= 0 ? "+" : "-"}৳ {fmt(Math.abs(netProfitLoss))}</b>
-            <span>Net {netProfitLoss >= 0 ? "Profit" : "Loss"}</span>
-          </div>
-        </div>
-
-        <ProfitBreakdown sales={totalDaySales} cogs={totalDayCost} courier={totalDayCourier} returns={totalReturnCost} expenses={totalDayExpenses} />
 
         <table className="invoice-table">
           <thead>
@@ -263,29 +299,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
       <StockBreakdown lines={stockLines} />
 
-      <div className="card noprint">
-        <h3>Orders by status</h3>
-        {statusRows.length === 0 ? <p>No orders yet.</p> : statusRows.map((r) => (
-          <span key={r.s || "blank"} className="badge" style={{ marginRight: 8 }}>{r.s || "Website Pending"}: {r.c}</span>
-        ))}
-      </div>
-      <div className="card noprint">
-        <h3>Orders by Page / Brand ({month})</h3>
-        {brandRows.length === 0 ? <p>No orders this month.</p> : (
-          <table>
-            <thead><tr><th>Page / Brand</th><th>Orders</th><th>Sales Value (৳)</th></tr></thead>
-            <tbody>
-              {brandRows.map((r) => (
-                <tr key={r.p || "none"}>
-                  <td><b>{r.p || "Unassigned"}</b></td>
-                  <td>{r.c}</td>
-                  <td>৳ {fmt(Number(r.t))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
       <div className="card noprint">
         <h3>Reorder needed ({low.length})</h3>
         <table><thead><tr><th>SKU</th><th>Name</th><th>Size</th><th>Remaining</th><th>Level</th></tr></thead>
