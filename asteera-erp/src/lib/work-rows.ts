@@ -27,8 +27,9 @@ export function workName(raw: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
-export function workTypes(works: Work[]): string[] {
-  return [...new Set([...STAGE_WORKS, ...works.map((w) => w.type)])];
+/** Sewing, printing, works added on their own, and any work that has an entry. */
+export function workTypes(works: Work[], settings: Record<string, unknown> = {}): string[] {
+  return [...new Set([...STAGE_WORKS, ...Object.keys(settings), ...works.map((w) => w.type)])];
 }
 
 export function workRows(batches: Batch[], works: Work[], workers: Map<string, string>): WorkRow[] {

@@ -43,8 +43,8 @@ export default async function DailyProductionPage({ searchParams }: { searchPara
         <PrintButton />
       </div>
 
-      <WorkTabs types={workTypes(works)} active={work} path="/production/daily-sewing" keep={keep} />
-      <WorkFilters path="/production/daily-sewing" filter={filter} types={workTypes(works)} suppliers={sups} workers={[...new Set(workers.values())].sort()} use={show} />
+      <WorkTabs types={workTypes(works, settings)} active={work} path="/production/daily-sewing" keep={keep} />
+      <WorkFilters path="/production/daily-sewing" filter={filter} types={workTypes(works, settings)} suppliers={sups} workers={[...new Set(workers.values())].sort()} use={show} />
 
       <div className="invoice" style={{ maxWidth: "100%" }}>
         <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "2px solid var(--primary)", paddingBottom: 10, marginBottom: 14 }}>

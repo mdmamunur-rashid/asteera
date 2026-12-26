@@ -9,7 +9,7 @@ import { ensureWorksTable, getWorkers, getWorks, setWorker } from "@/lib/product
 import { logWork } from "@/lib/production-log";
 import { getFieldSettings, setFields } from "@/lib/production-fields";
 import { requireProduction } from "@/lib/production-access";
-import { fieldsFor, workName, workRows, type WorkRow } from "@/lib/work-rows";
+import { fieldsFor, workName, workRows, workTypes, type WorkRow } from "@/lib/work-rows";
 import { sql } from "drizzle-orm";
 
 /** Back to the production log with the filters the user had. */
@@ -80,6 +80,20 @@ export async function saveFieldSettings(f: FormData) {
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");
   redirect(logUrl(str(f, "back")));
+}
+
+/** A new kind of work, listed with its own filter button before any entry exists. */
+export async function addWorkType(f: FormData) {
+  const session = await requireProduction("production-log");
+  const type = workName(str(f, "newWork")).slice(0, 40);
+  if (!type) redirect("/production?error=Type+a+work+name");
+  if (!workTypes(await getWorks(), await getFieldSettings()).includes(type)) {
+    await setFields(type, f.get("useSupplier") === "1", f.get("useWorker") === "1");
+    await logWork(session.name, "Added", { key: "", type, sku: "" }, "New work");
+  }
+  revalidatePath("/production");
+  revalidatePath("/production/daily-sewing");
+  redirect(logUrl(new URLSearchParams({ work: type }).toString()));
 }
 
 /** Change the supplier of one row. An unpaid bill moves with it; a bill with money paid on it stays put. */

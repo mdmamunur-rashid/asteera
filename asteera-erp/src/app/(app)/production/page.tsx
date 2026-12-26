@@ -11,7 +11,7 @@ import { getFieldSettings } from "@/lib/production-fields";
 import { getWorkers, getWorks } from "@/lib/production-works";
 import { fieldsFor, filterRows, readFilter, workRows, workTypes, type WorkFilter, type WorkRow } from "@/lib/work-rows";
 import { fmt, STAGE_STATUSES, today } from "@/lib/util";
-import { createWork, deleteBatch, deleteWork, saveFieldSettings, saveSupplier, saveWorker, updateStage, updateWork } from "./actions";
+import { addWorkType, createWork, deleteBatch, deleteWork, saveFieldSettings, saveSupplier, saveWorker, updateStage, updateWork } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +41,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
     db.select({ sku: schema.items.sku, name: schema.items.name, size: schema.items.size }).from(schema.items).orderBy(asc(schema.items.sku)),
     getFieldSettings(),
   ]);
-  const types = workTypes(works);
+  const types = workTypes(works, settings);
   const names = [...new Set(workers.values())].sort();
   const rows = filterRows(workRows(batches, works, workers), filter);
   // Row buttons come back to the same filtered view.
@@ -83,7 +83,13 @@ export default async function Production({ searchParams }: { searchParams: Promi
         </form>
       </details>
       <details className="card">
-        <summary><b>⚙ Supplier / worker on or off for each work</b></summary>
+        <summary><b>⚙ Works: add new, supplier / worker on or off</b></summary>
+        <form action={addWorkType} className="toolbar" style={{ marginTop: 10 }}>
+          <input name="newWork" placeholder="New work name (e.g. Embroidery)" required maxLength={40} />
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><input type="checkbox" name="useSupplier" value="1" defaultChecked /> Supplier</label>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><input type="checkbox" name="useWorker" value="1" defaultChecked /> Worker</label>
+          <button className="btn">+ Add work</button>
+        </form>
         <form action={saveFieldSettings} style={{ marginTop: 10 }}>
           <input type="hidden" name="back" value={back} />
           <table>
