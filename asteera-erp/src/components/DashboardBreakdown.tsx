@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { OrderCost } from "@/lib/order-costs";
 import { fmt } from "@/lib/util";
+import type { Profit } from "@/lib/profit";
 
 export type PathaoOrder = { id: number; date: string; invoiceNo: string; queryNo: string; status: string; courierPaid: number; deliveryCharge: number };
 export type StockLine = { id: number; sku: string; name: string; size: string; purchased: number; sold: number; remaining: number; price: number };
@@ -106,18 +107,49 @@ export function PathaoBreakdown({ day, month, dayLabel, monthLabel, costs }: {
   );
 }
 
-export function ProfitBreakdown({ sales, cogs, courier, returns, expenses }: { sales: number; cogs: number; courier: number; returns: number; expenses: number }) {
-  const net = sales - cogs - courier - returns - expenses;
-  const rows: [string, number][] = [
-    ["Sales", sales], ["− Product cost", cogs], ["− Courier cost", courier], ["− Extra return cost", returns], ["− Expenses", expenses],
+/** Every line of the calculation opens to show what it is made of. */
+export function ProfitBreakdown({ p }: { p: Profit }) {
+  const table = (head: string[], body: (string | number | React.ReactNode)[][]) => body.length === 0
+    ? <p style={{ color: "var(--muted)", fontSize: 12, margin: "4px 0" }}>Nothing in this period.</p>
+    : (
+      <div style={{ maxHeight: 320, overflow: "auto", margin: "4px 0 8px" }}>
+        <table style={{ fontSize: 12 }}>
+          <thead><tr>{head.map((h, i) => <th key={h} style={i ? right : undefined}>{h}</th>)}</tr></thead>
+          <tbody>{body.map((cells, i) => <tr key={i}>{cells.map((c, j) => <td key={j} style={j ? right : undefined}>{c}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+    );
+  const link = (r: Profit["rows"][number]) => <Link href={`/sales/${r.id}`}>{r.ref}</Link>;
+  const skuTable = (unit: "fabricUnit" | "makingUnit") => table(["SKU", "Pieces", "Cost per piece", "Amount"],
+    p.skuRows.map((s) => [s.sku, fmt(s.qty), s.known ? money(s[unit]) : <span className="badge warn">no cost</span>, money(s.qty * s[unit])]));
+  const lines: [string, number, React.ReactNode][] = [
+    ["Sold price", p.sales, table(["Order", "Status", "Sold"], p.rows.map((r) => [link(r), r.status, money(r.sales)]))],
+    ["− Fabric cost", p.fabric, skuTable("fabricUnit")],
+    ["− Print & sewing cost", p.making, skuTable("makingUnit")],
+    ["− Courier cost (actual)", p.courier, table(["Order", "Delivery fee", "Discount", "COD charge", "Total"],
+      p.rows.filter((r) => r.courier > 0).map((r) => [link(r), money(r.deliveryFee), money(r.discount), money(r.cod), money(r.courier)]))],
+    ["− Extra return cost", p.returnExtra, table(["Order", "Status", "Amount"], p.rows.filter((r) => r.returnExtra > 0).map((r) => [link(r), r.status, money(r.returnExtra)]))],
+    ["− Expenses", p.expenses, table(["Date · category · purpose", "Amount"], p.expenseRows.map((e) => [`${e.date} · ${e.category}${e.purpose ? ` · ${e.purpose}` : ""}`, money(Number(e.amount))]))],
   ];
   return (
-    <table style={{ maxWidth: 420, marginBottom: 14 }}>
-      <tbody>
-        {rows.map(([label, value]) => <tr key={label}><td>{label}</td><td style={right}>{money(value)}</td></tr>)}
-        <tr style={{ fontWeight: 700, background: "#f1f5f9" }}><td>= Net {net >= 0 ? "profit" : "loss"}</td><td style={{ ...right, color: net < 0 ? "#b91c1c" : "#15803d" }}>{money(net)}</td></tr>
-      </tbody>
-    </table>
+    <div>
+      {lines.map(([label, value, detail]) => (
+        <details key={label} style={{ borderBottom: "1px solid var(--line)" }}>
+          <summary style={{ cursor: "pointer", padding: "6px 0" }}>
+            <span style={{ display: "inline-flex", justifyContent: "space-between", width: "calc(100% - 20px)" }}><span>{label}</span><b>{money(value)}</b></span>
+          </summary>
+          {detail}
+        </details>
+      ))}
+      <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, background: "#f1f5f9", padding: "8px 6px" }}>
+        <span>= Net {p.net >= 0 ? "profit" : "loss"}</span><span style={{ color: p.net < 0 ? "#b91c1c" : "#15803d" }}>{money(p.net)}</span>
+      </div>
+      {p.missingSkus.length > 0 && (
+        <p style={{ fontSize: 12, color: "#b91c1c" }}>
+          No cost set for {p.missingSkus.length} SKU(s): {p.missingSkus.slice(0, 8).join(", ")}{p.missingSkus.length > 8 ? "…" : ""}. Add them in <Link href="/production/fabric-need">SKU Fabric Need</Link>, or the profit shows too high.
+        </p>
+      )}
+    </div>
   );
 }
 

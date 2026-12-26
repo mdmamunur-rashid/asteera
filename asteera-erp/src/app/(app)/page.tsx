@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
+import PeriodFilter from "@/components/PeriodFilter";
 import { Attention, BarList, Kpi, SalesTrend } from "@/components/DashboardWidgets";
 import { PathaoBreakdown, ProfitBreakdown, StockBreakdown } from "@/components/DashboardBreakdown";
 import { canAccess, getDefaultLandingRoute, getSession, resolvePermissions } from "@/lib/auth";
@@ -9,7 +10,7 @@ import { getStockMap } from "@/lib/queries";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
 import { getCostMap } from "@/lib/order-costs";
-import { courierSpend, notCsvCourierExpense } from "@/lib/courier-spend";
+import { computeProfit } from "@/lib/profit";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ function bdToday(): string {
   return new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
 }
 
-export default async function Dashboard({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ date?: string; from?: string; to?: string }> }) {
   const s = await getSession();
   const [dbUser] = s ? await db.select().from(schema.users).where(eq(schema.users.id, s.uid)).limit(1) : [];
   const liveSession = s && dbUser
@@ -28,11 +29,16 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     redirect(target === "/" ? "/profile" : target);
   }
 
-  const { date: dateParam } = await searchParams;
-  const reportDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : bdToday();
+  // One day (?date=) or a range (?from=&to=).
+  const params = await searchParams;
+  const valid = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+  const first = valid(params.from) || valid(params.date) || valid(params.to) || bdToday();
+  const last = valid(params.to) || valid(params.date) || valid(params.from) || bdToday();
+  const [from, reportDate] = first <= last ? [first, last] : [last, first];
+  const period = from === reportDate ? reportDate : `${from} to ${reportDate}`;
   const month = reportDate.slice(0, 7);
 
-  const [brand, items, stock, salesRow, poRow, poPaid, expRow, ledgerRow, statusRows, brandRows, todayLines, todayExpRow, todayReturns] = await Promise.all([
+  const [brand, items, stock, salesRow, poRow, poPaid, expRow, ledgerRow, statusRows, brandRows] = await Promise.all([
     getDefaultBrand(),
     db.select().from(schema.items),
     getStockMap(),
@@ -46,122 +52,27 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     db.select({ p: schema.orders.pageName, c: sql<number>`COUNT(*)`, t: sql<number>`COALESCE(SUM(${schema.orders.total}),0)` })
       .from(schema.orders).where(sql`TO_CHAR(${schema.orders.date}, 'YYYY-MM') = ${month} AND ${schema.orders.status} NOT IN ('Cancelled')`)
       .groupBy(schema.orders.pageName),
-    db.select({
-      itemId: schema.orderLines.itemId,
-      qty: schema.orderLines.qty,
-      price: schema.orderLines.price,
-      status: schema.orders.status,
-      returnCost: schema.orders.returnCost,
-    })
-      .from(schema.orderLines)
-      .innerJoin(schema.orders, eq(schema.orders.id, schema.orderLines.orderId))
-      .where(and(eq(schema.orders.date, reportDate), ne(schema.orders.status, "Cancelled"), ne(schema.orders.status, "New"))),
-    db.select({ t: sql<number>`COALESCE(SUM(${schema.expenses.amount}),0)` }).from(schema.expenses).where(and(eq(schema.expenses.date, reportDate), notCsvCourierExpense)),
-    db.select().from(schema.orderReturns).where(sql`TO_CHAR(${schema.orderReturns.createdAt}, 'YYYY-MM-DD') = ${reportDate}`),
   ]);
 
-  const itemMap = new Map(items.map((i) => [i.id, i]));
   const stockValue = items.reduce((s, i) => s + Math.max(0, stock.get(i.id)?.remaining ?? 0) * i.purchasePrice, 0); // only what is on the shelf
   const low = items.filter((i) => (stock.get(i.id)?.remaining ?? 0) <= i.reorderLevel);
   const poOwed = Number(poRow[0].cost) - Number(poPaid[0].p);
 
-  // Aggregate product-wise sales, COGS, and returns for reportDate
-  type ProdRow = {
-    itemId: number;
-    sku: string;
-    name: string;
-    size: string;
-    soldQty: number;
-    retCount: number;
-    retQty: number;
-    salesAmt: number;
-    costAmt: number;
-  };
-  const prodMap = new Map<number, ProdRow>();
-  const ensureProd = (itemId: number): ProdRow => {
-    let row = prodMap.get(itemId);
-    if (!row) {
-      const it = itemMap.get(itemId);
-      row = {
-        itemId,
-        sku: it?.sku ?? `#${itemId}`,
-        name: it?.name ?? "Unknown Item",
-        size: it?.size ?? "",
-        soldQty: 0,
-        retCount: 0,
-        retQty: 0,
-        salesAmt: 0,
-        costAmt: 0,
-      };
-      prodMap.set(itemId, row);
-    }
-    return row;
-  };
-
-  for (const l of todayLines) {
-    const it = itemMap.get(l.itemId);
-    const p = ensureProd(l.itemId);
-    p.soldQty += Number(l.qty);
-    p.salesAmt += Number(l.qty) * Number(l.price);
-    p.costAmt += Number(l.qty) * Number(it?.purchasePrice ?? 0);
-  }
-
-  let totalReturnCost = 0;
-  let totalReturnCount = todayReturns.length;
-  let totalReturnQty = 0;
-
-  for (const ret of todayReturns) {
-    totalReturnCost += Number(ret.returnCost);
-    try {
-      const parsed = JSON.parse(ret.itemsJson) as { itemId?: number; qty?: number }[];
-      if (Array.isArray(parsed)) {
-        for (const ri of parsed) {
-          if (!ri.itemId) continue;
-          const p = ensureProd(ri.itemId);
-          p.retCount += 1;
-          p.retQty += Number(ri.qty ?? 0);
-          totalReturnQty += Number(ri.qty ?? 0);
-        }
-      }
-    } catch { /* ignore malformed json */ }
-  }
-
-  // Also count orders dated today with status === "Returned" if not already in order_returns
-  const returnedOrdersToday = await db
-    .select({ id: schema.orders.id, returnCost: schema.orders.returnCost })
-    .from(schema.orders)
-    .where(and(eq(schema.orders.date, reportDate), eq(schema.orders.status, "Returned")));
-  if (totalReturnCount === 0 && returnedOrdersToday.length > 0) {
-    totalReturnCount = returnedOrdersToday.length;
-    totalReturnCost = returnedOrdersToday.reduce((s, r) => s + Number(r.returnCost), 0);
-  }
-
-  // Courier charges of the orders dated this day; a return cost only adds what they do not already cover.
-  const costs = await getCostMap();
-  const dayOrders = await db
-    .select({ id: schema.orders.id })
-    .from(schema.orders)
-    .where(and(eq(schema.orders.date, reportDate), ne(schema.orders.status, "Cancelled"), ne(schema.orders.status, "New")));
-  const totalDayCourier = dayOrders.reduce((s, o) => s + courierSpend(costs.get(o.id)).courier, 0);
-  const dayReturns = todayReturns.length > 0
-    ? todayReturns.map((r) => ({ id: r.orderId, cost: Number(r.returnCost) }))
-    : returnedOrdersToday.map((r) => ({ id: r.id, cost: Number(r.returnCost) }));
-  totalReturnCost = dayReturns.reduce((s, r) => s + courierSpend(costs.get(r.id), r.cost).returnExtra, 0);
+  const monthEnd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  const [dayProfit, monthProfit, costs] = await Promise.all([computeProfit(from, reportDate), computeProfit(`${month}-01`, monthEnd), getCostMap()]);
 
   const pathaoMonth = await db
     .select({ id: schema.orders.id, date: schema.orders.date, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid, deliveryCharge: schema.orders.deliveryCharge })
     .from(schema.orders)
     .where(sql`TO_CHAR(${schema.orders.date}, 'YYYY-MM') = ${month} AND ${schema.orders.courier} = 'Pathao' AND ${schema.orders.status} NOT IN ('Cancelled','New')`);
+  const pathaoPeriod = await db
+    .select({ id: schema.orders.id, date: schema.orders.date, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid, deliveryCharge: schema.orders.deliveryCharge })
+    .from(schema.orders)
+    .where(sql`${schema.orders.date} >= ${from} AND ${schema.orders.date} <= ${reportDate} AND ${schema.orders.courier} = 'Pathao' AND ${schema.orders.status} NOT IN ('Cancelled','New')`);
   const stockLines = items.map((i) => ({
     id: i.id, sku: i.sku, name: i.name, size: i.size, price: i.purchasePrice,
     purchased: stock.get(i.id)?.purchased ?? 0, sold: stock.get(i.id)?.sold ?? 0, remaining: stock.get(i.id)?.remaining ?? 0,
   }));
-
-  const productRows = Array.from(prodMap.values()).sort((a, b) => b.salesAmt - a.salesAmt);
-  const totalDaySales = productRows.reduce((s, r) => s + r.salesAmt, 0);
-  const totalDayCost = productRows.reduce((s, r) => s + r.costAmt, 0);
-  const totalDayExpenses = Number(todayExpRow[0].t);
-  const netProfitLoss = totalDaySales - totalDayCost - totalDayCourier - totalReturnCost - totalDayExpenses;
 
   // Order value of each of the 14 days ending on the report date.
   const trendDates = Array.from({ length: 14 }, (_, i) => new Date(Date.parse(`${reportDate}T00:00:00Z`) - (13 - i) * 86_400_000).toISOString().slice(0, 10));
@@ -181,15 +92,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     <>
       <div className="dash-head noprint">
         <h2>Dashboard</h2>
-        <form className="toolbar" style={{ marginBottom: 0 }}>
-          <input type="date" name="date" defaultValue={reportDate} />
-          <button className="btn secondary">Load Date</button>
-          <PrintButton />
-        </form>
+        <PeriodFilter base="/" from={from} to={reportDate}><PrintButton /></PeriodFilter>
       </div>
 
       <div className="dash-kpis noprint">
-        <Kpi label={`Net ${netProfitLoss >= 0 ? "profit" : "loss"} · ${reportDate}`} value={taka(netProfitLoss)} tone={netProfitLoss >= 0 ? "good" : "bad"} hint={`Sales ${taka(totalDaySales)}`} />
+        <Kpi label={`Net ${dayProfit.net >= 0 ? "profit" : "loss"} · ${period}`} value={taka(dayProfit.net)} tone={dayProfit.net >= 0 ? "good" : "bad"} hint={`Sold ${taka(dayProfit.sales)} · ${dayProfit.rows.length} order(s)`} />
+        <Kpi label={`Net ${monthProfit.net >= 0 ? "profit" : "loss"} · ${month}`} value={taka(monthProfit.net)} tone={monthProfit.net >= 0 ? "good" : "bad"} hint={monthProfit.missingSkus.length > 0 ? `${monthProfit.missingSkus.length} SKU(s) have no cost` : `Sold ${taka(monthProfit.sales)}`} />
         <Kpi label={`Sales · ${month}`} value={taka(Number(salesRow[0].t))} hint={`${salesRow[0].c} orders`} />
         <Kpi label="Receivable this month" value={taka(Number(salesRow[0].t) - Number(salesRow[0].paid))} />
         <Kpi label="Expenses this month" value={taka(Number(expRow[0].t))} />
@@ -215,13 +123,17 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <SalesTrend days={trend} />
         </div>
         <div className="card">
-          <h3 style={{ marginTop: 0 }}>Profit calculation · {reportDate}</h3>
-          <ProfitBreakdown sales={totalDaySales} cogs={totalDayCost} courier={totalDayCourier} returns={totalReturnCost} expenses={totalDayExpenses} />
+          <h3 style={{ marginTop: 0 }}>Profit calculation · {period}</h3>
+          <ProfitBreakdown p={dayProfit} />
+        </div>
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Profit calculation · {month}</h3>
+          <ProfitBreakdown p={monthProfit} />
         </div>
       </div>
 
       <div className="noprint">
-        <PathaoBreakdown day={pathaoMonth.filter((o) => o.date === reportDate)} month={pathaoMonth} dayLabel={reportDate} monthLabel={month} costs={costs} />
+        <PathaoBreakdown day={pathaoPeriod} month={pathaoMonth} dayLabel={period} monthLabel={month} costs={costs} />
       </div>
 
       <div className="dash-cols noprint">
@@ -235,66 +147,46 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       </div>
 
-      {/* Daily Product-Wise Profit / Loss Report (Printable) */}
-      <div className="card">
-        <div style={{ marginBottom: 12 }}>
-          <h3 style={{ margin: 0, color: "var(--teal)" }}>{brand.name} — Daily Profit &amp; Loss Report</h3>
-          <small style={{ color: "var(--muted)" }}>Date: <b>{reportDate}</b> · product-wise, with {totalReturnCount} return(s)</small>
-        </div>
-
-        <table className="invoice-table">
+      {/* Daily order-by-order Profit / Loss (printable) */}
+      <div className="card" style={{ overflowX: "auto" }}>
+        <h3 style={{ margin: 0, color: "var(--teal)" }}>{brand.name} — Profit &amp; Loss Report</h3>
+        <small style={{ color: "var(--muted)" }}>Period: <b>{period}</b> · order by order, expenses taken off the total</small>
+        <table className="invoice-table" style={{ marginTop: 10 }}>
           <thead>
-            <tr>
-              <th>SKU</th>
-              <th>Product</th>
-              <th>Sold Qty</th>
-              <th>Returns (Count / Qty)</th>
-              <th>Sales (৳)</th>
-              <th>Cost (৳)</th>
-              <th>Profit / Loss (৳)</th>
-            </tr>
+            <tr><th>Order</th><th>Products</th><th>Status</th><th>Sold (৳)</th><th>Fabric (৳)</th><th>Print &amp; sewing (৳)</th><th>Courier (৳)</th><th>Extra return (৳)</th><th>Profit (৳)</th></tr>
           </thead>
           <tbody>
-            {productRows.map((r) => {
-              const pl = r.salesAmt - r.costAmt;
-              return (
-                <tr key={r.itemId}>
-                  <td>{r.sku}</td>
-                  <td><b>{r.name}</b>{r.size ? ` (${r.size})` : ""}</td>
-                  <td>{fmt(r.soldQty)}</td>
-                  <td>{r.retCount > 0 ? <span className="badge bad">{r.retCount} ({fmt(r.retQty)} qty)</span> : "0"}</td>
-                  <td>৳ {fmt(r.salesAmt)}</td>
-                  <td>৳ {fmt(r.costAmt)}</td>
-                  <td>
-                    <span className={`badge ${pl >= 0 ? "ok" : "bad"}`}>
-                      {pl >= 0 ? "+" : "-"}৳ {fmt(Math.abs(pl))}
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
+            {dayProfit.rows.map((r) => (
+              <tr key={r.id}>
+                <td><b>{r.ref}</b><br /><small>{r.date}</small></td>
+                <td>{r.skus || "—"}{r.missing && <> <span className="badge warn">no cost</span></>}</td>
+                <td>{r.status}</td>
+                <td>{fmt(r.sales)}</td>
+                <td>{fmt(r.fabric)}</td>
+                <td>{fmt(r.making)}</td>
+                <td>{fmt(r.courier)}</td>
+                <td>{fmt(r.returnExtra)}</td>
+                <td><span className={`badge ${r.profit >= 0 ? "ok" : "bad"}`}>{taka(r.profit)}</span></td>
+              </tr>
+            ))}
           </tbody>
           <tfoot>
             <tr>
               <td colSpan={3} align="right"><b>Totals</b></td>
-              <td><b>{totalReturnCount} ({fmt(totalReturnQty)} qty)</b></td>
-              <td><b>৳ {fmt(totalDaySales)}</b></td>
-              <td><b>৳ {fmt(totalDayCost)}</b></td>
-              <td>
-                <b>Gross: {totalDaySales - totalDayCost >= 0 ? "+" : "-"}৳ {fmt(Math.abs(totalDaySales - totalDayCost))}</b>
-              </td>
+              <td><b>{fmt(dayProfit.sales)}</b></td>
+              <td><b>{fmt(dayProfit.fabric)}</b></td>
+              <td><b>{fmt(dayProfit.making)}</b></td>
+              <td><b>{fmt(dayProfit.courier)}</b></td>
+              <td><b>{fmt(dayProfit.returnExtra)}</b></td>
+              <td><b>{taka(dayProfit.net + dayProfit.expenses)}</b></td>
             </tr>
             <tr>
-              <td colSpan={6} align="right">Less: Courier Cost (৳ {fmt(totalDayCourier)}) + Return Cost (৳ {fmt(totalReturnCost)}) + Daily Expenses (৳ {fmt(totalDayExpenses)})</td>
-              <td>
-                <span className={`badge ${netProfitLoss >= 0 ? "ok" : "bad"}`}>
-                  Net {netProfitLoss >= 0 ? "Profit" : "Loss"}: {netProfitLoss >= 0 ? "+" : "-"}৳ {fmt(Math.abs(netProfitLoss))}
-                </span>
-              </td>
+              <td colSpan={8} align="right">Less expenses ({taka(dayProfit.expenses)}) — Net</td>
+              <td><span className={`badge ${dayProfit.net >= 0 ? "ok" : "bad"}`}>{taka(dayProfit.net)}</span></td>
             </tr>
           </tfoot>
         </table>
-        {productRows.length === 0 && <p style={{ color: "var(--muted)" }}>No product sales or returns recorded on {reportDate}.</p>}
+        {dayProfit.rows.length === 0 && <p style={{ color: "var(--muted)" }}>No orders in {period}. Pick another date above.</p>}
       </div>
 
       <StockBreakdown lines={stockLines} />
