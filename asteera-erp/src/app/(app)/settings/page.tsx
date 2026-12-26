@@ -7,6 +7,7 @@ import { PATHAO_EVENTS, SAME_AS_PATHAO, WEBHOOK_LOG_KEY, parseOffEvents, parseSt
 import { ORDER_STATUSES, PATHAO_STAGE_STATUS } from "@/lib/util";
 import SignatureInput from "@/components/SignatureInput";
 import { V2_DEFAULT_HOST, V2_HOST_KEY, v2RefreshKey } from "@/lib/pathao-v2";
+import PathaoV2Test from "@/components/PathaoV2Test";
 import PathaoCheck from "@/components/PathaoCheck";
 import SettingsSection from "@/components/SettingsSection";
 import {
@@ -254,10 +255,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <form action={savePathaoV2} className="form">
           <label>v2 host<input name="v2_host" defaultValue={cfg[V2_HOST_KEY] || V2_DEFAULT_HOST} placeholder={V2_DEFAULT_HOST} /></label>
           {brands.map((b) => (
-            <div key={b.id} style={{ display: "grid", gridTemplateColumns: "140px 1fr auto", gap: 8, alignItems: "center" }}>
+            <div key={b.id} style={{ display: "grid", gridTemplateColumns: "140px 1fr auto auto", gap: 8, alignItems: "center" }}>
               <b>{b.name}</b>
               <input name={`rt_${b.id}`} type="password" autoComplete="new-password" placeholder={cfg[v2RefreshKey(b.id)] ? "Saved — paste a new token to replace" : "Refresh token"} />
               <label style={{ fontSize: 12 }}><input type="checkbox" name={`clear_${b.id}`} /> remove</label>
+              <PathaoV2Test page={b.name} saved={Boolean(cfg[v2RefreshKey(b.id)])} />
             </div>
           ))}
           <button className="btn">Save v2 settings</button>

@@ -77,3 +77,31 @@ export async function checkConsignment(consignmentId: string, page: string): Pro
   const fromPathao = values.some((v) => v.key.startsWith("order."));
   return { ok: fromPathao, message: errors.join(" · "), values };
 }
+
+/** Tries a page's SAVED v2 token: sign-in, then its Store ID, then a sample price. Books and changes nothing. */
+export async function testPathaoV2(pageName: string): Promise<{ ok: boolean; lines: string[] }> {
+  const s = await requireSession();
+  if (!canAccess(s, "settings")) return { ok: false, lines: ["Not allowed."] };
+
+  const stores = await pathaoV2Request(pageName, "GET", "/v2/stores");
+  // status 0 = the request never got through (no token, rejected token, network).
+  if (stores.status === 0 || stores.status === 401) return { ok: false, lines: [`✖ ${stores.message}`] };
+  const lines = ["✔ Token accepted"];
+  let ok = true;
+
+  if (stores.ok) {
+    const list = ((stores.json.data as { data?: { store_id?: number; store_name?: string }[] } | undefined)?.data ?? []);
+    const mine = list.find((x) => Number(x.store_id) === stores.storeId);
+    if (mine) lines.push(`✔ Store ID ${stores.storeId} belongs to this account (${mine.store_name ?? ""})`);
+    else if (list.length) { ok = false; lines.push(`✖ Store ID ${stores.storeId || "(empty)"} is not in this account. Its stores: ${list.map((x) => `${x.store_id} ${x.store_name ?? ""}`).join(", ")}`); }
+    else lines.push("– Pathao sent no store list");
+  } else lines.push(`– Store ID not checked: ${stores.message}`);
+
+  const price = await pathaoV2Request(pageName, "POST", "/v2/merchant/price-plan", (storeId: number) => ({
+    store_id: storeId, item_type: 2, delivery_type: 48, item_weight: 0.5, recipient_address: "House 1, Road 4, Dhanmondi, Dhaka-1205",
+  }));
+  const d = (price.json.data ?? {}) as { final_price?: number; price?: number; discount?: number };
+  if (price.ok) lines.push(`✔ Price by address works: sample Dhanmondi fee ৳${d.final_price ?? d.price ?? "?"}, discount ৳${d.discount ?? 0}`);
+  else { ok = false; lines.push(`✖ Price: ${price.message}`); }
+  return { ok, lines };
+}
