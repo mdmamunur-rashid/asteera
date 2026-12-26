@@ -44,11 +44,31 @@ async function getToken(brandId: number, host: string, cfg: Record<string, strin
   return p;
 }
 
-/** True when this page has a v2 refresh token and the v2 host is set. */
+// A rejected token must not cut the page off from Pathao: it uses v1 for a while, then v2 is tried again.
+// Keyed by the token too, so pasting a new one is tried at once.
+const rejected = new Map<string, { until: number; message: string }>();
+
+/** Why this page's saved v2 token is not being used, or "" when it works or there is none. */
+export async function v2Problem(pageName: string): Promise<string> {
+  const cfg = await getSettingsMap();
+  const brand = await getBrandByName(pageName);
+  const refresh = (cfg[v2RefreshKey(brand.id)] || "").trim();
+  if (!refresh) return "";
+  const key = `${brand.id}|${refresh}`;
+  const hit = rejected.get(key);
+  if (hit && hit.until > Date.now()) return hit.message;
+  const token = await getToken(brand.id, hostOf(cfg), cfg);
+  if (typeof token === "string") return "";
+  rejected.set(key, { until: Date.now() + 10 * 60_000, message: token.error });
+  return token.error;
+}
+
+/** True when this page has a v2 refresh token that Pathao accepts. */
 export async function hasV2(pageName: string): Promise<boolean> {
   const cfg = await getSettingsMap();
   const brand = await getBrandByName(pageName);
-  return Boolean((cfg[v2RefreshKey(brand.id)] || "").trim());
+  if (!(cfg[v2RefreshKey(brand.id)] || "").trim()) return false;
+  return !(await v2Problem(pageName));
 }
 
 export async function pathaoV2Request(pageName: string, method: "GET" | "POST", path: string, body?: unknown | ((storeId: number) => unknown)): Promise<V2Result> {

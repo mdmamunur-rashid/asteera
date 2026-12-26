@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { canAccess, requireSession } from "@/lib/auth";
 import { getBrandings } from "@/lib/settings";
 import { pathaoRequest } from "@/lib/integrations";
-import { hasV2, pathaoV2Request } from "@/lib/pathao-v2";
+import { hasV2, pathaoV2Request, v2Problem } from "@/lib/pathao-v2";
 import { getOrderLoc } from "@/lib/pathao-loc";
 import { guessOrderLoc } from "@/lib/pathao-guess-loc";
 import { getCostMap } from "@/lib/order-costs";
@@ -41,6 +41,8 @@ export async function checkConsignment(consignmentId: string, page: string): Pro
 
   for (const name of pages) {
     const v2 = await hasV2(name);
+    const problem = v2 ? "" : await v2Problem(name);
+    if (problem) errors.push(`${name}: ${problem}. Used v1 instead`);
     const info = v2
       ? await pathaoV2Request(name, "GET", `/v2/orders/${encodeURIComponent(id)}/info`)
       : await pathaoRequest(name, "GET", `/aladdin/api/v1/orders/${encodeURIComponent(id)}/info`);
