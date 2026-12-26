@@ -255,7 +255,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           {brands.map((b) => (
             <div key={b.id} style={{ display: "grid", gridTemplateColumns: "140px 1fr auto", gap: 8, alignItems: "center" }}>
               <b>{b.name}</b>
-              <input name={`rt_${b.id}`} type="password" autoComplete="off" placeholder={cfg[v2RefreshKey(b.id)] ? "Saved — paste a new token to replace" : "Refresh token"} />
+              <input name={`rt_${b.id}`} type="password" autoComplete="new-password" placeholder={cfg[v2RefreshKey(b.id)] ? "Saved — paste a new token to replace" : "Refresh token"} />
               <label style={{ fontSize: 12 }}><input type="checkbox" name={`clear_${b.id}`} /> remove</label>
             </div>
           ))}

@@ -21,8 +21,11 @@ async function freshToken(brandId: number, host: string, refresh: string): Promi
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refresh }), signal: AbortSignal.timeout(20_000),
     });
-    const j = (await res.json().catch(() => ({}))) as { api_token?: string; refresh_token?: string; expires_in?: number; message?: string };
-    if (!res.ok || !j.api_token) return { error: `Pathao v2 refresh failed (${res.status}): ${j.message ?? "check the refresh token in Settings"}` };
+    type Tokens = { api_token?: string; refresh_token?: string; expires_in?: number; message?: string; data?: Tokens };
+    const body = (await res.json().catch(() => ({}))) as Tokens;
+    const j = body.data?.api_token ? body.data : body;
+    // The length (never the token) helps spot a cut-off or wrong value.
+    if (!res.ok || !j.api_token) return { error: `Pathao v2 refresh failed (${res.status}): ${body.message ?? "check the refresh token in Settings"} [${host}, sent a saved value of ${refresh.length} characters]` };
     // The old refresh token is dead now: persist the new one before anything else.
     if (j.refresh_token) await setSetting(v2RefreshKey(brandId), j.refresh_token);
     await setSetting(v2AccessKey(brandId), JSON.stringify({ t: j.api_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 }));

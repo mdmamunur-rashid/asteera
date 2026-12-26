@@ -176,7 +176,7 @@ export async function savePathaoV2(f: FormData) {
   await setSetting(V2_HOST_KEY, str(f, "v2_host").replace(/\/+$/, "") || V2_DEFAULT_HOST);
   for (const [k, v] of f.entries()) {
     const m = /^rt_(\d+)$/.exec(k);
-    const val = String(v ?? "").trim();
+    const val = String(v ?? "").replace(/[\s"']/g, ""); // a copied token may carry line breaks or quotes
     if (m && val) { await setSetting(v2RefreshKey(Number(m[1])), val); await setSetting(`pathao_v2_access_${m[1]}`, ""); }
     const c = /^clear_(\d+)$/.exec(k);
     if (c && v === "on") { await setSetting(v2RefreshKey(Number(c[1])), ""); await setSetting(`pathao_v2_access_${c[1]}`, ""); }
