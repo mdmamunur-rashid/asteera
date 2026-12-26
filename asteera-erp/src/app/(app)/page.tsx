@@ -6,6 +6,8 @@ import { canAccess, getDefaultLandingRoute, getSession, resolvePermissions } fro
 import { getStockMap } from "@/lib/queries";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
+import { getCostMap } from "@/lib/order-costs";
+import { courierSpend, notCsvCourierExpense } from "@/lib/courier-spend";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +54,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       .from(schema.orderLines)
       .innerJoin(schema.orders, eq(schema.orders.id, schema.orderLines.orderId))
       .where(and(eq(schema.orders.date, reportDate), ne(schema.orders.status, "Cancelled"), ne(schema.orders.status, "New"))),
-    db.select({ t: sql<number>`COALESCE(SUM(${schema.expenses.amount}),0)` }).from(schema.expenses).where(eq(schema.expenses.date, reportDate)),
+    db.select({ t: sql<number>`COALESCE(SUM(${schema.expenses.amount}),0)` }).from(schema.expenses).where(and(eq(schema.expenses.date, reportDate), notCsvCourierExpense)),
     db.select().from(schema.orderReturns).where(sql`TO_CHAR(${schema.orderReturns.createdAt}, 'YYYY-MM-DD') = ${reportDate}`),
   ]);
 
@@ -132,11 +134,23 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     totalReturnCost = returnedOrdersToday.reduce((s, r) => s + Number(r.returnCost), 0);
   }
 
+  // Courier charges of the orders dated this day; a return cost only adds what they do not already cover.
+  const costs = await getCostMap();
+  const dayOrders = await db
+    .select({ id: schema.orders.id })
+    .from(schema.orders)
+    .where(and(eq(schema.orders.date, reportDate), ne(schema.orders.status, "Cancelled"), ne(schema.orders.status, "New")));
+  const totalDayCourier = dayOrders.reduce((s, o) => s + courierSpend(costs.get(o.id)).courier, 0);
+  const dayReturns = todayReturns.length > 0
+    ? todayReturns.map((r) => ({ id: r.orderId, cost: Number(r.returnCost) }))
+    : returnedOrdersToday.map((r) => ({ id: r.id, cost: Number(r.returnCost) }));
+  totalReturnCost = dayReturns.reduce((s, r) => s + courierSpend(costs.get(r.id), r.cost).returnExtra, 0);
+
   const productRows = Array.from(prodMap.values()).sort((a, b) => b.salesAmt - a.salesAmt);
   const totalDaySales = productRows.reduce((s, r) => s + r.salesAmt, 0);
   const totalDayCost = productRows.reduce((s, r) => s + r.costAmt, 0);
   const totalDayExpenses = Number(todayExpRow[0].t);
-  const netProfitLoss = totalDaySales - totalDayCost - totalReturnCost - totalDayExpenses;
+  const netProfitLoss = totalDaySales - totalDayCost - totalDayCourier - totalReturnCost - totalDayExpenses;
 
   return (
     <>
@@ -169,6 +183,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", marginBottom: 14 }}>
           <div className="stat c-green"><b>৳ {fmt(totalDaySales)}</b><span>Sales ({reportDate})</span></div>
           <div className="stat c-teal"><b>৳ {fmt(totalDayCost)}</b><span>Product Cost (COGS)</span></div>
+          <div className="stat c-violet"><b>৳ {fmt(totalDayCourier)}</b><span>Courier Cost</span></div>
           <div className="stat c-rose"><b>{totalReturnCount} ({fmt(totalReturnQty)} qty)</b><span>Returns Count · Cost ৳ {fmt(totalReturnCost)}</span></div>
           <div className="stat c-amber"><b>৳ {fmt(totalDayExpenses)}</b><span>Expenses ({reportDate})</span></div>
           <div className={`stat ${netProfitLoss >= 0 ? "c-green" : "c-rose"}`}>
@@ -220,7 +235,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               </td>
             </tr>
             <tr>
-              <td colSpan={6} align="right">Less: Return Cost (৳ {fmt(totalReturnCost)}) + Daily Expenses (৳ {fmt(totalDayExpenses)})</td>
+              <td colSpan={6} align="right">Less: Courier Cost (৳ {fmt(totalDayCourier)}) + Return Cost (৳ {fmt(totalReturnCost)}) + Daily Expenses (৳ {fmt(totalDayExpenses)})</td>
               <td>
                 <span className={`badge ${netProfitLoss >= 0 ? "ok" : "bad"}`}>
                   Net {netProfitLoss >= 0 ? "Profit" : "Loss"}: {netProfitLoss >= 0 ? "+" : "-"}৳ {fmt(Math.abs(netProfitLoss))}

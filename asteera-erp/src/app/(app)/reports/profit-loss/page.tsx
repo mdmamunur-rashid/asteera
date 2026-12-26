@@ -3,6 +3,8 @@ import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
+import { getCostMap } from "@/lib/order-costs";
+import { courierSpend, notCsvCourierExpense } from "@/lib/courier-spend";
 
 export const dynamic = "force-dynamic";
 
@@ -29,10 +31,22 @@ export default async function ProfitLossReportPage({
     })
       .from(schema.orders)
       .where(and(gte(schema.orders.date, from), lte(schema.orders.date, to), notInArray(schema.orders.status, ["", "Cancelled", "New"]))),
-    db.select({ t: sql<number>`COALESCE(SUM(${schema.expenses.amount}),0)` }).from(schema.expenses).where(and(gte(schema.expenses.date, from), lte(schema.expenses.date, to))),
+    db.select({ t: sql<number>`COALESCE(SUM(${schema.expenses.amount}),0)` }).from(schema.expenses).where(and(gte(schema.expenses.date, from), lte(schema.expenses.date, to), notCsvCourierExpense)),
     db.select({ c: sql<number>`COUNT(*)`, cost: sql<number>`COALESCE(SUM(${schema.orders.returnCost}),0)` }).from(schema.orders).where(and(gte(schema.orders.date, from), lte(schema.orders.date, to), eq(schema.orders.status, "Returned"))),
   ]);
   void ne;
+  const [costs, periodOrders] = await Promise.all([
+    getCostMap(),
+    db.select({ id: schema.orders.id, status: schema.orders.status, returnCost: schema.orders.returnCost })
+      .from(schema.orders)
+      .where(and(gte(schema.orders.date, from), lte(schema.orders.date, to), notInArray(schema.orders.status, ["", "Cancelled", "New"]))),
+  ]);
+  let courierCost = 0, returnExtra = 0;
+  for (const o of periodOrders) {
+    const spend = courierSpend(costs.get(o.id), o.status === "Returned" ? Number(o.returnCost) : 0);
+    courierCost += spend.courier;
+    returnExtra += spend.returnExtra;
+  }
 
   const itemCost = new Map(items.map((i) => [i.id, i.purchasePrice]));
   const lineSales = lines.reduce((s, l) => s + Number(l.qty) * Number(l.price), 0);
@@ -42,9 +56,8 @@ export default async function ProfitLossReportPage({
   const cogs = lines.reduce((s, l) => s + Number(l.qty) * Number(itemCost.get(l.itemId) ?? 0), 0);
   const expenses = Number(expRow[0].t);
   const retCount = Number(retRow[0].c);
-  const retCost = Number(retRow[0].cost);
-  const accrualNet = billedSales - cogs - expenses - retCost;
-  const cashNet = cashCollected - cogs - expenses - retCost;
+  const accrualNet = billedSales - cogs - courierCost - expenses - returnExtra;
+  const cashNet = cashCollected - cogs - courierCost - expenses - returnExtra;
 
   return (
     <>
@@ -67,8 +80,9 @@ export default async function ProfitLossReportPage({
         <div className="stat c-green"><b>৳ {fmt(cashCollected)}</b><span>Cash Collected (Paid + Delivered)</span></div>
         <div className="stat c-indigo"><b>৳ {fmt(receivableDue)}</b><span>Receivable / Uncollected Due</span></div>
         <div className="stat c-teal"><b>৳ {fmt(cogs)}</b><span>Cost of Goods (COGS)</span></div>
+        <div className="stat c-violet"><b>৳ {fmt(courierCost)}</b><span>Courier Cost (Pathao etc.)</span></div>
         <div className="stat c-rose"><b>৳ {fmt(expenses)}</b><span>Expenses</span></div>
-        <div className="stat c-amber"><b>{retCount} (৳ {fmt(retCost)})</b><span>Returns Count &amp; Cost</span></div>
+        <div className="stat c-amber"><b>{retCount} (৳ {fmt(returnExtra)})</b><span>Returns Count &amp; Extra Cost (not in courier cost)</span></div>
         <div className={`stat ${accrualNet >= 0 ? "c-green" : "c-rose"}`}>
           <b>{accrualNet >= 0 ? "+" : "-"}৳ {fmt(Math.abs(accrualNet))}</b>
           <span>Accrual Net {accrualNet >= 0 ? "Profit" : "Loss"} (Billed Basis)</span>
