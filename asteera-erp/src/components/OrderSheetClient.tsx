@@ -618,7 +618,10 @@ export default function OrderSheetClient({
     const now = new Set(initialRows.map((r) => r.id));
     const gone = new Set([...serverIdsRef.current].filter((id) => !now.has(id)));
     serverIdsRef.current = now;
-    if (gone.size > 0) setRows((prev) => prev.filter((r) => !gone.has(r.id)));
+    if (gone.size > 0) {
+      setRows((prev) => prev.filter((r) => !gone.has(r.id)));
+      setSelectedIds((prev) => prev.filter((id) => !gone.has(id)));
+    }
   }, [initialRows]);
   const [layout, setLayout] = useState<SheetLayout>(initialLayout);
   // Cell formulas (stable references, see lib/formula-refs.ts) and their current error text.
@@ -1797,7 +1800,14 @@ export default function OrderSheetClient({
             Bulk Print ({selectedIds.length})
           </button>
 
-          <form action={bulkAction} style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: 0 }}>
+          <form
+            action={bulkAction}
+            onSubmit={(e) => {
+              if (new FormData(e.currentTarget).get("bulkAction") !== "delete") return;
+              if (!window.confirm(`Permanently delete ${selectedIds.length} order(s)? This cannot be undone. Parcels already sent to a courier are not cancelled.`)) e.preventDefault();
+            }}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: 0 }}
+          >
             <input type="hidden" name="returnTo" value="/sheet-edit?tab=orders" />
             {selectedIds.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
             <select name="bulkAction" defaultValue="">
@@ -1806,6 +1816,7 @@ export default function OrderSheetClient({
               <option value="steadfast">Steadfast Bulk Order</option>
               <option value="pathao">Pathao Bulk Order</option>
               {ORDER_STATUSES.map((s) => <option key={s} value={s}>Set Status: {s}</option>)}
+              <option value="delete">🗑 Delete Selected (admin)</option>
             </select>
             <button className="btn secondary" disabled={selectedIds.length === 0}>Apply</button>
           </form>

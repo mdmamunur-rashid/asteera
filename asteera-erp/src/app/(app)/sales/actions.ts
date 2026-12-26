@@ -272,6 +272,22 @@ export async function bulkOrderAction(f: FormData) {
   if (action === "print") {
     redirect(`/sales/bulk-print?ids=${ids.join(",")}`);
   }
+  if (action === "delete") {
+    const [me] = await db.select({ role: schema.users.role }).from(schema.users).where(eq(schema.users.id, sess.uid)).limit(1);
+    const back = (key: "ok" | "error", message: string) => `${backTo}${backTo.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(message)}`;
+    if (me?.role.toLowerCase() !== "admin") redirect(back("error", "Only an admin can bulk delete orders"));
+    const snap = await snapshotOrders(ids);
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.orderLines).where(inArray(schema.orderLines.orderId, ids));
+      await tx.delete(schema.orderReturns).where(inArray(schema.orderReturns.orderId, ids));
+      await tx.delete(schema.orders).where(inArray(schema.orders.id, ids));
+    });
+    await logRowEvent(sess.name, "bulk delete", snap, "row deleted");
+    revalidatePath("/sales");
+    revalidatePath("/wholesale");
+    revalidatePath("/sheet-edit");
+    redirect(back("ok", `Deleted ${snap.size} order(s)`));
+  }
   if (action === "send_to_sheet") {
     const targetPage = str(f, "targetPageName");
     await tracked(sess.name, "bulk action", ids, () => db.update(schema.orders).set({
