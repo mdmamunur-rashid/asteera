@@ -5,15 +5,32 @@ import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { num, STAGE_STATUSES, str, today } from "@/lib/util";
-import { ensureWorksTable, setWorker } from "@/lib/production-works";
-import { workName } from "@/lib/work-rows";
+import { ensureWorksTable, getWorkers, getWorks, setWorker } from "@/lib/production-works";
+import { logWork } from "@/lib/production-log";
+import { workName, workRows, type WorkRow } from "@/lib/work-rows";
 import { sql } from "drizzle-orm";
 
-/** Back to the production log, staying on the work filter the user was on. */
-const logUrl = (work: string) => (work ? `/production?work=${encodeURIComponent(work)}` : "/production");
+/** Back to the production log with the filters the user had. */
+const logUrl = (query: string) => (query ? `/production?${new URLSearchParams(query)}` : "/production");
+
+/** The rows of one batch (sewing and printing) or of one single work, as the log shows them. */
+async function rowsOf(kind: "batch" | "work", id: number): Promise<WorkRow[]> {
+  const batches = kind === "batch" ? await db.select().from(schema.productionBatches).where(eq(schema.productionBatches.id, id)) : [];
+  const works = kind === "work" ? (await getWorks()).filter((w) => w.id === id) : [];
+  return workRows(batches, works, await getWorkers());
+}
+
+const describe = (r: WorkRow, supplier: string) =>
+  `Date ${r.date} · qty ${r.qty} · rate ${r.rate} · supplier ${supplier || "—"} · worker ${r.worker || "—"} · ${r.status}`;
+
+async function supplierName(id: number | null): Promise<string> {
+  if (!id) return "";
+  const [s] = await db.select({ name: schema.suppliers.name }).from(schema.suppliers).where(eq(schema.suppliers.id, id)).limit(1);
+  return s?.name ?? "";
+}
 
 export async function createWork(f: FormData) {
-  await requireSession();
+  const session = await requireSession();
   const type = workName(str(f, "type")).slice(0, 40), sku = str(f, "sku").slice(0, 60), qty = num(f, "qty");
   if (!type || !sku || qty <= 0) redirect("/production?error=Work%2C+SKU+and+quantity+required");
   const [item] = await db.select().from(schema.items).where(eq(schema.items.sku, sku)).limit(1);
@@ -21,33 +38,42 @@ export async function createWork(f: FormData) {
   const [added] = Array.from(await db.execute(sql`INSERT INTO production_works (date, work_type, sku, item_name, supplier_id, qty, rate)
     VALUES (${str(f, "date") || today()}, ${type}, ${sku}, ${item?.name ?? ""}, ${Number(f.get("supplierId")) || null}, ${qty}, ${num(f, "rate")}) RETURNING id`)) as Record<string, unknown>[];
   if (str(f, "worker")) await setWorker(`w${added.id}`, str(f, "worker"));
+  for (const r of await rowsOf("work", Number(added.id))) await logWork(session.name, "Added", r, describe(r, await supplierName(r.supplierId)));
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");
-  redirect(logUrl(type));
+  redirect(logUrl(new URLSearchParams({ work: type }).toString()));
 }
 
 /** Worker's name of one row; kept apart from the status so editing it never touches received dates or bills. */
 export async function saveWorker(f: FormData) {
-  await requireSession();
+  const session = await requireSession();
   const key = str(f, "key");
-  if (/^[spw]\d+$/.test(key)) await setWorker(key, str(f, "worker"));
+  if (/^[spw]\d+$/.test(key)) {
+    const find = async () => (await rowsOf(key.startsWith("w") ? "work" : "batch", Number(key.slice(1)))).find((r) => r.key === key);
+    const before = await find();
+    await setWorker(key, str(f, "worker"));
+    const after = await find();
+    if (before && after && before.worker !== after.worker) await logWork(session.name, "Edited", after, `Worker: ${before.worker || "—"} → ${after.worker || "—"}`);
+  }
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");
-  redirect(logUrl(str(f, "work")));
+  redirect(logUrl(str(f, "back")));
 }
 
 /** Status of a single work; "Done" writes the supplier's bill (amount paid preserved). */
 export async function updateWork(f: FormData) {
-  await requireSession();
+  const session = await requireSession();
   const id = Number(f.get("id")), status = str(f, "status");
   if (!STAGE_STATUSES.includes(status)) redirect("/production?error=Invalid+status");
   await ensureWorksTable();
   const done = status === "Done";
+  const [before] = await rowsOf("work", id);
   const [w] = Array.from(await db.execute(sql`UPDATE production_works
     SET status = ${status}, received_qty = CASE WHEN ${done}::boolean THEN qty ELSE 0 END, received_date = ${done ? today() : null}::date
     WHERE id = ${id}
     RETURNING date::text AS date, work_type, sku, supplier_id, qty, rate`)) as Record<string, unknown>[];
   if (!w) redirect("/production?error=Work+not+found");
+  if (before && before.status !== status) await logWork(session.name, "Edited", before, `Status: ${before.status} → ${status}`);
   if (done && w.supplier_id) {
     const qty = Number(w.qty), rate = Number(w.rate);
     await upsertLedger(`PRD-W-${id}`, String(w.date), Number(w.supplier_id), String(w.sku), `${w.work_type} work #${id}`, qty, rate, qty * rate);
@@ -55,52 +81,36 @@ export async function updateWork(f: FormData) {
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");
   revalidatePath("/ledger");
-  redirect(logUrl(str(f, "work")));
+  redirect(logUrl(str(f, "back")));
 }
 
 export async function deleteWork(f: FormData) {
-  await requireSession();
+  const session = await requireSession();
   const id = Number(f.get("id"));
   if (id > 0) {
     await ensureWorksTable();
+    const gone = await rowsOf("work", id);
     await db.execute(sql`DELETE FROM production_works WHERE id = ${id}`);
+    for (const r of gone) await logWork(session.name, "Deleted", r, describe(r, await supplierName(r.supplierId)));
     await setWorker(`w${id}`, "");
     await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, `PRD-W-${id}`));
   }
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");
   revalidatePath("/ledger");
-  redirect(logUrl(str(f, "work")));
-}
-
-export async function createBatch(f: FormData) {
-  await requireSession();
-  const sku = str(f, "sku"), qty = num(f, "qty");
-  if (!sku || qty <= 0) redirect("/production?error=SKU+and+quantity+required");
-  const [item] = await db.select().from(schema.items).where(eq(schema.items.sku, sku)).limit(1);
-  const [batch] = await db.insert(schema.productionBatches).values({
-    date: str(f, "date") || today(), sku, itemName: item?.name ?? str(f, "itemName"),
-    fabricId: Number(f.get("fabricId")) || null, qty, fabricPerUnit: num(f, "fabricPerUnit"),
-    printSupplierId: Number(f.get("printSupplierId")) || null, printRate: num(f, "printRate"),
-    sewSupplierId: Number(f.get("sewSupplierId")) || null, sewUnitCost: num(f, "sewUnitCost"),
-  }).returning({ id: schema.productionBatches.id });
-  if (str(f, "printWorker")) await setWorker(`p${batch.id}`, str(f, "printWorker"));
-  if (str(f, "sewWorker")) await setWorker(`s${batch.id}`, str(f, "sewWorker"));
-  revalidatePath("/production");
-  revalidatePath("/production/daily-sewing");
-  revalidatePath("/fabric-stock");
-  redirect("/production?ok=Batch+created");
+  redirect(logUrl(str(f, "back")));
 }
 
 /** Update one stage; on "Done" the supplier ledger entry is created/updated idempotently (amount paid preserved). */
 export async function updateStage(f: FormData) {
-  await requireSession();
+  const session = await requireSession();
   const id = Number(f.get("id")), stage = str(f, "stage"), status = str(f, "status");
   if (!STAGE_STATUSES.includes(status) || !["print", "sew"].includes(stage)) redirect("/production?error=Invalid+stage+update");
 
   const [b] = await db.select().from(schema.productionBatches).where(eq(schema.productionBatches.id, id)).limit(1);
   if (!b) redirect("/production?error=Batch+not+found");
   const received = num(f, "receivedQty") || b.qty;
+  const before = (await rowsOf("batch", id)).find((r) => r.stage === stage);
 
   if (stage === "print") {
     await db.update(schema.productionBatches).set({
@@ -118,10 +128,11 @@ export async function updateStage(f: FormData) {
       await upsertLedger(`PRD-S-${id}`, b.date || today(), b.sewSupplierId, b.sku, `Sewing batch #${id}`, received, b.sewUnitCost, received * b.sewUnitCost);
     }
   }
+  if (before && before.status !== status) await logWork(session.name, "Edited", before, `Batch #${id} status: ${before.status} → ${status}`);
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");
   revalidatePath("/ledger");
-  redirect(logUrl(str(f, "work")));
+  redirect(logUrl(str(f, "back")));
 }
 
 async function upsertLedger(ref: string, date: string, supplierId: number, sku: string, description: string, qty: number, unitCost: number, totalDue: number) {
@@ -316,10 +327,12 @@ export async function deleteFabric(f: FormData) {
 }
 
 export async function deleteBatch(f: FormData) {
-  await requireSession();
+  const session = await requireSession();
   const id = Number(f.get("id"));
   if (id > 0) {
+    const gone = await rowsOf("batch", id);
     await db.delete(schema.productionBatches).where(eq(schema.productionBatches.id, id));
+    for (const r of gone) await logWork(session.name, "Deleted", r, `Batch #${id} · ${describe(r, await supplierName(r.supplierId))}`);
     await setWorker(`p${id}`, "");
     await setWorker(`s${id}`, "");
     await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, `PRD-P-${id}`));
@@ -329,7 +342,7 @@ export async function deleteBatch(f: FormData) {
   revalidatePath("/production/daily-sewing");
   revalidatePath("/fabric-stock");
   revalidatePath("/ledger");
-  redirect("/production?ok=Production+batch+deleted");
+  redirect(str(f, "back") ? logUrl(str(f, "back")) : "/production?ok=Production+batch+deleted");
 }
 
 export async function updateLedgerEntry(f: FormData) {

@@ -55,3 +55,15 @@ export function workRows(batches: Batch[], works: Work[], workers: Map<string, s
   }
   return rows.map((r) => ({ ...r, worker: workers.get(r.key) ?? "" })).sort((a, b) => b.date.localeCompare(a.date) || (b.batchId ?? b.workId ?? 0) - (a.batchId ?? a.workId ?? 0));
 }
+
+export type WorkFilter = { work: string; supplierId: string; worker: string; from: string; to: string };
+
+export function readFilter(p: Partial<WorkFilter>): WorkFilter {
+  return { work: workName(p.work ?? ""), supplierId: p.supplierId ?? "", worker: p.worker ?? "", from: p.from ?? "", to: p.to ?? "" };
+}
+
+export function filterRows(rows: WorkRow[], f: WorkFilter): WorkRow[] {
+  const supplier = Number(f.supplierId) || 0;
+  return rows.filter((r) => (!f.work || r.type === f.work) && (!supplier || r.supplierId === supplier) && (!f.worker || r.worker === f.worker)
+    && (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to));
+}

@@ -25,7 +25,7 @@ export default async function SkuFabricNeedPage({
     <>
       <h2>SKU Fabric Need &amp; Production Reference Setup</h2>
       <p style={{ fontSize: 13, color: "var(--muted)", marginTop: -8 }}>
-        Configure master fabric requirement (goj/unit), print rate, and sewing/embroidery cost per SKU. Creating a new batch in <b>Production Log</b> will auto-fill from this setup.
+        Configure master fabric requirement (goj/unit), print rate, and sewing/embroidery cost per SKU. Profit uses these to cost each piece sold.
       </p>
 
       {error && <div className="err">{error}</div>}
