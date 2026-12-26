@@ -56,6 +56,11 @@ const SYNC_STATUSES = [...IN_COURIER_STATUSES, "Hold", "Confirmed", "Ready to Bi
 
 type Loc = { city?: number; zone?: number };
 
+// When each order was last asked for a price. Without this, orders that cannot be answered (no location, a failed
+// call) take every slot each time and the ones behind them are never asked.
+const askedAt = new Map<number, number>();
+const ASK_AGAIN_AFTER = 6 * 3600_000;
+
 /**
  * Pathao never returns the fee of an existing order, so orders without one get an ESTIMATE from the price calculator
  * (today's price plan, 0.5 kg, normal delivery), marked with ≈ in the sheet. The CSV import later overwrites it with
@@ -67,12 +72,15 @@ export async function estimateDeliveryFees(limit = 100, onlyIds?: number[]): Pro
     .from(schema.orders).where(and(eq(schema.orders.courier, "Pathao"), ne(schema.orders.trackingNo, ""))).orderBy(desc(schema.orders.id));
   const costs = await getCostMap();
   const needsFee = (id: number) => !((costs.get(id)?.deliveryFee ?? 0) > 0);
-  const todo = rows.filter((r) => (!onlyIds || onlyIds.includes(r.id)) && (needsFee(r.id) || !costs.get(r.id)?.discountChecked))
+  const due = (id: number) => Date.now() - (askedAt.get(id) ?? 0) > ASK_AGAIN_AFTER;
+  // Orders named by the caller (just created or repriced) are always asked.
+  const todo = rows.filter((r) => (onlyIds ? onlyIds.includes(r.id) : due(r.id)) && (needsFee(r.id) || !costs.get(r.id)?.discountChecked))
     .sort((a, b) => Number(needsFee(b.id)) - Number(needsFee(a.id))) // missing fees first
     .slice(0, limit);
   let filled = 0, failed = 0, noLocation = 0, sample = "";
   const v2Cache = new Map<string, boolean>();
   for (const r of todo) {
+    askedAt.set(r.id, Date.now());
     if (!v2Cache.has(r.pageName)) v2Cache.set(r.pageName, await hasV2(r.pageName));
     const loc = await getOrderLoc(r.id).catch(() => null);
     const l: Loc = loc ? { city: loc.cityId, zone: loc.zoneId } : {};

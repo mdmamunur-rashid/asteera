@@ -1,4 +1,4 @@
-import { syncAllPathao } from "./pathao-sync";
+import { estimateDeliveryFees, syncAllPathao } from "./pathao-sync";
 import { getSettingsMap, setSetting } from "./settings";
 import { WEBHOOK_LOG_KEY, parseWebhookLog } from "./pathao-webhook";
 
@@ -24,6 +24,12 @@ async function run() {
     }
   } catch (e) {
     console.error("Pathao auto sync failed", e);
+  }
+  try {
+    const f = await estimateDeliveryFees(200); // delivery fees and discounts still missing
+    if (f.checked > 0) console.log(`Pathao fees: checked ${f.checked}, filled ${f.filled}, failed ${f.failed}, no location ${f.noLocation}${f.sample ? ` (${f.sample})` : ""}`);
+  } catch (e) {
+    console.error("Pathao fee fill failed", e);
   } finally {
     running = false;
   }
