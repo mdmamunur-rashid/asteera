@@ -4,6 +4,7 @@ import PrintButton from "@/components/PrintButton";
 import PeriodFilter from "@/components/PeriodFilter";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
+import { billDay } from "@/lib/bill-day";
 import { computeProfit } from "@/lib/profit";
 import { ProfitBreakdown } from "@/components/DashboardBreakdown";
 
@@ -26,7 +27,7 @@ export default async function ProfitLossReportPage({
       cashCollected: sql<number>`COALESCE(SUM(CASE WHEN ${schema.orders.status} = 'Delivered' THEN ${schema.orders.total} ELSE ${schema.orders.paid} END),0)`,
     })
       .from(schema.orders)
-      .where(and(gte(schema.orders.date, from), lte(schema.orders.date, to), notInArray(schema.orders.status, ["", "Cancelled", "New", "Returned"]))),
+      .where(and(gte(billDay, from), lte(billDay, to), notInArray(schema.orders.status, ["", "Cancelled", "New", "Returned"]))),
   ]);
   const cashCollected = Number(orderTotals[0]?.cashCollected ?? 0);
   const receivableDue = Math.max(0, p.sales - cashCollected);
@@ -39,7 +40,7 @@ export default async function ProfitLossReportPage({
         <PeriodFilter base="/reports/profit-loss" from={from} to={to}><PrintButton /></PeriodFilter>
       </div>
 
-      <p style={{ color: "var(--muted)" }}>Period: <b>{from}</b> to <b>{to}</b></p>
+      <p style={{ color: "var(--muted)" }}>Period: <b>{from}</b> to <b>{to}</b> (by bill date)</p>
 
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
         <div className="stat c-blue"><b>৳ {fmt(p.sales)}</b><span>Sold price ({p.rows.length} orders, {returns} returned)</span></div>

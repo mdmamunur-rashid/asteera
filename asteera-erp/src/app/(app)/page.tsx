@@ -10,6 +10,7 @@ import { getStockMap } from "@/lib/queries";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
 import { getCostMap } from "@/lib/order-costs";
+import { billDay } from "@/lib/bill-day";
 import { computeProfit } from "@/lib/profit";
 
 export const dynamic = "force-dynamic";
@@ -43,14 +44,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     db.select().from(schema.items),
     getStockMap(),
     db.select({ t: sql<number>`COALESCE(SUM(${schema.orders.total}),0)`, c: sql<number>`COUNT(*)`, paid: sql<number>`COALESCE(SUM(${schema.orders.paid}),0)` })
-      .from(schema.orders).where(sql`TO_CHAR(${schema.orders.date}, 'YYYY-MM') = ${month} AND ${schema.orders.status} NOT IN ('Cancelled','New')`),
+      .from(schema.orders).where(sql`LEFT(${billDay}, 7) = ${month} AND ${schema.orders.status} NOT IN ('Cancelled','New')`),
     db.select({ cost: sql<number>`COALESCE(SUM(${schema.purchaseLines.qty}*${schema.purchaseLines.unitCost}),0)` }).from(schema.purchaseLines),
     db.select({ p: sql<number>`COALESCE(SUM(${schema.purchaseOrders.paid}),0)` }).from(schema.purchaseOrders),
     db.select({ t: sql<number>`COALESCE(SUM(${schema.expenses.amount}),0)` }).from(schema.expenses).where(sql`TO_CHAR(${schema.expenses.date}, 'YYYY-MM') = ${month}`),
     db.select({ due: sql<number>`COALESCE(SUM(${schema.ledgerEntries.totalDue}-${schema.ledgerEntries.amountPaid}),0)` }).from(schema.ledgerEntries),
     db.select({ s: schema.orders.status, c: sql<number>`COUNT(*)` }).from(schema.orders).groupBy(schema.orders.status),
     db.select({ p: schema.orders.pageName, c: sql<number>`COUNT(*)`, t: sql<number>`COALESCE(SUM(${schema.orders.total}),0)` })
-      .from(schema.orders).where(sql`TO_CHAR(${schema.orders.date}, 'YYYY-MM') = ${month} AND ${schema.orders.status} NOT IN ('Cancelled')`)
+      .from(schema.orders).where(sql`LEFT(${billDay}, 7) = ${month} AND ${schema.orders.status} NOT IN ('Cancelled')`)
       .groupBy(schema.orders.pageName),
   ]);
 
@@ -62,13 +63,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const [dayProfit, monthProfit, costs] = await Promise.all([computeProfit(from, reportDate), computeProfit(`${month}-01`, monthEnd), getCostMap()]);
 
   const pathaoMonth = await db
-    .select({ id: schema.orders.id, date: schema.orders.date, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid, deliveryCharge: schema.orders.deliveryCharge })
+    .select({ id: schema.orders.id, date: billDay, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid, deliveryCharge: schema.orders.deliveryCharge })
     .from(schema.orders)
-    .where(sql`TO_CHAR(${schema.orders.date}, 'YYYY-MM') = ${month} AND ${schema.orders.courier} = 'Pathao' AND ${schema.orders.status} NOT IN ('Cancelled','New')`);
+    .where(sql`LEFT(${billDay}, 7) = ${month} AND ${schema.orders.courier} = 'Pathao' AND ${schema.orders.status} NOT IN ('Cancelled','New')`);
   const pathaoPeriod = await db
-    .select({ id: schema.orders.id, date: schema.orders.date, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid, deliveryCharge: schema.orders.deliveryCharge })
+    .select({ id: schema.orders.id, date: billDay, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid, deliveryCharge: schema.orders.deliveryCharge })
     .from(schema.orders)
-    .where(sql`${schema.orders.date} >= ${from} AND ${schema.orders.date} <= ${reportDate} AND ${schema.orders.courier} = 'Pathao' AND ${schema.orders.status} NOT IN ('Cancelled','New')`);
+    .where(sql`${billDay} >= ${from} AND ${billDay} <= ${reportDate} AND ${schema.orders.courier} = 'Pathao' AND ${schema.orders.status} NOT IN ('Cancelled','New')`);
   const stockLines = items.map((i) => ({
     id: i.id, sku: i.sku, name: i.name, size: i.size, price: i.purchasePrice,
     purchased: stock.get(i.id)?.purchased ?? 0, sold: stock.get(i.id)?.sold ?? 0, remaining: stock.get(i.id)?.remaining ?? 0,
@@ -77,10 +78,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // Order value of each of the 14 days ending on the report date.
   const trendDates = Array.from({ length: 14 }, (_, i) => new Date(Date.parse(`${reportDate}T00:00:00Z`) - (13 - i) * 86_400_000).toISOString().slice(0, 10));
   const trendRows = await db
-    .select({ date: schema.orders.date, total: sql<number>`COALESCE(SUM(${schema.orders.total}),0)`, orders: sql<number>`COUNT(*)` })
+    .select({ date: billDay, total: sql<number>`COALESCE(SUM(${schema.orders.total}),0)`, orders: sql<number>`COUNT(*)` })
     .from(schema.orders)
-    .where(sql`${schema.orders.date} >= ${trendDates[0]} AND ${schema.orders.date} <= ${reportDate} AND ${schema.orders.status} NOT IN ('Cancelled','New')`)
-    .groupBy(schema.orders.date);
+    .where(sql`${billDay} >= ${trendDates[0]} AND ${billDay} <= ${reportDate} AND ${schema.orders.status} NOT IN ('Cancelled','New')`)
+    .groupBy(sql`1`);
   const trendMap = new Map(trendRows.map((r) => [String(r.date), r]));
   const trend = trendDates.map((date) => ({ date, total: Number(trendMap.get(date)?.total ?? 0), orders: Number(trendMap.get(date)?.orders ?? 0) }));
 

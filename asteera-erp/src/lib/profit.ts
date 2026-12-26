@@ -1,5 +1,6 @@
-import { and, gte, inArray, lte, notInArray, asc, sql } from "drizzle-orm";
+import { and, getTableColumns, gte, inArray, lte, notInArray, asc, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { billDay } from "./bill-day";
 import { getCostMap } from "./order-costs";
 import { courierSpend, notCsvCourierExpense } from "./courier-spend";
 import { getWorks } from "./production-works";
@@ -55,8 +56,8 @@ function skuQtys(skuText: string, qtyText: string): [string, number][] {
 
 export async function computeProfit(from: string, to: string): Promise<Profit> {
   const [orders, costs, units, expenseRows] = await Promise.all([
-    db.select().from(schema.orders)
-      .where(and(gte(schema.orders.date, from), lte(schema.orders.date, to), notInArray(schema.orders.status, ["", "New", "Cancelled"]))),
+    db.select({ ...getTableColumns(schema.orders), billDay }).from(schema.orders)
+      .where(and(gte(billDay, from), lte(billDay, to), notInArray(schema.orders.status, ["", "New", "Cancelled"]))),
     getCostMap(),
     unitCosts(),
     db.select({ id: schema.expenses.id, date: schema.expenses.date, category: schema.expenses.category, purpose: schema.expenses.purpose, amount: schema.expenses.amount }).from(schema.expenses)
@@ -101,7 +102,7 @@ export async function computeProfit(from: string, to: string): Promise<Profit> {
       }
     } else gap = false;
     return {
-      id: o.id, date: o.date, ref: o.invoiceNo || `Q ${o.queryNo || o.id}`, status: o.status,
+      id: o.id, date: o.billDay, ref: o.invoiceNo || `Q ${o.queryNo || o.id}`, status: o.status,
       skus: parts.map(([s, q]) => `${s} × ${q}`).join(", "),
       sales, fabric, making, courier: spend.courier, returnExtra: spend.returnExtra,
       profit: sales - fabric - making - spend.courier - spend.returnExtra, missing: gap,
