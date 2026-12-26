@@ -33,3 +33,28 @@ export async function getWorks(): Promise<Work[]> {
     status: String(r.status), receivedQty: Number(r.received_qty) || 0, receivedDate: r.received_date == null ? null : String(r.received_date),
   }));
 }
+
+/** Worker's name of one work, keyed like the work rows: s<batch> sewing, p<batch> printing, w<id> single work. */
+let ensuredWorkers: Promise<void> | null = null;
+export function ensureWorkersTable(): Promise<void> {
+  ensuredWorkers ??= db
+    .execute(sql`CREATE TABLE IF NOT EXISTS production_workers (work_key VARCHAR(20) PRIMARY KEY, worker VARCHAR(100) NOT NULL)`)
+    .then(() => undefined)
+    .catch((e) => { ensuredWorkers = null; throw e; });
+  return ensuredWorkers;
+}
+
+export async function getWorkers(): Promise<Map<string, string>> {
+  await ensureWorkersTable();
+  const rows = Array.from(await db.execute(sql`SELECT work_key, worker FROM production_workers`)) as Record<string, unknown>[];
+  return new Map(rows.map((r) => [String(r.work_key), String(r.worker)]));
+}
+
+/** An empty name removes the entry. */
+export async function setWorker(key: string, name: string): Promise<void> {
+  await ensureWorkersTable();
+  const worker = name.trim().slice(0, 100);
+  if (!worker) await db.execute(sql`DELETE FROM production_workers WHERE work_key = ${key}`);
+  else await db.execute(sql`INSERT INTO production_workers (work_key, worker) VALUES (${key}, ${worker})
+    ON CONFLICT (work_key) DO UPDATE SET worker = EXCLUDED.worker`);
+}

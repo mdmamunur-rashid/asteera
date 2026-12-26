@@ -3,7 +3,7 @@ import { and, desc, eq, gte, lte, or, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
 import WorkTabs from "@/components/WorkTabs";
-import { getWorks } from "@/lib/production-works";
+import { getWorkers, getWorks } from "@/lib/production-works";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
 import { workName, workRows, workTypes } from "@/lib/work-rows";
@@ -15,11 +15,12 @@ export default async function DailyProductionPage({
 }: {
   searchParams: Promise<{ work?: string; supplierId?: string; from?: string; to?: string }>;
 }) {
-  const [{ work: rawWork = "", supplierId = "", from = "", to = "" }, sups, brand, works] = await Promise.all([
+  const [{ work: rawWork = "", supplierId = "", from = "", to = "" }, sups, brand, works, workers] = await Promise.all([
     searchParams,
     db.select().from(schema.suppliers),
     getDefaultBrand(),
     getWorks(),
+    getWorkers(),
   ]);
   const work = workName(rawWork);
   const supId = Number(supplierId) || 0;
@@ -36,7 +37,7 @@ export default async function DailyProductionPage({
     .orderBy(desc(schema.productionBatches.date), desc(schema.productionBatches.id))
     .limit(300);
 
-  const rows = workRows(batches, works.filter((w) => (!from || w.date >= from) && (!to || w.date <= to)))
+  const rows = workRows(batches, works.filter((w) => (!from || w.date >= from) && (!to || w.date <= to)), workers)
     .filter((r) => (!work || r.type === work) && (!supId || r.supplierId === supId));
 
   const supMap = new Map(sups.map((s) => [s.id, s]));
@@ -97,6 +98,7 @@ export default async function DailyProductionPage({
               <th>Work</th>
               <th>SKU &amp; Item</th>
               <th>Supplier</th>
+              <th>Worker</th>
               <th>Qty</th>
               <th>Rate (৳)</th>
               <th>Total Bill (৳)</th>
@@ -112,6 +114,7 @@ export default async function DailyProductionPage({
                 <td>{r.type}</td>
                 <td><b>{r.sku}</b> {r.itemName ? `— ${r.itemName}` : ""}</td>
                 <td>{r.supplierId ? supMap.get(r.supplierId)?.name ?? "—" : "—"}</td>
+                <td>{r.worker || "—"}</td>
                 <td>{fmt(r.qty)}</td>
                 <td>৳ {fmt(r.rate)}{r.stage === "print" ? ` × ${fmt(r.billQty)} fabric` : ""}</td>
                 <td><b>৳ {fmt(r.amount)}</b></td>
@@ -122,7 +125,7 @@ export default async function DailyProductionPage({
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={5} style={{ textAlign: "right" }}><b>Grand Total</b></td>
+              <td colSpan={6} style={{ textAlign: "right" }}><b>Grand Total</b></td>
               {/* the same pieces appear once per work, so a quantity total only means something for one work */}
               <td><b>{work ? fmt(totalQty) : ""}</b></td>
               <td />

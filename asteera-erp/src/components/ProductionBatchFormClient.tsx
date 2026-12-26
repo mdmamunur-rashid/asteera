@@ -93,12 +93,14 @@ export default function ProductionBatchFormClient({
       <label>Print rate / fabric unit
         <input type="number" step="any" name="printRate" value={printRate} onChange={(e) => setPrintRate(Number(e.target.value) || 0)} />
       </label>
+      <label>Print worker's name<input name="printWorker" list="worker-names" maxLength={100} /></label>
       <label>Sewing supplier
         <select name="sewSupplierId"><option value="">—</option>{sewers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
       </label>
       <label>Sewing cost / unit
         <input type="number" step="any" name="sewUnitCost" value={sewUnitCost} onChange={(e) => setSewUnitCost(Number(e.target.value) || 0)} />
       </label>
+      <label>Sewing worker's name<input name="sewWorker" list="worker-names" maxLength={100} /></label>
       <button className="btn">Create batch</button>
     </form>
   );

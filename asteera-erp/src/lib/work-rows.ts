@@ -15,7 +15,7 @@ type Batch = {
 
 export type WorkRow = {
   key: string; type: string; date: string; batchId: number | null; workId: number | null; stage: "print" | "sew" | null;
-  sku: string; itemName: string; supplierId: number | null; qty: number;
+  sku: string; itemName: string; supplierId: number | null; qty: number; worker: string;
   /** What the rate is multiplied by: pieces, except printing of a batch, which is billed per fabric unit. */
   billQty: number; rate: number; amount: number; status: string; receivedQty: number; receivedDate: string | null;
 };
@@ -32,8 +32,8 @@ export function workTypes(works: Work[]): string[] {
   return [...new Set([...DEFAULT_WORKS, ...works.map((w) => w.type)])];
 }
 
-export function workRows(batches: Batch[], works: Work[]): WorkRow[] {
-  const rows: WorkRow[] = [];
+export function workRows(batches: Batch[], works: Work[], workers: Map<string, string>): WorkRow[] {
+  const rows: Omit<WorkRow, "worker">[] = [];
   for (const b of batches) {
     const sew = Boolean(b.sewSupplierId) || b.sewStatus !== "Not Started";
     const print = Boolean(b.printSupplierId) || b.printStatus !== "Not Started";
@@ -54,5 +54,5 @@ export function workRows(batches: Batch[], works: Work[]): WorkRow[] {
       supplierId: w.supplierId, qty: w.qty, billQty: w.qty, rate: w.rate, amount: w.qty * w.rate, status: w.status,
       receivedQty: w.receivedQty, receivedDate: w.receivedDate });
   }
-  return rows.sort((a, b) => b.date.localeCompare(a.date) || (b.batchId ?? b.workId ?? 0) - (a.batchId ?? a.workId ?? 0));
+  return rows.map((r) => ({ ...r, worker: workers.get(r.key) ?? "" })).sort((a, b) => b.date.localeCompare(a.date) || (b.batchId ?? b.workId ?? 0) - (a.batchId ?? a.workId ?? 0));
 }

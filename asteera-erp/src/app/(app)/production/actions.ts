@@ -5,7 +5,7 @@ import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { num, STAGE_STATUSES, str, today } from "@/lib/util";
-import { ensureWorksTable } from "@/lib/production-works";
+import { ensureWorksTable, setWorker } from "@/lib/production-works";
 import { workName } from "@/lib/work-rows";
 import { sql } from "drizzle-orm";
 
@@ -18,11 +18,22 @@ export async function createWork(f: FormData) {
   if (!type || !sku || qty <= 0) redirect("/production?error=Work%2C+SKU+and+quantity+required");
   const [item] = await db.select().from(schema.items).where(eq(schema.items.sku, sku)).limit(1);
   await ensureWorksTable();
-  await db.execute(sql`INSERT INTO production_works (date, work_type, sku, item_name, supplier_id, qty, rate)
-    VALUES (${str(f, "date") || today()}, ${type}, ${sku}, ${item?.name ?? ""}, ${Number(f.get("supplierId")) || null}, ${qty}, ${num(f, "rate")})`);
+  const [added] = Array.from(await db.execute(sql`INSERT INTO production_works (date, work_type, sku, item_name, supplier_id, qty, rate)
+    VALUES (${str(f, "date") || today()}, ${type}, ${sku}, ${item?.name ?? ""}, ${Number(f.get("supplierId")) || null}, ${qty}, ${num(f, "rate")}) RETURNING id`)) as Record<string, unknown>[];
+  if (str(f, "worker")) await setWorker(`w${added.id}`, str(f, "worker"));
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");
   redirect(logUrl(type));
+}
+
+/** Worker's name of one row; kept apart from the status so editing it never touches received dates or bills. */
+export async function saveWorker(f: FormData) {
+  await requireSession();
+  const key = str(f, "key");
+  if (/^[spw]\d+$/.test(key)) await setWorker(key, str(f, "worker"));
+  revalidatePath("/production");
+  revalidatePath("/production/daily-sewing");
+  redirect(logUrl(str(f, "work")));
 }
 
 /** Status of a single work; "Done" writes the supplier's bill (amount paid preserved). */
@@ -53,6 +64,7 @@ export async function deleteWork(f: FormData) {
   if (id > 0) {
     await ensureWorksTable();
     await db.execute(sql`DELETE FROM production_works WHERE id = ${id}`);
+    await setWorker(`w${id}`, "");
     await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, `PRD-W-${id}`));
   }
   revalidatePath("/production");
@@ -66,12 +78,14 @@ export async function createBatch(f: FormData) {
   const sku = str(f, "sku"), qty = num(f, "qty");
   if (!sku || qty <= 0) redirect("/production?error=SKU+and+quantity+required");
   const [item] = await db.select().from(schema.items).where(eq(schema.items.sku, sku)).limit(1);
-  await db.insert(schema.productionBatches).values({
+  const [batch] = await db.insert(schema.productionBatches).values({
     date: str(f, "date") || today(), sku, itemName: item?.name ?? str(f, "itemName"),
     fabricId: Number(f.get("fabricId")) || null, qty, fabricPerUnit: num(f, "fabricPerUnit"),
     printSupplierId: Number(f.get("printSupplierId")) || null, printRate: num(f, "printRate"),
     sewSupplierId: Number(f.get("sewSupplierId")) || null, sewUnitCost: num(f, "sewUnitCost"),
-  });
+  }).returning({ id: schema.productionBatches.id });
+  if (str(f, "printWorker")) await setWorker(`p${batch.id}`, str(f, "printWorker"));
+  if (str(f, "sewWorker")) await setWorker(`s${batch.id}`, str(f, "sewWorker"));
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");
   revalidatePath("/fabric-stock");
@@ -306,6 +320,8 @@ export async function deleteBatch(f: FormData) {
   const id = Number(f.get("id"));
   if (id > 0) {
     await db.delete(schema.productionBatches).where(eq(schema.productionBatches.id, id));
+    await setWorker(`p${id}`, "");
+    await setWorker(`s${id}`, "");
     await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, `PRD-P-${id}`));
     await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, `PRD-S-${id}`));
   }
