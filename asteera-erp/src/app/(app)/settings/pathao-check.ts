@@ -69,7 +69,12 @@ export async function checkConsignment(consignmentId: string, page: string): Pro
     const price = v2
       ? await pathaoV2Request(name, "POST", "/v2/merchant/price-plan", body)
       : await pathaoRequest(name, "POST", "/aladdin/api/v1/merchant/price-plan", body);
-    if (price.ok) flatten("price", price.json.data ?? {}, values);
+    if (price.ok) {
+      flatten("price", price.json.data ?? {}, values);
+      // What the COD charge comes to at today's rate, to compare with the saved erp.cod_charge.
+      const pct = Number((price.json.data as { cod_percentage?: number } | undefined)?.cod_percentage);
+      if (order && Number.isFinite(pct)) values.push({ key: "live.cod_charge", value: String(Math.round(Math.max(0, order.total - order.paid) * pct * 100) / 100) });
+    }
     else errors.push(`${name} price: ${price.message}`);
     break;
   }

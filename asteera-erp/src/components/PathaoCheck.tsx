@@ -8,7 +8,7 @@ const CHOICES: Record<string, string[]> = {
   "Order status": ["order.order_status", "order.order_status_slug", "erp.status"],
   "Delivery fee": ["order.delivery_fee", "price.price", "price.final_price", "erp.delivery_fee"],
   "Discount": ["price.discount", "price.promo_discount", "erp.discount", "erp.district", "erp.address", "api.location_used"],
-  "COD charge": ["price.cod_percentage", "erp.cod_charge"],
+  "COD charge": ["price.cod_percentage", "live.cod_charge", "erp.cod_charge"],
 };
 const ALL = "All values";
 
