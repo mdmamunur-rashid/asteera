@@ -60,6 +60,34 @@ export default async function Production({ searchParams }: { searchParams: Promi
       {error && <div className="err">{error}</div>}
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
       <WorkTabs types={types} active={work} path="/production" keep={keep} />
+      {!work && (
+        <details className="card">
+          <summary><b>⚙ Works: add new, supplier / worker on or off</b></summary>
+          <form action={addWorkType} className="toolbar" style={{ marginTop: 10 }}>
+            <input name="newWork" placeholder="New work name (e.g. Embroidery)" required maxLength={40} />
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><input type="checkbox" name="useSupplier" value="1" defaultChecked /> Supplier</label>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><input type="checkbox" name="useWorker" value="1" defaultChecked /> Worker</label>
+            <button className="btn">+ Add work</button>
+          </form>
+          <form action={saveFieldSettings} style={{ marginTop: 10 }}>
+            <input type="hidden" name="back" value={back} />
+            <table>
+              <thead><tr><th>Work</th><th>Supplier</th><th>Worker</th></tr></thead>
+              <tbody>{types.map((t) => {
+                const use = fieldsFor(settings, t);
+                return (
+                  <tr key={`${t}-${use.supplier}-${use.worker}`}>
+                    <td><b>{t}</b><input type="hidden" name="types" value={t} /></td>
+                    <td><input type="checkbox" name="supplier" value={t} defaultChecked={use.supplier} aria-label={`Supplier for ${t}`} /></td>
+                    <td><input type="checkbox" name="worker" value={t} defaultChecked={use.worker} aria-label={`Worker for ${t}`} /></td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+            <button className="btn" style={{ marginTop: 8 }}>Save</button>
+          </form>
+        </details>
+      )}
       <details className="card" key={work} open>
         <summary><b>+ Add {work ? `${work} work` : "work"}</b></summary>
         <form action={createWork} className="form" style={{ marginTop: 12 }}>
@@ -80,32 +108,6 @@ export default async function Production({ searchParams }: { searchParams: Promi
           <label>Rate / unit (goj)<input type="number" step="any" name="rate" defaultValue={0} /></label>
           </AddWorkFields>
           <button className="btn">Add work</button>
-        </form>
-      </details>
-      <details className="card">
-        <summary><b>⚙ Works: add new, supplier / worker on or off</b></summary>
-        <form action={addWorkType} className="toolbar" style={{ marginTop: 10 }}>
-          <input name="newWork" placeholder="New work name (e.g. Embroidery)" required maxLength={40} />
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><input type="checkbox" name="useSupplier" value="1" defaultChecked /> Supplier</label>
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><input type="checkbox" name="useWorker" value="1" defaultChecked /> Worker</label>
-          <button className="btn">+ Add work</button>
-        </form>
-        <form action={saveFieldSettings} style={{ marginTop: 10 }}>
-          <input type="hidden" name="back" value={back} />
-          <table>
-            <thead><tr><th>Work</th><th>Supplier</th><th>Worker</th></tr></thead>
-            <tbody>{types.map((t) => {
-              const use = fieldsFor(settings, t);
-              return (
-                <tr key={`${t}-${use.supplier}-${use.worker}`}>
-                  <td><b>{t}</b><input type="hidden" name="types" value={t} /></td>
-                  <td><input type="checkbox" name="supplier" value={t} defaultChecked={use.supplier} aria-label={`Supplier for ${t}`} /></td>
-                  <td><input type="checkbox" name="worker" value={t} defaultChecked={use.worker} aria-label={`Worker for ${t}`} /></td>
-                </tr>
-              );
-            })}</tbody>
-          </table>
-          <button className="btn" style={{ marginTop: 8 }}>Save</button>
         </form>
       </details>
       <WorkFilters path="/production" filter={filter} types={types} suppliers={sups} workers={names} use={work ? fieldsFor(settings, work) : undefined} />
