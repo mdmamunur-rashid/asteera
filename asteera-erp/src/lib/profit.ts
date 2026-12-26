@@ -63,7 +63,7 @@ export async function computeProfit(from: string, to: string): Promise<Profit> {
       .where(and(gte(schema.expenses.date, from), lte(schema.expenses.date, to), notCsvCourierExpense)).orderBy(asc(schema.expenses.date)),
   ]);
 
-  // Sewing and painting are already in each sold piece's cost; other works count as spending once done.
+  // Sewing and printing are already in each sold piece's cost; other works count as spending once done.
   const otherWorks = (await getWorks()).filter((w) => w.status === "Done" && !STAGE_WORKS.includes(w.type) && w.date >= from && w.date <= to);
   expenseRows.push(...otherWorks.map((w) => ({ id: -w.id, date: w.date, category: `${w.type} work`, purpose: w.sku, amount: w.qty * w.rate })));
 

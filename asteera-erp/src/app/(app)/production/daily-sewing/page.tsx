@@ -40,7 +40,7 @@ export default async function DailyProductionPage({
     .filter((r) => (!work || r.type === work) && (!supId || r.supplierId === supId));
 
   const supMap = new Map(sups.map((s) => [s.id, s]));
-  const supType = work === "Sewing" ? "Sewing" : work === "Painting" ? "Printing" : "";
+  const supType = work === "Sewing" ? "Sewing" : work === "Printing" ? "Printing" : "";
   const typed = sups.filter((s) => s.type === supType);
   const supOptions = typed.length > 0 ? typed : sups;
   const activeSup = supId ? supMap.get(supId) : undefined;

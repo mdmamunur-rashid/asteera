@@ -94,7 +94,7 @@ export async function updateStage(f: FormData) {
     }).where(eq(schema.productionBatches.id, id));
     if (status === "Done" && b.printSupplierId) {
       const totalFabric = b.qty * b.fabricPerUnit, due = totalFabric * b.printRate;
-      await upsertLedger(`PRD-P-${id}`, b.date || today(), b.printSupplierId, b.sku, `Painting batch #${id}`, totalFabric, b.printRate, due);
+      await upsertLedger(`PRD-P-${id}`, b.date || today(), b.printSupplierId, b.sku, `Printing batch #${id}`, totalFabric, b.printRate, due);
     }
   } else {
     await db.update(schema.productionBatches).set({

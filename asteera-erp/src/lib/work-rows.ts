@@ -1,5 +1,5 @@
-/** One row per piece of work (sewing, painting, or any custom work), from production batches and standalone work entries. */
-export const STAGE_WORKS = ["Sewing", "Painting"];
+/** One row per piece of work (sewing, printing, or any custom work), from production batches and standalone work entries. */
+export const STAGE_WORKS = ["Sewing", "Printing"];
 const DEFAULT_WORKS = [...STAGE_WORKS, "Custom"];
 
 export type Work = {
@@ -16,15 +16,15 @@ type Batch = {
 export type WorkRow = {
   key: string; type: string; date: string; batchId: number | null; workId: number | null; stage: "print" | "sew" | null;
   sku: string; itemName: string; supplierId: number | null; qty: number;
-  /** What the rate is multiplied by: pieces, except painting of a batch, which is billed per fabric unit. */
+  /** What the rate is multiplied by: pieces, except printing of a batch, which is billed per fabric unit. */
   billQty: number; rate: number; amount: number; status: string; receivedQty: number; receivedDate: string | null;
 };
 
-/** "printing", " SEWING " -> "Painting", "Sewing"; custom names keep one spelling. */
+/** "print", " SEWING " -> "Printing", "Sewing"; custom names keep one spelling. */
 export function workName(raw: string): string {
   const t = raw.trim().replace(/\s+/g, " ").toLowerCase();
   if (!t) return "";
-  if (t === "printing" || t === "print") return "Painting";
+  if (t === "painting" || t === "paint" || t === "print") return "Printing";
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
@@ -36,16 +36,16 @@ export function workRows(batches: Batch[], works: Work[]): WorkRow[] {
   const rows: WorkRow[] = [];
   for (const b of batches) {
     const sew = Boolean(b.sewSupplierId) || b.sewStatus !== "Not Started";
-    const paint = Boolean(b.printSupplierId) || b.printStatus !== "Not Started";
-    const neither = !sew && !paint; // nothing assigned yet: list both so the batch never disappears
+    const print = Boolean(b.printSupplierId) || b.printStatus !== "Not Started";
+    const neither = !sew && !print; // nothing assigned yet: list both so the batch never disappears
     const base = { date: b.date, batchId: b.id, workId: null, sku: b.sku, itemName: b.itemName, qty: b.qty };
     if (sew || neither) {
       rows.push({ ...base, key: `s${b.id}`, type: "Sewing", stage: "sew", supplierId: b.sewSupplierId, billQty: b.qty, rate: b.sewUnitCost,
         amount: b.qty * b.sewUnitCost, status: b.sewStatus, receivedQty: b.sewReceivedQty, receivedDate: b.sewReceivedDate });
     }
-    if (paint || neither) {
+    if (print || neither) {
       const fabric = b.qty * b.fabricPerUnit;
-      rows.push({ ...base, key: `p${b.id}`, type: "Painting", stage: "print", supplierId: b.printSupplierId, billQty: fabric, rate: b.printRate,
+      rows.push({ ...base, key: `p${b.id}`, type: "Printing", stage: "print", supplierId: b.printSupplierId, billQty: fabric, rate: b.printRate,
         amount: fabric * b.printRate, status: b.printStatus, receivedQty: b.printReceivedQty, receivedDate: b.printReceivedDate });
     }
   }
