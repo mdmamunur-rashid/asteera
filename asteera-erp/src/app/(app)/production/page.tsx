@@ -3,6 +3,7 @@ import { asc, desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import ProductionBatchFormClient from "@/components/ProductionBatchFormClient";
 import WorkTabs from "@/components/WorkTabs";
+import WorkTypeSelect from "@/components/WorkTypeSelect";
 import { getWorkers, getWorks } from "@/lib/production-works";
 import { workName, workRows, workTypes, type WorkRow } from "@/lib/work-rows";
 import { fmt, STAGE_STATUSES, today } from "@/lib/util";
@@ -51,6 +52,24 @@ export default async function Production({ searchParams }: { searchParams: Promi
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
       <WorkTabs types={types} active={work} path="/production" />
       <datalist id="worker-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
+      <details className="card" key={work} open>
+        <summary><b>+ Add work</b></summary>
+        <form action={createWork} className="form" style={{ marginTop: 12 }}>
+          <WorkTypeSelect types={types} initial={work} />
+          <label>Date<input type="date" name="date" defaultValue={today()} /></label>
+          <label>SKU / work detail
+            <input name="sku" list="work-skus" required maxLength={60} />
+            <datalist id="work-skus">{items.map((i) => <option key={`${i.sku}-${i.size}`} value={i.sku}>{i.name}</option>)}</datalist>
+          </label>
+          <label>Qty<input type="number" step="any" name="qty" required /></label>
+          <label>Rate / unit (৳)<input type="number" step="any" name="rate" defaultValue={0} /></label>
+          <label>Supplier
+            <select name="supplierId"><option value="">—</option>{sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          </label>
+          <label>Worker's name<input name="worker" list="worker-names" maxLength={100} /></label>
+          <button className="btn">Add work</button>
+        </form>
+      </details>
       <details className="card" open={!work}>
         <summary><b>+ New Batch (Auto-fills from SKU Fabric Reference)</b></summary>
         <ProductionBatchFormClient
@@ -68,27 +87,6 @@ export default async function Production({ searchParams }: { searchParams: Promi
           sewers={(sewers.length > 0 ? sewers : sups).map((s) => ({ id: s.id, name: s.name }))}
           createAction={createBatch}
         />
-      </details>
-      <details className="card" key={work} open={Boolean(work)}>
-        <summary><b>+ Add single work (custom or any new type)</b></summary>
-        <form action={createWork} className="form" style={{ marginTop: 12 }}>
-          <label>Work (pick or type a new one)
-            <input name="type" list="work-types" required defaultValue={work || "Custom"} maxLength={40} />
-            <datalist id="work-types">{types.map((t) => <option key={t} value={t} />)}</datalist>
-          </label>
-          <label>Date<input type="date" name="date" defaultValue={today()} /></label>
-          <label>SKU / work detail
-            <input name="sku" list="work-skus" required maxLength={60} />
-            <datalist id="work-skus">{items.map((i) => <option key={`${i.sku}-${i.size}`} value={i.sku}>{i.name}</option>)}</datalist>
-          </label>
-          <label>Qty<input type="number" step="any" name="qty" required /></label>
-          <label>Rate / unit (৳)<input type="number" step="any" name="rate" defaultValue={0} /></label>
-          <label>Supplier
-            <select name="supplierId"><option value="">—</option>{sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-          </label>
-          <label>Worker's name<input name="worker" list="worker-names" maxLength={100} /></label>
-          <button className="btn">Add work</button>
-        </form>
       </details>
       <div className="card" style={{ overflowX: "auto" }}>
         <table>

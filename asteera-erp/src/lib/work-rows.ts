@@ -1,6 +1,5 @@
-/** One row per piece of work (sewing, printing, or any custom work), from production batches and standalone work entries. */
+/** One row per piece of work (sewing, printing, or any work added later), from production batches and standalone work entries. */
 export const STAGE_WORKS = ["Sewing", "Printing"];
-const DEFAULT_WORKS = [...STAGE_WORKS, "Custom"];
 
 export type Work = {
   id: number; date: string; type: string; sku: string; itemName: string; supplierId: number | null;
@@ -29,7 +28,7 @@ export function workName(raw: string): string {
 }
 
 export function workTypes(works: Work[]): string[] {
-  return [...new Set([...DEFAULT_WORKS, ...works.map((w) => w.type)])];
+  return [...new Set([...STAGE_WORKS, ...works.map((w) => w.type)])];
 }
 
 export function workRows(batches: Batch[], works: Work[], workers: Map<string, string>): WorkRow[] {
