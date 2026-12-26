@@ -307,6 +307,7 @@ type RowViewProps = {
   dupCount: number;
   p10: string;
   dupColor?: DupColor;
+  dupInfo?: string;
   selMinC: number;
   selMaxC: number;
   isSelMaxR: boolean;
@@ -344,6 +345,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
   dupCount,
   p10,
   dupColor = DUP_COLORS[0],
+  dupInfo = "",
   selMinC,
   selMaxC,
   isSelMaxR,
@@ -546,7 +548,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                     type="button"
                     className="badge"
                     style={{ border: "none", cursor: "pointer", flexShrink: 0, fontSize: 10.5, marginLeft: 4, background: dupColor.fg, color: "#fff" }}
-                    title={`${dupCount} orders from this number. Click to see the full history`}
+                    title={`${dupCount} orders from this number:\n${dupInfo}\n\nClick to see the full history`}
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={(e) => { e.stopPropagation(); onOpenDup(p10); }}
                   >
@@ -653,18 +655,14 @@ export default function OrderSheetClient({
   const [histQ, setHistQ] = useState("");
   // Phones with 2+ open (not accepted) orders, for the Find Duplicates list.
   const [dupSearch, setDupSearch] = useState("");
-  const allDupGroups = useMemo(() => Object.entries(dupOrdersByPhone10)
-    .map(([p10, all]) => {
-      const list = all.filter((o) => o.status !== "Cancelled");
-      return { p10, list, open: list.filter((o) => o.dupAccepted === 0) };
-    })
-    .filter((g) => g.list.length > 1)
-    .sort((a, b) => b.open.length - a.open.length), [dupOrdersByPhone10]);
-  const dupGroups = useMemo(() => allDupGroups.filter((g) => g.open.length > 1), [allDupGroups]); // still need attention
-  const shownDupGroups = useMemo(() => {
-    const q = dupSearch.replace(/\D/g, "");
-    return q ? allDupGroups.filter((g) => g.p10.includes(q.slice(-10))) : allDupGroups;
-  }, [allDupGroups, dupSearch]);
+  const [dupFilter, setDupFilter] = useState<"all" | "attention">("all");
+  // Duplicate highlighting (colour + count on the phone cell), remembered per browser.
+  const [dupColoursOn, setDupColoursOn] = useState(true);
+  useEffect(() => { try { setDupColoursOn(localStorage.getItem("sheetDupColours") !== "off"); } catch { /* keep on */ } }, []);
+  const toggleDupColours = () => setDupColoursOn((on) => {
+    try { localStorage.setItem("sheetDupColours", on ? "off" : "on"); } catch { /* not remembered */ }
+    return !on;
+  });
   const [sel, setSel] = useState<SelRange | null>(null);
   const [editing, setEditing] = useState<{ r: number; c: number } | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
@@ -768,6 +766,52 @@ export default function OrderSheetClient({
     for (const [p10, n] of counts) if (n > 1) colors.set(p10, DUP_COLORS[colors.size % DUP_COLORS.length]);
     return { phoneCounts: counts, phoneColors: colors };
   }, [rows, dupOrdersByPhone10]);
+
+  // Every number with its orders, live from the sheet, whatever the status (plus entries waiting for review).
+  const phoneGroups = useMemo(() => {
+    type Item = { id: number; phone: string; name: string; status: string; ref: string; total: number; accepted: boolean };
+    const map = new Map<string, Item[]>();
+    const known = new Map(Object.values(dupOrdersByPhone10).flat().map((o) => [o.id, o]));
+    const add = (p10: string, item: Item) => {
+      if (p10.length !== 10) return;
+      const list = map.get(p10);
+      if (list) list.push(item); else map.set(p10, [item]);
+    };
+    for (const r of rows) add(last10Digits(r.phone), { id: r.id, phone: r.phone, name: r.customerName, status: r.status, ref: r.invoiceNo || `Q ${r.queryNo}`, total: Number(r.total) || 0, accepted: (known.get(r.id)?.dupAccepted ?? r.dupAccepted) === 1 });
+    const inSheet = new Set(rows.map((r) => r.id));
+    for (const o of known.values()) if (!inSheet.has(o.id) && o.status === "New") add(last10Digits(o.phone), { id: o.id, phone: o.phone, name: o.customerName, status: o.status, ref: o.invoiceNo || `#${o.id}`, total: o.total, accepted: o.dupAccepted === 1 });
+    return [...map].map(([p10, list]) => {
+      const live = list.filter((o) => o.status !== "Cancelled");
+      return { p10, list, attention: live.length > 1 && live.some((o) => !o.accepted) };
+    }).sort((x, y) => Number(y.attention) - Number(x.attention) || y.list.length - x.list.length);
+  }, [rows, dupOrdersByPhone10]);
+  const dupGroups = useMemo(() => phoneGroups.filter((g) => g.list.length > 1), [phoneGroups]);
+  // Order numbers with their status, shown when the count is hovered.
+  const dupInfos = useMemo(() => new Map(dupGroups.map((g) => [g.p10, g.list.map((o) => `${o.ref} — ${o.status || "New"}`).join("\n")])), [dupGroups]);
+  const attentionCount = dupGroups.filter((g) => g.attention).length;
+  const shownDupGroups = useMemo(() => {
+    const q = dupSearch.replace(/\D/g, "").slice(-10);
+    // A search also finds numbers that have only one order so far.
+    const list = q.length >= 3 ? phoneGroups.filter((g) => `0${g.p10}`.includes(q)) : dupGroups;
+    return dupFilter === "attention" ? list.filter((g) => g.attention) : list;
+  }, [phoneGroups, dupGroups, dupSearch, dupFilter]);
+
+  // Says so the moment a number that already has orders is typed or pasted.
+  const phoneSeenRef = useRef<Map<number, string> | null>(null);
+  useEffect(() => {
+    const seen = phoneSeenRef.current;
+    phoneSeenRef.current = new Map(rows.map((r) => [r.id, last10Digits(r.phone)]));
+    if (!seen) return;
+    for (const r of rows) {
+      const p10 = last10Digits(r.phone);
+      if (p10.length !== 10 || seen.get(r.id) === p10) continue;
+      const others = phoneGroups.find((g) => g.p10 === p10)?.list.filter((o) => o.id !== r.id) ?? [];
+      if (others.length === 0) continue;
+      setCopyToast(`⚠ ${r.phone} already has ${others.length} order(s): ${others.slice(0, 4).map((o) => `${o.ref} ${o.status || "New"}`).join(", ")}${others.length > 4 ? "…" : ""}`);
+      setTimeout(() => setCopyToast(""), 8000);
+      break;
+    }
+  }, [rows, phoneGroups]);
 
   // Display-only sort: row numbers, Query No and formula addresses stay attached to their orders.
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
@@ -1808,7 +1852,7 @@ export default function OrderSheetClient({
         >🕘 History</button>
         <button
           type="button"
-          className={`btn ${dupGroups.length ? "danger" : "secondary"}`}
+          className={`btn ${attentionCount ? "danger" : "secondary"}`}
           onClick={() => setDupListOpen(true)}
           title="List customers (by phone) who have more than one order"
           style={{ padding: "5px 14px", fontSize: 13, fontWeight: 700 }}
@@ -1954,6 +1998,7 @@ export default function OrderSheetClient({
           </div>
         );
       })()}
+      <button type="button" onClick={toggleDupColours} title="Colour repeat phone numbers and show how many orders each has" style={{ padding: "2px 8px", fontSize: 11.5, border: "1px solid #cbd5e1", borderRadius: 4, background: dupColoursOn ? "#dbeafe" : "#fff", cursor: "pointer" }}>Duplicate colours: {dupColoursOn ? "On" : "Off"}</button>
       <button type="button" onClick={() => setCondOpen((v) => !v)} title="Highlight cells automatically by their value" style={{ padding: "2px 8px", fontSize: 11.5, border: "1px solid #cbd5e1", borderRadius: 4, background: rules.length ? "#dbeafe" : "#fff", cursor: "pointer" }}>Conditional format{rules.length ? ` (${rules.length})` : ""}</button>
       {condOpen && (
         <CondFormatPanel
@@ -2083,7 +2128,7 @@ export default function OrderSheetClient({
           <tbody>
             {visibleRows.map((r, idx) => {
               const p10 = last10Digits(r.phone);
-              const dupCount = phoneCounts.get(p10) ?? 0;
+              const dupCount = dupColoursOn ? phoneCounts.get(p10) ?? 0 : 0;
               const inRowSel = norm !== null && idx >= norm.minR && idx <= norm.maxR;
               const inFillRow = norm !== null && fillTargetR !== null && (
                 (fillTargetR > norm.maxR && idx > norm.maxR && idx <= fillTargetR) ||
@@ -2101,6 +2146,7 @@ export default function OrderSheetClient({
                   dupCount={dupCount}
                   p10={p10}
                   dupColor={phoneColors.get(p10)}
+                  dupInfo={dupInfos.get(p10)}
                   selMinC={inRowSel && norm ? norm.minC : -1}
                   selMaxC={inRowSel && norm ? norm.maxC : -1}
                   isSelMaxR={norm !== null && idx === norm.maxR}
@@ -2311,25 +2357,32 @@ export default function OrderSheetClient({
         >
           <div style={{ background: "#fff", borderRadius: 12, maxWidth: 760, width: "100%", padding: 18, boxShadow: "0 20px 50px rgba(0,0,0,.3)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-              <h3 style={{ margin: 0, color: "var(--teal)" }}>Duplicate customers ({dupGroups.length} need attention, {allDupGroups.length} total)</h3>
+              <h3 style={{ margin: 0, color: "var(--teal)" }}>Duplicate numbers ({dupGroups.length}, {attentionCount} need attention)</h3>
               <button type="button" className="btn secondary" onClick={() => setDupListOpen(false)}>Close ✕</button>
             </div>
-            <input value={dupSearch} onChange={(e) => setDupSearch(e.target.value)} placeholder="Search a phone number…" style={{ width: "100%", marginBottom: 10 }} />
+            <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+              <input autoFocus value={dupSearch} onChange={(e) => setDupSearch(e.target.value)} placeholder="Type a phone number (3+ digits)…" style={{ flex: 1 }} />
+              <button type="button" className={`btn ${dupFilter === "all" ? "" : "secondary"}`} onClick={() => setDupFilter("all")}>All statuses</button>
+              <button type="button" className={`btn ${dupFilter === "attention" ? "" : "secondary"}`} onClick={() => setDupFilter("attention")}>Need attention</button>
+            </div>
             {shownDupGroups.length === 0 ? (
-              <p style={{ color: "var(--muted)" }}>{dupSearch ? "No order pair found for that phone. Check that both orders are not Cancelled and use the same last 10 digits." : "No duplicate phone numbers in the sheet."}</p>
+              <p style={{ color: "var(--muted)" }}>{dupSearch ? "No order found for that number." : "No duplicate phone numbers in the sheet."}</p>
             ) : (
               <table>
-                <thead><tr><th>Phone</th><th>Customer</th><th>Orders</th><th>Total</th><th /></tr></thead>
+                <thead><tr><th>Phone</th><th>Customer</th><th>Orders and status</th><th>Total</th><th /></tr></thead>
                 <tbody>
-                  {shownDupGroups.map((g) => (
-                    <tr key={g.p10} style={g.open.length > 1 ? undefined : { opacity: 0.6 }}>
-                      <td><b>{g.list[0].phone}</b></td>
-                      <td>{g.list[0].customerName}</td>
-                      <td>{g.list.length} <small style={{ color: "var(--muted)" }}>({g.list.map((o) => `${o.invoiceNo || `#${o.id}`} · ${o.status || "blank"}`).join(", ")})</small>{g.open.length <= 1 && <> <span className="badge ok">accepted</span></>}</td>
-                      <td>৳ {g.list.reduce((s, o) => s + o.total, 0)}</td>
-                      <td><button type="button" className="btn" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => { setDupListOpen(false); setDupPopupPhone10(g.p10); }}>Compare</button></td>
-                    </tr>
-                  ))}
+                  {shownDupGroups.slice(0, 200).map((g) => {
+                    const color = phoneColors.get(g.p10);
+                    return (
+                      <tr key={g.p10}>
+                        <td style={{ background: color?.bg, color: color?.fg, whiteSpace: "nowrap" }}><b>{g.list[0].phone}</b> <span className="badge" style={{ background: color?.fg ?? "#64748b", color: "#fff" }}>{g.list.length}</span></td>
+                        <td>{g.list[0].name}</td>
+                        <td>{g.list.map((o) => <span key={o.id} className={`badge ${o.status === "Delivered" ? "ok" : o.status === "Returned" || o.status === "Cancelled" ? "bad" : "info"}`} style={{ margin: "0 4px 4px 0", display: "inline-block" }}>{o.ref} · {o.status || "New"}</span>)}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>৳ {fmt(g.list.reduce((sum, o) => sum + o.total, 0))}</td>
+                        <td><button type="button" className="btn" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => { setDupListOpen(false); setDupPopupPhone10(g.p10); }}>History</button></td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
