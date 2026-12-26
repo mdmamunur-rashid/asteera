@@ -75,7 +75,7 @@ export default async function TasksPage({
           <p style={{ color: "var(--muted)", margin: 0 }}>No orders are waiting for an exchange. Set an order's status to <b>Exchange</b> and it appears here.</p>
         ) : (
           <table>
-            <thead><tr><th>Invoice</th><th>Customer</th><th>Page</th><th>Courier / Tracking</th><th>Exchange status</th></tr></thead>
+            <thead><tr><th>Invoice</th><th>Customer</th><th>Page</th><th>Courier / Tracking</th><th>Note</th><th>Exchange status</th></tr></thead>
             <tbody>
               {exchanges.map((o) => (
                 <tr key={o.id}>
@@ -83,6 +83,7 @@ export default async function TasksPage({
                   <td>{o.customerName}<br /><a href={`tel:${o.phone}`}>{o.phone}</a></td>
                   <td>{o.pageName || "—"}</td>
                   <td>{o.courier || "—"}<br /><small>{o.trackingNo || "—"}</small></td>
+                  <td style={{ maxWidth: 280, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{o.note || "—"}</td>
                   <td>
                     <form action={setExchangeStatus} style={{ margin: 0 }}>
                       <input type="hidden" name="id" value={o.id} />
