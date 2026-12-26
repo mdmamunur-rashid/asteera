@@ -6,6 +6,7 @@ import { getBrandings } from "@/lib/settings";
 import { pathaoRequest } from "@/lib/integrations";
 import { hasV2, pathaoV2Request } from "@/lib/pathao-v2";
 import { getOrderLoc } from "@/lib/pathao-loc";
+import { guessOrderLoc } from "@/lib/pathao-guess-loc";
 import { getCostMap } from "@/lib/order-costs";
 
 export type CheckValue = { key: string; value: string };
@@ -48,10 +49,12 @@ export async function checkConsignment(consignmentId: string, page: string): Pro
     flatten("order", info.json.data ?? {}, values);
 
     // Price: the same question the ERP asks to fill the discount column.
-    const loc = order ? await getOrderLoc(order.id).catch(() => null) : null;
+    const saved = order ? await getOrderLoc(order.id).catch(() => null) : null;
     const address = (order?.address ?? "").trim();
+    const loc = saved ?? (order && !v2 ? await guessOrderLoc(name, order.district, address).catch(() => null) : null);
+    if (loc && !v2) values.push({ key: "api.location_used", value: `${loc.cityName} / ${loc.zoneName} (${saved ? "saved on the order" : "worked out from the address"})` });
     if (!loc?.zoneId && !(v2 && address.length >= 10)) {
-      errors.push(v2 ? "Price not asked: the order has no usable address." : "Price not asked: this page uses the old API, which needs a saved city and zone on the order.");
+      errors.push(v2 ? "Price not asked: the order has no usable address." : "Price not asked: no district could be read from the order's address.");
       break;
     }
     const where = loc?.zoneId ? { recipient_city: loc.cityId, recipient_zone: loc.zoneId } : { recipient_address: address };

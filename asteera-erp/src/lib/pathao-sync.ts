@@ -7,6 +7,7 @@ import { LEGACY_EVENT_STATUS, PATHAO_EVENT_STATUS, FINAL_STATUSES, pathaoStatusT
 import { IN_COURIER_STATUSES } from "./util";
 import { getCostMap, saveOrderCosts, savePathaoDiscount } from "./order-costs";
 import { getOrderLoc } from "./pathao-loc";
+import { guessOrderLoc } from "./pathao-guess-loc";
 import { hasV2, pathaoV2Request } from "./pathao-v2";
 
 const feeOf = (d: Record<string, unknown>) => Number(d.delivery_fee ?? d.delivery_charge ?? 0) || 0;
@@ -64,11 +65,12 @@ const ASK_AGAIN_AFTER = 6 * 3600_000;
 /**
  * Pathao never returns the fee of an existing order, so orders without one get an ESTIMATE from the price calculator
  * (today's price plan, 0.5 kg, normal delivery), marked with ≈ in the sheet. The CSV import later overwrites it with
- * the real figure. v2 finds the zone from the address by itself; v1 needs the order's saved city/zone.
+ * the real figure. v2 finds the zone from the address by itself; v1 uses the order's saved city/zone, else one worked out
+ * from the district and address.
  * The same answer carries Pathao's discount, so orders that have a fee but no discount yet are asked too.
  */
 export async function estimateDeliveryFees(limit = 100, onlyIds?: number[]): Promise<{ checked: number; filled: number; failed: number; noLocation: number; sample: string }> {
-  const rows = await db.select({ id: schema.orders.id, pageName: schema.orders.pageName, address: schema.orders.address })
+  const rows = await db.select({ id: schema.orders.id, pageName: schema.orders.pageName, address: schema.orders.address, district: schema.orders.district })
     .from(schema.orders).where(and(eq(schema.orders.courier, "Pathao"), ne(schema.orders.trackingNo, ""))).orderBy(desc(schema.orders.id));
   const costs = await getCostMap();
   const needsFee = (id: number) => !((costs.get(id)?.deliveryFee ?? 0) > 0);
@@ -93,7 +95,11 @@ export async function estimateDeliveryFees(limit = 100, onlyIds?: number[]): Pro
         ...(l.zone ? { recipient_city: l.city, recipient_zone: l.zone } : { recipient_address: address }),
       }));
     } else {
-      if (!l.zone) { noLocation++; continue; }
+      if (!l.zone) {
+        const g = await guessOrderLoc(r.pageName, r.district, address).catch(() => null);
+        if (!g) { noLocation++; continue; }
+        l.city = g.cityId; l.zone = g.zoneId;
+      }
       res = await pathaoRequest(r.pageName, "POST", "/aladdin/api/v1/merchant/price-plan", (storeId: number) => ({
         store_id: storeId, item_type: 2, delivery_type: 48, item_weight: 0.5, recipient_city: l.city, recipient_zone: l.zone,
       }));
