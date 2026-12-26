@@ -149,7 +149,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   totalReturnCost = dayReturns.reduce((s, r) => s + courierSpend(costs.get(r.id), r.cost).returnExtra, 0);
 
   const pathaoMonth = await db
-    .select({ id: schema.orders.id, date: schema.orders.date, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid })
+    .select({ id: schema.orders.id, date: schema.orders.date, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid, deliveryCharge: schema.orders.deliveryCharge })
     .from(schema.orders)
     .where(sql`TO_CHAR(${schema.orders.date}, 'YYYY-MM') = ${month} AND ${schema.orders.courier} = 'Pathao' AND ${schema.orders.status} NOT IN ('Cancelled','New')`);
   const stockLines = items.map((i) => ({

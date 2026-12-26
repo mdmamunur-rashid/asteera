@@ -2,16 +2,28 @@ import Link from "next/link";
 import type { OrderCost } from "@/lib/order-costs";
 import { fmt } from "@/lib/util";
 
-export type PathaoOrder = { id: number; date: string; invoiceNo: string; queryNo: string; status: string; courierPaid: number };
+export type PathaoOrder = { id: number; date: string; invoiceNo: string; queryNo: string; status: string; courierPaid: number; deliveryCharge: number };
 export type StockLine = { id: number; sku: string; name: string; size: string; purchased: number; sold: number; remaining: number; price: number };
+
+/**
+ * Delivery charge actually received from the customer: the order's charge once delivered; for a return, only what the
+ * courier collected (payout + its own cost); nothing while the parcel is still on the way.
+ */
+function received(o: PathaoOrder, cost: number): number {
+  if (["Delivered", "Partial Delivery", "Exchange", "Exchange Resolved"].includes(o.status)) return Number(o.deliveryCharge) || 0;
+  if (o.status === "Returned" && Number(o.courierPaid) > 0) return Math.round((Number(o.courierPaid) + cost) * 100) / 100;
+  return 0;
+}
 
 /** Adds up Pathao charges. "Other" is whatever the recorded courier cost holds beyond delivery fee + COD charge. */
 function totals(orders: PathaoOrder[], costs: Map<number, OrderCost>) {
-  const t = { parcels: 0, estimated: 0, gross: 0, discount: 0, fee: 0, cod: 0, other: 0, cost: 0, paid: 0 };
+  const t = { parcels: 0, estimated: 0, gross: 0, discount: 0, fee: 0, cod: 0, other: 0, cost: 0, paid: 0, received: 0, margin: 0 };
   for (const o of orders) {
     const c = costs.get(o.id);
     t.paid += Number(o.courierPaid) || 0;
     const cost = c?.courier || c?.ret || 0;
+    t.received += received(o, cost);
+    t.margin += received(o, cost) - cost;
     if (!c || cost <= 0) continue;
     t.parcels++;
     if (c.feeEstimated) t.estimated++;
@@ -42,6 +54,8 @@ export function PathaoBreakdown({ day, month, dayLabel, monthLabel, costs }: {
     ["+ Other / additional charges", "other"],
     ["= Total Pathao cost", "cost", true],
     ["Payout received (Courier Paid)", "paid"],
+    ["Delivery charge received from customers", "received"],
+    ["Delivery charge − Pathao cost", "margin", true],
   ];
   return (
     <div className="card">
@@ -66,7 +80,7 @@ export function PathaoBreakdown({ day, month, dayLabel, monthLabel, costs }: {
         <details style={{ marginTop: 10 }}>
           <summary style={{ cursor: "pointer", fontWeight: 700 }}>Order by order — {dayLabel} ({day.length})</summary>
           <table style={{ marginTop: 8 }}>
-            <thead><tr><th>Order</th><th>Status</th><th style={right}>Delivery fee</th><th style={right}>Discount</th><th style={right}>COD charge</th><th style={right}>Total cost</th><th style={right}>Payout</th></tr></thead>
+            <thead><tr><th>Order</th><th>Status</th><th style={right}>Delivery fee</th><th style={right}>Discount</th><th style={right}>COD charge</th><th style={right}>Total cost</th><th style={right}>Delivery charge received</th><th style={right}>Difference</th><th style={right}>Payout</th></tr></thead>
             <tbody>
               {day.map((o) => {
                 const c = costs.get(o.id);
@@ -78,6 +92,8 @@ export function PathaoBreakdown({ day, month, dayLabel, monthLabel, costs }: {
                     <td style={right}>{money(c?.discount ?? 0)}</td>
                     <td style={right}>{money(c?.codCharge ?? 0)}</td>
                     <td style={right}><b>{money(c?.courier || c?.ret || 0)}</b></td>
+                    <td style={right}>{money(received(o, c?.courier || c?.ret || 0))}</td>
+                    <td style={{ ...right, color: received(o, c?.courier || c?.ret || 0) < (c?.courier || c?.ret || 0) ? "#b91c1c" : "#15803d" }}>{money(received(o, c?.courier || c?.ret || 0) - (c?.courier || c?.ret || 0))}</td>
                     <td style={right}>{money(Number(o.courierPaid) || 0)}</td>
                   </tr>
                 );
