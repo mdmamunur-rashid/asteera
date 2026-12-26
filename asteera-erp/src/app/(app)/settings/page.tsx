@@ -192,7 +192,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           Each page&apos;s own Store ID and Pathao login are edited in <b>Pages, Logos &amp; Brandings</b>.
           <div style={{ overflowX: "auto", marginTop: 8 }}>
             <table style={{ fontSize: 13 }}>
-              <thead><tr><th>Page</th><th>Store ID used</th><th>Pathao login</th></tr></thead>
+              <thead><tr><th>Page</th><th>Store ID used</th><th>Pathao login</th><th>Merchant account</th></tr></thead>
               <tbody>
                 {brands.map((b) => {
                   const own = String(b.pathaoStoreId ?? "").trim();
@@ -206,6 +206,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                         {dup && <span className="badge bad" style={{ marginLeft: 6 }}>Same as another page</span>}
                       </td>
                       <td><span className={`badge ${hasLogin ? "ok" : "warn"}`}>{hasLogin ? "Own login" : "Uses default login"}</span></td>
+                      <td>{(hasLogin ? b.pathaoUsername : cfg.pathao_username) || "—"}</td>
                     </tr>
                   );
                 })}
