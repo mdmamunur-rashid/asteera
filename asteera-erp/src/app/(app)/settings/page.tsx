@@ -253,16 +253,16 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           Pages without a token keep using v1. Each refresh replaces the token automatically, so paste it only once.
         </p>
         <form action={savePathaoV2} className="form">
-          <label>v2 host<input name="v2_host" defaultValue={cfg[V2_HOST_KEY] || V2_DEFAULT_HOST} placeholder={V2_DEFAULT_HOST} /></label>
+          <label style={{ gridColumn: "1 / -1", maxWidth: 420 }}>v2 host<input name="v2_host" defaultValue={cfg[V2_HOST_KEY] || V2_DEFAULT_HOST} placeholder={V2_DEFAULT_HOST} /></label>
           {brands.map((b) => (
-            <div key={b.id} style={{ display: "grid", gridTemplateColumns: "140px 1fr auto auto", gap: 8, alignItems: "center" }}>
-              <b>{b.name}</b>
-              <input name={`rt_${b.id}`} type="password" autoComplete="new-password" placeholder={cfg[v2RefreshKey(b.id)] ? "Saved — paste a new token to replace" : "Refresh token"} />
-              <label style={{ fontSize: 12 }}><input type="checkbox" name={`clear_${b.id}`} /> remove</label>
+            <div key={b.id} style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <b style={{ flex: "0 0 180px" }}>{b.name}</b>
+              <input style={{ flex: "1 1 220px", minWidth: 0 }} name={`rt_${b.id}`} type="password" autoComplete="new-password" placeholder={cfg[v2RefreshKey(b.id)] ? "Saved — paste a new token to replace" : "Refresh token"} />
+              <label style={{ fontSize: 12, flexDirection: "row", alignItems: "center" }}><input type="checkbox" name={`clear_${b.id}`} style={{ width: "auto" }} /> remove</label>
               <PathaoV2Test page={b.name} saved={Boolean(cfg[v2RefreshKey(b.id)])} />
             </div>
           ))}
-          <button className="btn">Save v2 settings</button>
+          <button className="btn" style={{ gridColumn: "1 / -1", justifySelf: "start" }}>Save v2 settings</button>
         </form>
       </SettingsSection>
 

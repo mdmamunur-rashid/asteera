@@ -20,7 +20,7 @@ export default function PathaoV2Test({ page, saved }: { page: string; saved: boo
         {busy ? "Testing…" : "Test"}
       </button>
       {result && (
-        <div role="status" style={{ gridColumn: "1 / -1", fontSize: 13, color: result.ok ? "#166534" : "#b91c1c", wordBreak: "break-word" }}>
+        <div role="status" style={{ flexBasis: "100%", fontSize: 13, color: result.ok ? "#166534" : "#b91c1c", wordBreak: "break-word" }}>
           {result.lines.map((l) => <div key={l}>{l}</div>)}
         </div>
       )}
