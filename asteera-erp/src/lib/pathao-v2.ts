@@ -1,9 +1,11 @@
 import { getBrandByName, getBrandings, getSettingsMap, setSetting } from "./settings";
 
 /**
- * Pathao API v2 (optional). Per merchant page the owner pastes the refresh token of a v2 key in Settings.
- * The API token lasts 1 hour; every refresh returns a NEW refresh token and the old one stops working, so the new one
- * is saved straight away. Without a v2 key everything keeps using v1.
+ * Pathao API v2 (optional). Per merchant page the owner pastes a v2 key in Settings. Two kinds are accepted:
+ *  - a permanent API key (what the merchant panel shows): sent as it is;
+ *  - a refresh token (Pathao's API document): the API token lasts 1 hour and every refresh returns a NEW refresh token
+ *    while the old one stops working, so the new one is saved straight away.
+ * Without a v2 key everything keeps using v1.
  */
 export const V2_HOST_KEY = "pathao_v2_host";
 export const V2_DEFAULT_HOST = "https://courier-api.pathao.com"; // live host from the Pathao v2 docs (sandbox: courier-api-sandbox.pathao.com)
@@ -24,6 +26,14 @@ async function freshToken(brandId: number, host: string, refresh: string): Promi
     type Tokens = { api_token?: string; refresh_token?: string; expires_in?: number; message?: string; data?: Tokens };
     const body = (await res.json().catch(() => ({}))) as Tokens;
     const j = body.data?.api_token ? body.data : body;
+    // Not a refresh token: it may be a permanent API key. Try it on a read-only call (403 = valid, but no "View stores").
+    if (!res.ok && (res.status === 400 || res.status === 401)) {
+      const probe = await fetch(`${host}/v2/stores`, { headers: { Authorization: `Bearer ${refresh}` }, signal: AbortSignal.timeout(20_000) });
+      if (probe.ok || probe.status === 403) {
+        await setSetting(v2AccessKey(brandId), JSON.stringify({ t: refresh, exp: Date.now() + 24 * 3600_000 }));
+        return refresh;
+      }
+    }
     // The length (never the token) helps spot a cut-off or wrong value.
     if (!res.ok || !j.api_token) return { error: `Pathao v2 refresh failed (${res.status}): ${body.message ?? "check the refresh token in Settings"} [${host}, sent a saved value of ${refresh.length} characters]` };
     // The old refresh token is dead now: persist the new one before anything else.

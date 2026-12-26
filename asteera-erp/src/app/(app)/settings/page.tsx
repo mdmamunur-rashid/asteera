@@ -249,15 +249,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {/* 4b. Pathao webhook: which events update order status, per merchant */}
       <SettingsSection icon="⚡" title="Pathao API v2 (optional)" desc="Faster status sync (1000 orders per call) and delivery price by address" badge={<span className={`badge ${brands.some((b) => cfg[v2RefreshKey(b.id)]) ? "ok" : ""}`}>{brands.filter((b) => cfg[v2RefreshKey(b.id)]).length} of {brands.length} pages on v2</span>}>
         <p style={{ color: "var(--muted)", fontSize: 13, marginTop: 0 }}>
-          Create a v2 key in the Pathao merchant panel for each page and paste its <b>refresh token</b> here, The host is already filled with Pathao&apos;s live v2 host.
-          Pages without a token keep using v1. Each refresh replaces the token automatically, so paste it only once.
+          Create a v2 key in the Pathao merchant panel for each page and paste the <b>API key</b> (or refresh token) here. The host is already filled with Pathao&apos;s live v2 host.
+          Pages without a key keep using v1.
         </p>
         <form action={savePathaoV2} className="form">
           <label style={{ gridColumn: "1 / -1", maxWidth: 420 }}>v2 host<input name="v2_host" defaultValue={cfg[V2_HOST_KEY] || V2_DEFAULT_HOST} placeholder={V2_DEFAULT_HOST} /></label>
           {brands.map((b) => (
             <div key={b.id} style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
               <b style={{ flex: "0 0 180px" }}>{b.name}</b>
-              <input style={{ flex: "1 1 220px", minWidth: 0 }} name={`rt_${b.id}`} type="password" autoComplete="new-password" placeholder={cfg[v2RefreshKey(b.id)] ? "Saved — paste a new token to replace" : "Refresh token"} />
+              <input style={{ flex: "1 1 220px", minWidth: 0 }} name={`rt_${b.id}`} type="password" autoComplete="new-password" placeholder={cfg[v2RefreshKey(b.id)] ? "Saved — paste a new key to replace" : "API key or refresh token"} />
               <label style={{ fontSize: 12, flexDirection: "row", alignItems: "center" }}><input type="checkbox" name={`clear_${b.id}`} style={{ width: "auto" }} /> remove</label>
               <PathaoV2Test page={b.name} saved={Boolean(cfg[v2RefreshKey(b.id)])} />
             </div>
