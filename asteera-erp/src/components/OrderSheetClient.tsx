@@ -308,6 +308,7 @@ type RowViewProps = {
   p10: string;
   dupColor?: DupColor;
   dupInfo?: string;
+  dupSerial?: number;
   selMinC: number;
   selMaxC: number;
   isSelMaxR: boolean;
@@ -346,6 +347,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
   p10,
   dupColor = DUP_COLORS[0],
   dupInfo = "",
+  dupSerial = 1,
   selMinC,
   selMaxC,
   isSelMaxR,
@@ -548,11 +550,11 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                     type="button"
                     className="badge"
                     style={{ border: "none", cursor: "pointer", flexShrink: 0, fontSize: 10.5, marginLeft: 4, background: dupColor.fg, color: "#fff" }}
-                    title={`${dupCount} orders from this number:\n${dupInfo}\n\nClick to see the full history`}
+                    title={`Order ${dupSerial} of ${dupCount} from this number:\n${dupInfo}\n\nClick to see the full history`}
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={(e) => { e.stopPropagation(); onOpenDup(p10); }}
                   >
-                    {dupCount}
+                    {dupSerial}/{dupCount}
                   </button>
                 )}
               </div>
@@ -782,12 +784,13 @@ export default function OrderSheetClient({
     for (const o of known.values()) if (!inSheet.has(o.id) && o.status === "New") add(last10Digits(o.phone), { id: o.id, phone: o.phone, name: o.customerName, status: o.status, ref: o.invoiceNo || `#${o.id}`, total: o.total, accepted: o.dupAccepted === 1 });
     return [...map].map(([p10, list]) => {
       const live = list.filter((o) => o.status !== "Cancelled");
+      list.sort((x, y) => x.id - y.id); // oldest first: its position is the duplicate serial
       return { p10, list, attention: live.length > 1 && live.some((o) => !o.accepted) };
     }).sort((x, y) => Number(y.attention) - Number(x.attention) || y.list.length - x.list.length);
   }, [rows, dupOrdersByPhone10]);
   const dupGroups = useMemo(() => phoneGroups.filter((g) => g.list.length > 1), [phoneGroups]);
   // Order numbers with their status, shown when the count is hovered.
-  const dupInfos = useMemo(() => new Map(dupGroups.map((g) => [g.p10, g.list.map((o) => `${o.ref} — ${o.status || "New"}`).join("\n")])), [dupGroups]);
+  const dupInfos = useMemo(() => new Map(dupGroups.map((g) => [g.p10, g.list.map((o, i) => `${i + 1}. ${o.ref} — ${o.status || "New"}`).join("\n")])), [dupGroups]);
   const attentionCount = dupGroups.filter((g) => g.attention).length;
   const shownDupGroups = useMemo(() => {
     const q = dupSearch.replace(/\D/g, "").slice(-10);
@@ -795,6 +798,8 @@ export default function OrderSheetClient({
     const list = q.length >= 3 ? phoneGroups.filter((g) => `0${g.p10}`.includes(q)) : dupGroups;
     return dupFilter === "attention" ? list.filter((g) => g.attention) : list;
   }, [phoneGroups, dupGroups, dupSearch, dupFilter]);
+
+  const dupSerials = useMemo(() => new Map(dupGroups.flatMap((g) => g.list.map((o, i) => [o.id, i + 1] as const))), [dupGroups]);
 
   // Says so the moment a number that already has orders is typed or pasted.
   const phoneSeenRef = useRef<Map<number, string> | null>(null);
@@ -2147,6 +2152,7 @@ export default function OrderSheetClient({
                   p10={p10}
                   dupColor={phoneColors.get(p10)}
                   dupInfo={dupInfos.get(p10)}
+                  dupSerial={dupSerials.get(r.id)}
                   selMinC={inRowSel && norm ? norm.minC : -1}
                   selMaxC={inRowSel && norm ? norm.maxC : -1}
                   isSelMaxR={norm !== null && idx === norm.maxR}
