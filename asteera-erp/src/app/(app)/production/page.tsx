@@ -8,6 +8,7 @@ import WorkTabs from "@/components/WorkTabs";
 import { canAccess } from "@/lib/auth";
 import { requireProduction } from "@/lib/production-access";
 import { getFieldSettings } from "@/lib/production-fields";
+import { getSkuWorkRates } from "@/lib/sku-work-rates";
 import { getWorkers, getWorks } from "@/lib/production-works";
 import { STAGE_WORKS, fieldsFor, filterRows, readFilter, workRows, workTypes, type SkuRate, type WorkFilter, type WorkRow } from "@/lib/work-rows";
 import { fmt, STAGE_STATUSES, today } from "@/lib/util";
@@ -33,7 +34,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
   const { error, ok } = params;
   const filter = readFilter(params);
   const { work } = filter;
-  const [batches, works, workers, sups, items, settings, refs] = await Promise.all([
+  const [batches, works, workers, sups, items, settings, refs, ownRates] = await Promise.all([
     db.select().from(schema.productionBatches).orderBy(desc(schema.productionBatches.id)),
     getWorks(),
     getWorkers(),
@@ -41,9 +42,10 @@ export default async function Production({ searchParams }: { searchParams: Promi
     db.select({ sku: schema.items.sku, name: schema.items.name, size: schema.items.size }).from(schema.items).orderBy(asc(schema.items.sku)),
     getFieldSettings(),
     db.select().from(schema.skuProductionRefs),
+    getSkuWorkRates(),
   ]);
   const types = workTypes(works, settings);
-  const skuRates: Record<string, SkuRate> = Object.fromEntries(refs.map((r) => [r.sku.trim().toLowerCase(), { sewUnitCost: r.sewUnitCost, printRate: r.printRate, fabricPerUnit: r.fabricPerUnit }]));
+  const skuRates: Record<string, SkuRate> = Object.fromEntries(refs.map((r) => [r.sku.trim().toLowerCase(), { sewUnitCost: r.sewUnitCost, printRate: r.printRate, fabricPerUnit: r.fabricPerUnit, works: ownRates[r.sku.trim().toLowerCase()] }]));
   const names = [...new Set(workers.values())].sort();
   const rows = filterRows(workRows(batches, works, workers), filter);
   // Row buttons come back to the same filtered view.

@@ -1,6 +1,10 @@
 import { asc, desc } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { getFieldSettings } from "@/lib/production-fields";
+import { getWorks } from "@/lib/production-works";
+import { getSkuWorkRates } from "@/lib/sku-work-rates";
 import { fmt } from "@/lib/util";
+import { STAGE_WORKS, workTypes } from "@/lib/work-rows";
 import { deleteSkuProdRef, saveSkuProdRef } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -10,13 +14,18 @@ export default async function SkuFabricNeedPage({
 }: {
   searchParams: Promise<{ ok?: string; error?: string }>;
 }) {
-  const [{ ok, error }, items, refs, fabrics, batches] = await Promise.all([
+  const [{ ok, error }, items, refs, fabrics, batches, works, settings, ownRates] = await Promise.all([
     searchParams,
     db.select().from(schema.items).orderBy(asc(schema.items.sku)),
     db.select().from(schema.skuProductionRefs).orderBy(asc(schema.skuProductionRefs.sku)),
     db.select().from(schema.fabrics).orderBy(asc(schema.fabrics.name)),
     db.select().from(schema.productionBatches).orderBy(desc(schema.productionBatches.id)).limit(150),
+    getWorks(),
+    getFieldSettings(),
+    getSkuWorkRates(),
   ]);
+  // Every work added in the Production Log gets its own rate field here.
+  const extraWorks = workTypes(works, settings).filter((t) => !STAGE_WORKS.includes(t));
 
   const itemBySku = new Map(items.map((i) => [i.sku.trim().toLowerCase(), i]));
   const fabName = new Map(fabrics.map((f) => [f.id, f.name]));
@@ -49,6 +58,9 @@ export default async function SkuFabricNeedPage({
           <label>Fabric / Unit (Goj)<input type="number" step="any" name="fabricPerUnit" defaultValue={3.5} required /></label>
           <label>Print Rate (৳)<input type="number" step="any" name="printRate" defaultValue={35} /></label>
           <label>Sewing / Emb. Cost (৳)<input type="number" step="any" name="sewUnitCost" defaultValue={100} /></label>
+          {extraWorks.map((t) => (
+            <label key={t}>{t} Rate (৳)<input type="number" step="any" min="0" name={`workRate:${t}`} placeholder={settings[t]?.rate ? `${settings[t].rate}` : ""} /></label>
+          ))}
           <label>Notes<input name="notes" placeholder="Optional..." /></label>
           <button className="btn">Save Reference</button>
         </form>
@@ -65,6 +77,7 @@ export default async function SkuFabricNeedPage({
               <th>Fabric / Unit</th>
               <th>Print Rate (৳)</th>
               <th>Sewing Cost (৳)</th>
+              {extraWorks.map((t) => <th key={t}>{t} (৳)</th>)}
               <th>Notes</th>
               <th>Save / Delete</th>
             </tr>
@@ -91,6 +104,9 @@ export default async function SkuFabricNeedPage({
                   <td><input form={formId} type="number" step="any" name="fabricPerUnit" defaultValue={r.fabricPerUnit} style={{ width: 85, padding: "4px 6px", fontSize: 12 }} /></td>
                   <td><input form={formId} type="number" step="any" name="printRate" defaultValue={r.printRate} style={{ width: 85, padding: "4px 6px", fontSize: 12 }} /></td>
                   <td><input form={formId} type="number" step="any" name="sewUnitCost" defaultValue={r.sewUnitCost} style={{ width: 85, padding: "4px 6px", fontSize: 12 }} /></td>
+                  {extraWorks.map((t) => (
+                    <td key={t}><input form={formId} type="number" step="any" min="0" name={`workRate:${t}`} aria-label={`${t} rate for ${r.sku}`} defaultValue={ownRates[r.sku.trim().toLowerCase()]?.[t] ?? ""} placeholder={settings[t]?.rate ? `${settings[t].rate}` : ""} style={{ width: 85, padding: "4px 6px", fontSize: 12 }} /></td>
+                  ))}
                   <td><input form={formId} name="notes" defaultValue={r.notes} style={{ width: 130, padding: "4px 6px", fontSize: 12 }} /></td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     <button form={formId} className="btn secondary" style={{ padding: "4px 10px", fontSize: 12, marginRight: 6 }}>Save</button>
@@ -103,7 +119,7 @@ export default async function SkuFabricNeedPage({
               );
             })}
             {refs.length === 0 && (
-              <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>No SKU references saved yet. Add one above to auto-fill new production batches.</td></tr>
+              <tr><td colSpan={8 + extraWorks.length} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>No SKU references saved yet. Add one above to fill rates automatically in the Production Log.</td></tr>
             )}
           </tbody>
         </table>

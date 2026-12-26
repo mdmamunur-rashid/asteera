@@ -78,11 +78,11 @@ export type FieldSettings = Record<string, { supplier: boolean; worker: boolean;
 export const fieldsFor = (settings: FieldSettings, type: string) => settings[type] ?? { supplier: true, worker: true, rate: 0 };
 
 /** A SKU's figures from "SKU Fabric Need". */
-export type SkuRate = { sewUnitCost: number; printRate: number; fabricPerUnit: number };
+export type SkuRate = { sewUnitCost: number; printRate: number; fabricPerUnit: number; works?: Record<string, number> };
 
 /**
  * The automatic price of new work. Sewing: the SKU's sewing cost per piece. Printing: goj per piece × the SKU's print
- * rate per goj. Anything else: the rate set for that work. `missing` says what still has to be set up.
+ * rate per goj. Anything else: the SKU's own rate for that work, else the work's general rate. `missing` says what still has to be set up.
  */
 export function unitPrice(type: string, sku: SkuRate | undefined, workRate: number): { rate: number; perPiece: number; goj: boolean; missing: string } {
   if (type === "Sewing") {
@@ -93,5 +93,6 @@ export function unitPrice(type: string, sku: SkuRate | undefined, workRate: numb
     const rate = sku?.printRate ?? 0, perPiece = sku?.fabricPerUnit ?? 0;
     return { rate, perPiece, goj: true, missing: rate > 0 && perPiece > 0 ? "" : "No print rate or goj for this SKU in SKU Fabric Need" };
   }
-  return { rate: workRate, perPiece: 1, goj: false, missing: workRate > 0 ? "" : "No rate set for this work in ⚙ Works (All works tab)" };
+  const rate = sku?.works?.[type] || workRate;
+  return { rate, perPiece: 1, goj: false, missing: rate > 0 ? "" : "No rate for this work in SKU Fabric Need or ⚙ Works" };
 }

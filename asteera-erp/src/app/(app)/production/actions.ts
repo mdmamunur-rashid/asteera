@@ -8,6 +8,7 @@ import { num, STAGE_STATUSES, str, today } from "@/lib/util";
 import { ensureWorksTable, getWorkers, getWorks, setWorker } from "@/lib/production-works";
 import { logWork } from "@/lib/production-log";
 import { getFieldSettings, setFields } from "@/lib/production-fields";
+import { deleteSkuWorkRates, getSkuWorkRates, setSkuWorkRate } from "@/lib/sku-work-rates";
 import { requireProduction } from "@/lib/production-access";
 import { fieldsFor, unitPrice, workName, workRows, workTypes, type WorkRow } from "@/lib/work-rows";
 import { sql } from "drizzle-orm";
@@ -42,7 +43,8 @@ export async function createWork(f: FormData) {
   const worker = use.worker ? str(f, "worker") : "";
   // The rate is never taken from the form.
   const [ref] = (await db.select().from(schema.skuProductionRefs)).filter((r) => r.sku.trim().toLowerCase() === sku.trim().toLowerCase());
-  const price = unitPrice(type, ref, use.rate);
+  const own = (await getSkuWorkRates())[sku.trim().toLowerCase()];
+  const price = unitPrice(type, { sewUnitCost: ref?.sewUnitCost ?? 0, printRate: ref?.printRate ?? 0, fabricPerUnit: ref?.fabricPerUnit ?? 0, works: own }, use.rate);
   // Sewing and printing are paid work: refuse rather than record a ৳0 bill.
   if ((type === "Sewing" || type === "Printing") && price.missing) redirect(`/production?${new URLSearchParams({ work: type, error: `${price.missing} (${sku}). Add it there first.` })}`);
   const [added] = Array.from(await db.execute(sql`INSERT INTO production_works (date, work_type, sku, item_name, supplier_id, qty, rate, fabric_per_unit)
@@ -305,6 +307,9 @@ export async function saveSkuProdRef(f: FormData) {
     target: schema.skuProductionRefs.sku,
     set: { fabricId, fabricPerUnit, printRate, sewUnitCost, notes },
   });
+  for (const [name, value] of f.entries()) {
+    if (name.startsWith("workRate:")) await setSkuWorkRate(sku, name.slice("workRate:".length), Number(value) || 0);
+  }
 
   revalidatePath("/production/fabric-need");
   revalidatePath("/production");
@@ -314,7 +319,10 @@ export async function saveSkuProdRef(f: FormData) {
 export async function deleteSkuProdRef(f: FormData) {
   await requireSession();
   const id = Number(f.get("id"));
-  if (id > 0) await db.delete(schema.skuProductionRefs).where(eq(schema.skuProductionRefs.id, id));
+  if (id > 0) {
+    const [gone] = await db.delete(schema.skuProductionRefs).where(eq(schema.skuProductionRefs.id, id)).returning({ sku: schema.skuProductionRefs.sku });
+    if (gone) await deleteSkuWorkRates(gone.sku);
+  }
   revalidatePath("/production/fabric-need");
   revalidatePath("/production");
   redirect("/production/fabric-need?ok=Removed");
