@@ -107,6 +107,7 @@ export default async function SheetEditPage({
         billDate: o.billDate,
         courierFee: costMap.get(o.id)?.deliveryFee ?? 0,
         feeEst: costMap.get(o.id)?.feeEstimated ? 1 : 0,
+        pathaoDiscount: costMap.get(o.id)?.discount ?? 0,
         codCharge: costMap.get(o.id)?.codCharge ?? 0,
         courierCost: costMap.get(o.id)?.courier ?? 0,
         courierPayable: 0, // worked out in the sheet

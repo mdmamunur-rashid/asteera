@@ -10,6 +10,7 @@ import { db } from "@/db";
  *  - cod_charge          Cash-on-delivery fee = amount collected × Pathao's cod_percentage. Recalculated on every webhook.
  *  - courier_cost        What you actually owe / were billed (typed by hand in the order sheet).
  *  - return_courier_cost Courier cost of a Returned / Partial Delivery order (typed on the Returns page).
+ *  - pathao_discount     Discount + promo discount from Pathao's price plan. Already taken off delivery_fee. NULL = not asked yet.
  */
 let ensured: Promise<void> | null = null;
 function ensureTable(): Promise<void> {
@@ -23,22 +24,24 @@ function ensureTable(): Promise<void> {
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS cod_charge NUMERIC(12,2) NOT NULL DEFAULT 0`);
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS fee_estimated SMALLINT NOT NULL DEFAULT 0`);
     await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS cod_checked_at BIGINT NOT NULL DEFAULT 0`);
+    await db.execute(sql`ALTER TABLE order_costs ADD COLUMN IF NOT EXISTS pathao_discount NUMERIC(12,2)`);
   })().catch((e) => { ensured = null; throw e; });
   return ensured;
 }
 
-export type OrderCost = { courier: number; ret: number; deliveryFee: number; codCharge: number; feeEstimated: boolean };
+export type OrderCost = { courier: number; ret: number; deliveryFee: number; codCharge: number; feeEstimated: boolean; discount: number; discountChecked: boolean };
 
 /** All saved costs. Returns an empty map (never throws) so screens still load if the table is unavailable. */
 export async function getCostMap(): Promise<Map<number, OrderCost>> {
   const m = new Map<number, OrderCost>();
   try {
     await ensureTable();
-    const rows = Array.from(await db.execute(sql`SELECT order_id, courier_cost, return_courier_cost, delivery_fee, cod_charge, fee_estimated FROM order_costs`)) as Record<string, unknown>[];
+    const rows = Array.from(await db.execute(sql`SELECT order_id, courier_cost, return_courier_cost, delivery_fee, cod_charge, fee_estimated, pathao_discount FROM order_costs`)) as Record<string, unknown>[];
     for (const r of rows) {
       m.set(Number(r.order_id), {
         courier: Number(r.courier_cost) || 0, ret: Number(r.return_courier_cost) || 0,
         deliveryFee: Number(r.delivery_fee) || 0, codCharge: Number(r.cod_charge) || 0, feeEstimated: Number(r.fee_estimated) === 1,
+        discount: Number(r.pathao_discount) || 0, discountChecked: r.pathao_discount !== null,
       });
     }
   } catch {
@@ -106,6 +109,11 @@ export async function getCodCheckedMap(): Promise<Map<number, number>> {
 export async function markCodChecked(orderId: number): Promise<void> {
   await ensureTable();
   await db.execute(sql`INSERT INTO order_costs (order_id, cod_checked_at) VALUES (${orderId}, ${Date.now()}) ON CONFLICT (order_id) DO UPDATE SET cod_checked_at = EXCLUDED.cod_checked_at`);
+}
+
+export async function savePathaoDiscount(orderId: number, discount: number): Promise<void> {
+  await ensureTable();
+  await db.execute(sql`INSERT INTO order_costs (order_id, pathao_discount) VALUES (${orderId}, ${n(discount)}) ON CONFLICT (order_id) DO UPDATE SET pathao_discount = EXCLUDED.pathao_discount`);
 }
 
 /** Kept for callers that only set the courier cost. */

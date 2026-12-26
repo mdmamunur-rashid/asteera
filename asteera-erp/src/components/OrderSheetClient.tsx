@@ -51,6 +51,7 @@ export type OrderSheetRow = {
   billDate: string;
   courierFee: number;
   feeEst: number;
+  pathaoDiscount?: number;
   codCharge: number;
   courierCost: number;
   courierPayable: number;
@@ -98,6 +99,7 @@ export const BASE_COLUMNS: ColDef[] = [
   { key: "trackingNo", label: "Courier Tracking No", width: 135 },
   { key: "billDate", label: "Bill Date", type: "date", width: 120 },
   { key: "courierFee", label: "Pathao Delivery Fee", type: "number", width: 120 },
+  { key: "pathaoDiscount", label: "Pathao Discount", type: "number", width: 110 },
   { key: "codCharge", label: "COD Charge", type: "number", width: 95 },
   { key: "courierCost", label: "Courier Cost", type: "number", width: 95 },
   { key: "courierPayable", label: "Courier Payable", type: "number", width: 105 },
@@ -106,7 +108,7 @@ export const BASE_COLUMNS: ColDef[] = [
 
 /** Which columns the sheet shows, in what order, and which are hidden / user-created. Shared by everyone. */
 export type SheetLayout = { order: string[]; hidden: string[]; custom: { key: string; label: string }[]; dropdowns?: Record<string, string[]> };
-const NO_DROPDOWN = new Set(["status", "paymentMode", "cod", "queryNo", "phone", "district", "courierPayable"]);
+const NO_DROPDOWN = new Set(["status", "paymentMode", "cod", "queryNo", "phone", "district", "courierPayable", "pathaoDiscount"]);
 
 function resolveColumns(layout: SheetLayout): { visible: ColDef[]; hidden: ColDef[]; all: ColDef[] } {
   const customDefs: ColDef[] = layout.custom.map((c) => ({ key: c.key as keyof OrderSheetRow, label: c.label, width: 140 }));
@@ -269,7 +271,7 @@ function nfText(txt: string, nf?: "comma" | "taka"): string {
 type SourceCell = { value: string; formula?: string; rowPos: number; colIdx: number };
 type PasteTarget = { r: number; c: number; src: SourceCell };
 
-const isComputed = (key: keyof OrderSheetRow) => key === "cod" || key === "courierPayable";
+const isComputed = (key: keyof OrderSheetRow) => key === "cod" || key === "courierPayable" || key === "pathaoDiscount";
 
 /**
  * What the courier owes us: COD minus its cost. Once "Courier Paid" is filled, that received amount is used instead
@@ -530,7 +532,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                   <span style={{ position: "absolute", top: 0, left: 0, width: 0, height: 0, borderTop: "7px solid #16a34a", borderRight: "7px solid transparent" }} />
                 )}
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", color: rowErrors?.[String(c.key)] ? "#b91c1c" : undefined, fontWeight: rowErrors?.[String(c.key)] ? 700 : undefined }}>
-                  {rowErrors?.[String(c.key)] ? rowErrors[String(c.key)] : nfText(c.key === "courierFee" && r.feeEst && Number(r.courierFee) ? `≈${r.courierFee}` : (c.key === "courierFee" || c.key === "codCharge" || (c.key === "cod" && r.status === "Cancelled") || c.key === "courierCost" || c.key === "courierPaid" || c.key === "courierPayable") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : "")), fm?.nf)}
+                  {rowErrors?.[String(c.key)] ? rowErrors[String(c.key)] : nfText(c.key === "courierFee" && r.feeEst && Number(r.courierFee) ? `≈${r.courierFee}` : (c.key === "courierFee" || c.key === "codCharge" || (c.key === "cod" && r.status === "Cancelled") || c.key === "courierCost" || c.key === "courierPaid" || c.key === "courierPayable" || c.key === "pathaoDiscount") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : "")), fm?.nf)}
                 </span>
                 {c.type === "select" && (
                   <span
@@ -1612,16 +1614,16 @@ export default function OrderSheetClient({
   }
 
   /** Puts server-calculated Pathao charges into the grid without marking rows as edited. */
-  const applyCharges = useCallback((list?: { id: number; codCharge: number; courierFee: number; courierCost: number; feeEst: number }[]) => {
+  const applyCharges = useCallback((list?: { id: number; codCharge: number; courierFee: number; courierCost: number; feeEst: number; pathaoDiscount: number }[]) => {
     if (!list || list.length === 0) return;
     const byId = new Map(list.map((c) => [c.id, c]));
     setRows((prev) => {
       let changed = false;
       const next = prev.map((r) => {
         const c = byId.get(r.id);
-        if (!c || (Number(r.codCharge) === c.codCharge && Number(r.courierFee) === c.courierFee && Number(r.courierCost) === c.courierCost && r.feeEst === c.feeEst)) return r;
+        if (!c || (Number(r.codCharge) === c.codCharge && Number(r.courierFee) === c.courierFee && Number(r.courierCost) === c.courierCost && r.feeEst === c.feeEst && Number(r.pathaoDiscount ?? 0) === c.pathaoDiscount)) return r;
         changed = true;
-        return { ...r, codCharge: c.codCharge, courierFee: c.courierFee, courierCost: c.courierCost, feeEst: c.feeEst };
+        return { ...r, codCharge: c.codCharge, courierFee: c.courierFee, courierCost: c.courierCost, feeEst: c.feeEst, pathaoDiscount: c.pathaoDiscount };
       });
       return changed ? next : prev;
     });
@@ -1641,7 +1643,7 @@ export default function OrderSheetClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ changes: rowsToSave.map((r) => ({ ...r, formulas: formulasRef.current[r.id] ?? {} })) }),
       });
-      const json = (await res.json()) as { ok?: boolean; savedIds?: number[]; charges?: { id: number; codCharge: number; courierFee: number; courierCost: number; feeEst: number }[] };
+      const json = (await res.json()) as { ok?: boolean; savedIds?: number[]; charges?: { id: number; codCharge: number; courierFee: number; courierCost: number; feeEst: number; pathaoDiscount: number }[] };
       if (!res.ok || !json.ok) {
         setSaveStatus("error");
       } else {

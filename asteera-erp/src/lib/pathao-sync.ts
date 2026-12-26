@@ -5,7 +5,7 @@ import { pathaoRequest } from "./integrations";
 import { applyStatusUpdate } from "./pathao-apply";
 import { LEGACY_EVENT_STATUS, PATHAO_EVENT_STATUS, FINAL_STATUSES, pathaoStatusToEvent } from "./pathao-webhook";
 import { IN_COURIER_STATUSES } from "./util";
-import { getCostMap, saveOrderCosts } from "./order-costs";
+import { getCostMap, saveOrderCosts, savePathaoDiscount } from "./order-costs";
 import { getOrderLoc } from "./pathao-loc";
 import { hasV2, pathaoV2Request } from "./pathao-v2";
 
@@ -57,12 +57,16 @@ type Loc = { city?: number; zone?: number };
  * Pathao never returns the fee of an existing order, so orders without one get an ESTIMATE from the price calculator
  * (today's price plan, 0.5 kg, normal delivery), marked with ≈ in the sheet. The CSV import later overwrites it with
  * the real figure. v2 finds the zone from the address by itself; v1 needs the order's saved city/zone.
+ * The same answer carries Pathao's discount, so orders that have a fee but no discount yet are asked too.
  */
 export async function estimateDeliveryFees(limit = 100, onlyIds?: number[]): Promise<{ checked: number; filled: number; failed: number; noLocation: number; sample: string }> {
   const rows = await db.select({ id: schema.orders.id, pageName: schema.orders.pageName, address: schema.orders.address })
     .from(schema.orders).where(and(eq(schema.orders.courier, "Pathao"), ne(schema.orders.trackingNo, ""))).orderBy(desc(schema.orders.id));
   const costs = await getCostMap();
-  const todo = rows.filter((r) => (!onlyIds || onlyIds.includes(r.id)) && !((costs.get(r.id)?.deliveryFee ?? 0) > 0)).slice(0, limit);
+  const needsFee = (id: number) => !((costs.get(id)?.deliveryFee ?? 0) > 0);
+  const todo = rows.filter((r) => (!onlyIds || onlyIds.includes(r.id)) && (needsFee(r.id) || !costs.get(r.id)?.discountChecked))
+    .sort((a, b) => Number(needsFee(b.id)) - Number(needsFee(a.id))) // missing fees first
+    .slice(0, limit);
   let filled = 0, failed = 0, noLocation = 0, sample = "";
   const v2Cache = new Map<string, boolean>();
   for (const r of todo) {
@@ -87,7 +91,11 @@ export async function estimateDeliveryFees(limit = 100, onlyIds?: number[]): Pro
     else {
       const d = (res.json.data ?? {}) as Record<string, unknown>;
       const fee = Number(d.final_price ?? d.price ?? 0);
-      if (fee > 0) { await saveOrderCosts([{ id: r.id, deliveryFee: fee, feeEstimated: true }]); filled++; }
+      if (fee > 0) {
+        if (needsFee(r.id)) await saveOrderCosts([{ id: r.id, deliveryFee: fee, feeEstimated: true }]);
+        await savePathaoDiscount(r.id, (Number(d.discount) || 0) + (Number(d.promo_discount) || 0));
+        filled++;
+      }
       else { failed++; sample ||= "Pathao price response had no price"; }
     }
     await sleep(200);
