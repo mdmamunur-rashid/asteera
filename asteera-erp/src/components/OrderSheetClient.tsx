@@ -1802,10 +1802,6 @@ export default function OrderSheetClient({
 
           <form
             action={bulkAction}
-            onSubmit={(e) => {
-              if (new FormData(e.currentTarget).get("bulkAction") !== "delete") return;
-              if (!window.confirm(`Permanently delete ${selectedIds.length} order(s)? This cannot be undone. Parcels already sent to a courier are not cancelled.`)) e.preventDefault();
-            }}
             style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: 0 }}
           >
             <input type="hidden" name="returnTo" value="/sheet-edit?tab=orders" />
@@ -1816,9 +1812,21 @@ export default function OrderSheetClient({
               <option value="steadfast">Steadfast Bulk Order</option>
               <option value="pathao">Pathao Bulk Order</option>
               {ORDER_STATUSES.map((s) => <option key={s} value={s}>Set Status: {s}</option>)}
-              <option value="delete">🗑 Delete Selected (admin)</option>
             </select>
             <button className="btn secondary" disabled={selectedIds.length === 0}>Apply</button>
+          </form>
+
+          <form
+            action={bulkAction}
+            onSubmit={(e) => {
+              if (!window.confirm(`Permanently delete ${selectedIds.length} order(s)? This cannot be undone. Parcels already sent to a courier are not cancelled.`)) e.preventDefault();
+            }}
+            style={{ margin: 0 }}
+          >
+            <input type="hidden" name="returnTo" value="/sheet-edit?tab=orders" />
+            <input type="hidden" name="bulkAction" value="delete" />
+            {selectedIds.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
+            <button className="btn danger" disabled={selectedIds.length === 0}>🗑 Delete Selected ({selectedIds.length})</button>
           </form>
 
           <button type="button" className="btn secondary" onClick={() => { setAppendError(""); setPasteModalOpen(true); }}>
