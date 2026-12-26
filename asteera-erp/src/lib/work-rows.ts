@@ -67,3 +67,7 @@ export function filterRows(rows: WorkRow[], f: WorkFilter): WorkRow[] {
   return rows.filter((r) => (!f.work || r.type === f.work) && (!supplier || r.supplierId === supplier) && (!f.worker || r.worker === f.worker)
     && (!f.from || r.date >= f.from) && (!f.to || r.date <= f.to));
 }
+
+/** Which of the two name fields a kind of work uses; both unless switched off. */
+export type FieldSettings = Record<string, { supplier: boolean; worker: boolean }>;
+export const fieldsFor = (settings: FieldSettings, type: string) => settings[type] ?? { supplier: true, worker: true };

@@ -7,8 +7,9 @@ import { requireSession } from "@/lib/auth";
 import { num, STAGE_STATUSES, str, today } from "@/lib/util";
 import { ensureWorksTable, getWorkers, getWorks, setWorker } from "@/lib/production-works";
 import { logWork } from "@/lib/production-log";
+import { getFieldSettings, setFields } from "@/lib/production-fields";
 import { requireProduction } from "@/lib/production-access";
-import { workName, workRows, type WorkRow } from "@/lib/work-rows";
+import { fieldsFor, workName, workRows, type WorkRow } from "@/lib/work-rows";
 import { sql } from "drizzle-orm";
 
 /** Back to the production log with the filters the user had. */
@@ -36,9 +37,12 @@ export async function createWork(f: FormData) {
   if (!type || !sku || qty <= 0) redirect("/production?error=Work%2C+SKU+and+quantity+required");
   const [item] = await db.select().from(schema.items).where(eq(schema.items.sku, sku)).limit(1);
   await ensureWorksTable();
+  const use = fieldsFor(await getFieldSettings(), type);
+  const supplierId = use.supplier ? Number(f.get("supplierId")) || null : null;
+  const worker = use.worker ? str(f, "worker") : "";
   const [added] = Array.from(await db.execute(sql`INSERT INTO production_works (date, work_type, sku, item_name, supplier_id, qty, rate)
-    VALUES (${str(f, "date") || today()}, ${type}, ${sku}, ${item?.name ?? ""}, ${Number(f.get("supplierId")) || null}, ${qty}, ${num(f, "rate")}) RETURNING id`)) as Record<string, unknown>[];
-  if (str(f, "worker")) await setWorker(`w${added.id}`, str(f, "worker"));
+    VALUES (${str(f, "date") || today()}, ${type}, ${sku}, ${item?.name ?? ""}, ${supplierId}, ${qty}, ${num(f, "rate")}) RETURNING id`)) as Record<string, unknown>[];
+  if (worker) await setWorker(`w${added.id}`, worker);
   for (const r of await rowsOf("work", Number(added.id))) await logWork(session.name, "Added", r, describe(r, await supplierName(r.supplierId)));
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");
@@ -55,6 +59,23 @@ export async function saveWorker(f: FormData) {
     await setWorker(key, str(f, "worker"));
     const after = await find();
     if (before && after && before.worker !== after.worker) await logWork(session.name, "Edited", after, `Worker: ${before.worker || "—"} → ${after.worker || "—"}`);
+  }
+  revalidatePath("/production");
+  revalidatePath("/production/daily-sewing");
+  redirect(logUrl(str(f, "back")));
+}
+
+/** Which kinds of work use a supplier and a worker. Names already saved are only hidden, never removed. */
+export async function saveFieldSettings(f: FormData) {
+  const session = await requireProduction("production-log");
+  const current = await getFieldSettings();
+  const supplierOn = new Set(f.getAll("supplier").map(String)), workerOn = new Set(f.getAll("worker").map(String));
+  const onOff = (v: boolean) => (v ? "on" : "off");
+  for (const type of f.getAll("types").map((t) => workName(String(t)).slice(0, 40)).filter(Boolean)) {
+    const was = fieldsFor(current, type), supplier = supplierOn.has(type), worker = workerOn.has(type);
+    if (was.supplier === supplier && was.worker === worker) continue;
+    await setFields(type, supplier, worker);
+    await logWork(session.name, "Edited", { key: "", type, sku: "" }, `Fields: supplier ${onOff(supplier)}, worker ${onOff(worker)}`);
   }
   revalidatePath("/production");
   revalidatePath("/production/daily-sewing");

@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { asc, desc } from "drizzle-orm";
 import { db, schema } from "@/db";
+import AddWorkFields from "@/components/AddWorkFields";
 import ChoiceInput from "@/components/ChoiceInput";
 import WorkFilters from "@/components/WorkFilters";
 import WorkTabs from "@/components/WorkTabs";
 import { canAccess } from "@/lib/auth";
 import { requireProduction } from "@/lib/production-access";
+import { getFieldSettings } from "@/lib/production-fields";
 import { getWorkers, getWorks } from "@/lib/production-works";
-import { filterRows, readFilter, workRows, workTypes, type WorkFilter, type WorkRow } from "@/lib/work-rows";
+import { fieldsFor, filterRows, readFilter, workRows, workTypes, type WorkFilter, type WorkRow } from "@/lib/work-rows";
 import { fmt, STAGE_STATUSES, today } from "@/lib/util";
-import { createWork, deleteBatch, deleteWork, saveSupplier, saveWorker, updateStage, updateWork } from "./actions";
+import { createWork, deleteBatch, deleteWork, saveFieldSettings, saveSupplier, saveWorker, updateStage, updateWork } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -31,12 +33,13 @@ export default async function Production({ searchParams }: { searchParams: Promi
   const { error, ok } = params;
   const filter = readFilter(params);
   const { work } = filter;
-  const [batches, works, workers, sups, items] = await Promise.all([
+  const [batches, works, workers, sups, items, settings] = await Promise.all([
     db.select().from(schema.productionBatches).orderBy(desc(schema.productionBatches.id)),
     getWorks(),
     getWorkers(),
     db.select().from(schema.suppliers),
     db.select({ sku: schema.items.sku, name: schema.items.name, size: schema.items.size }).from(schema.items).orderBy(asc(schema.items.sku)),
+    getFieldSettings(),
   ]);
   const types = workTypes(works);
   const names = [...new Set(workers.values())].sort();
@@ -60,9 +63,14 @@ export default async function Production({ searchParams }: { searchParams: Promi
       <details className="card" key={work} open>
         <summary><b>+ Add {work ? `${work} work` : "work"}</b></summary>
         <form action={createWork} className="form" style={{ marginTop: 12 }}>
-          {work ? <input type="hidden" name="type" value={work} /> : (
-            <label>Work<ChoiceInput name="type" options={types} placeholder="Select work…" addLabel="+ Add new work…" required /></label>
-          )}
+          <AddWorkFields work={work} types={types} settings={settings}
+            supplier={(
+              <label>Supplier
+                <select name="supplierId"><option value="">—</option>{sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+              </label>
+            )}
+            worker={<label>Worker&apos;s name<ChoiceInput name="worker" options={names} placeholder="—" addLabel="+ Add new worker…" /></label>}
+          >
           <label>Date<input type="date" name="date" defaultValue={today()} /></label>
           <label>SKU / work detail
             <input name="sku" list="work-skus" required maxLength={60} />
@@ -70,14 +78,31 @@ export default async function Production({ searchParams }: { searchParams: Promi
           </label>
           <label>Qty<input type="number" step="any" name="qty" required /></label>
           <label>Rate / unit (goj)<input type="number" step="any" name="rate" defaultValue={0} /></label>
-          <label>Supplier
-            <select name="supplierId"><option value="">—</option>{sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-          </label>
-          <label>Worker&apos;s name<ChoiceInput name="worker" options={names} placeholder="—" addLabel="+ Add new worker…" /></label>
+          </AddWorkFields>
           <button className="btn">Add work</button>
         </form>
       </details>
-      <WorkFilters path="/production" filter={filter} types={types} suppliers={sups} workers={names} />
+      <details className="card">
+        <summary><b>⚙ Supplier / worker on or off for each work</b></summary>
+        <form action={saveFieldSettings} style={{ marginTop: 10 }}>
+          <input type="hidden" name="back" value={back} />
+          <table>
+            <thead><tr><th>Work</th><th>Supplier</th><th>Worker</th></tr></thead>
+            <tbody>{types.map((t) => {
+              const use = fieldsFor(settings, t);
+              return (
+                <tr key={`${t}-${use.supplier}-${use.worker}`}>
+                  <td><b>{t}</b><input type="hidden" name="types" value={t} /></td>
+                  <td><input type="checkbox" name="supplier" value={t} defaultChecked={use.supplier} aria-label={`Supplier for ${t}`} /></td>
+                  <td><input type="checkbox" name="worker" value={t} defaultChecked={use.worker} aria-label={`Worker for ${t}`} /></td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+          <button className="btn" style={{ marginTop: 8 }}>Save</button>
+        </form>
+      </details>
+      <WorkFilters path="/production" filter={filter} types={types} suppliers={sups} workers={names} use={work ? fieldsFor(settings, work) : undefined} />
       <div className="card" style={{ overflowX: "auto" }}>
         <table>
           <thead><tr><th>Batch</th><th>Date</th><th>Work</th><th>SKU</th><th>Qty</th><th>Supplier</th><th>Worker</th><th>Rate/unit (goj) × Qty</th><th>Bill (৳)</th><th>Status</th><th>Actions</th></tr></thead>
@@ -86,7 +111,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
               <td>{r.batchId ? `#${r.batchId}` : "—"}</td><td>{r.date}</td><td><b>{r.type}</b></td>
               <td>{r.sku}<br /><small>{r.itemName}</small></td><td>{fmt(r.qty)}</td>
               <td>
-                <form action={saveSupplier} className="toolbar" style={{ marginBottom: 0, flexWrap: "nowrap" }}>
+                {!fieldsFor(settings, r.type).supplier ? "—" : <form action={saveSupplier} className="toolbar" style={{ marginBottom: 0, flexWrap: "nowrap" }}>
                   <input type="hidden" name="key" value={r.key} />
                   <input type="hidden" name="back" value={back} />
                   <select name="supplierId" defaultValue={r.supplierId ?? ""} key={r.supplierId ?? 0}>
@@ -94,15 +119,15 @@ export default async function Production({ searchParams }: { searchParams: Promi
                     {sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                   <button className="btn secondary">Save</button>
-                </form>
+                </form>}
               </td>
               <td>
-                <form action={saveWorker} className="toolbar" style={{ marginBottom: 0, flexWrap: "nowrap" }}>
+                {!fieldsFor(settings, r.type).worker ? "—" : <form action={saveWorker} className="toolbar" style={{ marginBottom: 0, flexWrap: "nowrap" }}>
                   <input type="hidden" name="key" value={r.key} />
                   <input type="hidden" name="back" value={back} />
                   <ChoiceInput key={r.worker} name="worker" options={names} initial={r.worker} placeholder="—" addLabel="+ Add new…" />
                   <button className="btn secondary">Save</button>
-                </form>
+                </form>}
               </td>
               <td>{fmt(r.rate)} × {fmt(r.billQty)}{r.stage === "print" ? " goj" : ""}</td><td>{fmt(r.amount)}</td>
               <td><span className={`badge ${r.status === "Done" ? "ok" : ""}`}>{r.status}</span><StatusForm row={r} back={back} /></td>
