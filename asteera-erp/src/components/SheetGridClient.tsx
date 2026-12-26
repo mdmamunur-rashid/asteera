@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type SheetColumn = {
   key: string;
@@ -26,6 +26,15 @@ export default function SheetGridClient({
   const [dirtyIds, setDirtyIds] = useState<Set<number>>(() => new Set());
   const [sel, setSel] = useState<SelRange | null>(null);
   const tableRef = useRef<HTMLTableElement>(null);
+  // Other people's changes arrive as new initialRows; rows edited here and not yet saved are kept.
+  const dirtyRef = useRef(dirtyIds);
+  dirtyRef.current = dirtyIds;
+  useEffect(() => {
+    setRows((prev) => {
+      const mine = new Map(prev.filter((r) => dirtyRef.current.has(Number(r.id))).map((r) => [Number(r.id), r]));
+      return initialRows.map((r) => mine.get(Number(r.id)) ?? r);
+    });
+  }, [initialRows]);
 
   function updateCell(idx: number, key: string, value: string | number) {
     setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, [key]: value } : r)));
@@ -72,7 +81,7 @@ export default function SheetGridClient({
   const maxC = sel ? Math.max(sel.c1, sel.c2) : -1;
 
   return (
-    <form action={saveAction}>
+    <form action={saveAction} onSubmit={() => setTimeout(() => setDirtyIds(new Set()), 0)}>
       <input type="hidden" name="tab" value={tab} />
       <input type="hidden" name="changes" value={JSON.stringify(changedRows)} />
       <div className="toolbar">

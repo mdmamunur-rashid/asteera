@@ -1,4 +1,5 @@
 "use client";
+import LiveUpdates from "./LiveUpdates";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -372,6 +373,7 @@ export default function AppShellClient({
           )}
         </header>
 
+        <LiveUpdates />
         <main className="main">{children}</main>
 
         {/* Mobile Bottom Navigation Bar */}

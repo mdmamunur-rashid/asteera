@@ -614,15 +614,7 @@ export default function OrderSheetClient({
   const [rows, setRows] = useState<OrderSheetRow[]>(() => withPayable(initialRows));
   useEffect(() => { setRows((prev) => withPayable(prev)); }, [rows]);
   const serverIdsRef = useRef(new Set(initialRows.map((r) => r.id)));
-  useEffect(() => {
-    const now = new Set(initialRows.map((r) => r.id));
-    const gone = new Set([...serverIdsRef.current].filter((id) => !now.has(id)));
-    serverIdsRef.current = now;
-    if (gone.size > 0) {
-      setRows((prev) => prev.filter((r) => !gone.has(r.id)));
-      setSelectedIds((prev) => prev.filter((id) => !gone.has(id)));
-    }
-  }, [initialRows]);
+  const appliedRef = useRef(initialRows);
   const [layout, setLayout] = useState<SheetLayout>(initialLayout);
   // Cell formulas (stable references, see lib/formula-refs.ts) and their current error text.
   const [formulas, setFormulas] = useState<FormulaMap>(initialFormulas);
@@ -989,6 +981,45 @@ export default function OrderSheetClient({
     setFormulas(snap.formulas);
     setDirtyIds(changed);
   }, []);
+
+  // Fresh data from the server (other people's changes, or a delete): take it for every row that has no unsaved edit here.
+  // While a cell is open it waits, so the edit cannot land on a different row.
+  useEffect(() => {
+    if (editing !== null || appliedRef.current === initialRows) return;
+    appliedRef.current = initialRows;
+    const incoming = withPayable(initialRows);
+    const byId = new Map(incoming.map((r) => [r.id, r]));
+    const gone = new Set([...serverIdsRef.current].filter((id) => !byId.has(id)));
+    serverIdsRef.current = new Set(byId.keys());
+    const { rows: local, dirty } = stateRef.current;
+    const unsaved = new Set(dirty);
+    const have = new Set(local.map((r) => r.id));
+    const changed = new Map<number, OrderSheetRow>();
+    const kept = local.filter((r) => !gone.has(r.id)).map((r) => {
+      const next = byId.get(r.id);
+      if (!next || unsaved.has(r.id) || JSON.stringify(next) === JSON.stringify(r)) return r;
+      changed.set(r.id, next);
+      return next;
+    });
+    const added = incoming.filter((r) => !have.has(r.id));
+    if (added.length > 0 || gone.size > 0) setSel(null); // row positions moved
+    if (gone.size > 0) setSelectedIds((prev) => prev.filter((id) => !gone.has(id)));
+    if (added.length > 0 || gone.size > 0 || changed.size > 0) setRows([...added, ...kept]);
+    // Undo must not bring back values someone else has since replaced.
+    if (changed.size > 0) {
+      const refresh = <T extends { rows: OrderSheetRow[] }>(stack: T[]) => stack.map((snap) => ({ ...snap, rows: snap.rows.map((r) => changed.get(r.id) ?? r) }));
+      setUndoStack(refresh);
+      setRedoStack(refresh);
+    }
+    setFormulas((prev) => {
+      const next: FormulaMap = { ...initialFormulas };
+      for (const id of unsaved) { if (prev[id]) next[id] = prev[id]; else delete next[id]; }
+      return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
+    });
+    setMeta(initialMeta);
+    setRules(initialRules);
+    setLayout((prev) => (JSON.stringify(prev) === JSON.stringify(initialLayout) ? prev : initialLayout));
+  }, [initialRows, initialFormulas, initialMeta, initialRules, initialLayout, editing]);
 
   const undo = useCallback(() => {
     const last = undoStack[undoStack.length - 1];
