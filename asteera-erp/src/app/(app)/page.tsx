@@ -154,7 +154,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <small style={{ color: "var(--muted)" }}>Period: <b>{period}</b> · order by order, expenses taken off the total</small>
         <table className="invoice-table" style={{ marginTop: 10 }}>
           <thead>
-            <tr><th>Order</th><th>Products</th><th>Status</th><th>Sold (৳)</th><th>Fabric (৳)</th><th>Print &amp; sewing (৳)</th><th>Courier (৳)</th><th>Extra return (৳)</th><th>Profit (৳)</th></tr>
+            <tr><th>Order</th><th>Products</th><th>Status</th><th>Sold (৳)</th><th>Product cost (৳)</th><th>Courier (৳)</th><th>Extra return (৳)</th><th>Profit (৳)</th></tr>
           </thead>
           <tbody>
             {dayProfit.rows.map((r) => (
@@ -163,8 +163,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <td>{r.skus || "—"}{r.missing && <> <span className="badge warn">no cost</span></>}</td>
                 <td>{r.status}</td>
                 <td>{fmt(r.sales)}</td>
-                <td>{fmt(r.fabric)}</td>
-                <td>{fmt(r.making)}</td>
+                <td>{fmt(r.product)}</td>
                 <td>{fmt(r.courier)}</td>
                 <td>{fmt(r.returnExtra)}</td>
                 <td><span className={`badge ${r.profit >= 0 ? "ok" : "bad"}`}>{taka(r.profit)}</span></td>
@@ -175,14 +174,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <tr>
               <td colSpan={3} align="right"><b>Totals</b></td>
               <td><b>{fmt(dayProfit.sales)}</b></td>
-              <td><b>{fmt(dayProfit.fabric)}</b></td>
-              <td><b>{fmt(dayProfit.making)}</b></td>
+              <td><b>{fmt(dayProfit.product)}</b></td>
               <td><b>{fmt(dayProfit.courier)}</b></td>
               <td><b>{fmt(dayProfit.returnExtra)}</b></td>
               <td><b>{taka(dayProfit.net + dayProfit.expenses)}</b></td>
             </tr>
             <tr>
-              <td colSpan={8} align="right">Less expenses ({taka(dayProfit.expenses)}) — Net</td>
+              <td colSpan={7} align="right">Less expenses ({taka(dayProfit.expenses)}) — Net</td>
               <td><span className={`badge ${dayProfit.net >= 0 ? "ok" : "bad"}`}>{taka(dayProfit.net)}</span></td>
             </tr>
           </tfoot>

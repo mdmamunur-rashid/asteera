@@ -120,12 +120,11 @@ export function ProfitBreakdown({ p }: { p: Profit }) {
       </div>
     );
   const link = (r: Profit["rows"][number]) => <Link href={`/sales/${r.id}`}>{r.ref}</Link>;
-  const skuTable = (unit: "fabricUnit" | "makingUnit") => table(["SKU", "Pieces", "Cost per piece", "Amount"],
-    p.skuRows.map((s) => [s.sku, fmt(s.qty), s.known ? money(s[unit]) : <span className="badge warn">no cost</span>, money(s.qty * s[unit])]));
+  const skuTable = () => table(["SKU", "Pieces", "P. Price", "Amount"],
+    p.skuRows.map((s) => [s.sku, fmt(s.qty), s.known ? money(s.unit) : <span className="badge warn">no price</span>, money(s.qty * s.unit)]));
   const lines: [string, number, React.ReactNode][] = [
     ["Sold price", p.sales, table(["Order", "Status", "Sold"], p.rows.map((r) => [link(r), r.status, money(r.sales)]))],
-    ["− Fabric cost", p.fabric, skuTable("fabricUnit")],
-    ["− Print & sewing cost", p.making, skuTable("makingUnit")],
+    ["− Product cost (P. Price)", p.product, skuTable()],
     ["− Courier cost (actual)", p.courier, table(["Order", "Delivery fee", "Discount", "COD charge", "Total"],
       p.rows.filter((r) => r.courier > 0).map((r) => [link(r), money(r.deliveryFee), money(r.discount), money(r.cod), money(r.courier)]))],
     ["− Extra return cost", p.returnExtra, table(["Order", "Status", "Amount"], p.rows.filter((r) => r.returnExtra > 0).map((r) => [link(r), r.status, money(r.returnExtra)]))],
@@ -146,7 +145,7 @@ export function ProfitBreakdown({ p }: { p: Profit }) {
       </div>
       {p.missingSkus.length > 0 && (
         <p style={{ fontSize: 12, color: "#b91c1c" }}>
-          No cost set for {p.missingSkus.length} SKU(s): {p.missingSkus.slice(0, 8).join(", ")}{p.missingSkus.length > 8 ? "…" : ""}. Add them in <Link href="/production/fabric-need">SKU Fabric Need</Link>, or the profit shows too high.
+          No P. Price for {p.missingSkus.length} SKU(s): {p.missingSkus.slice(0, 8).join(", ")}{p.missingSkus.length > 8 ? "…" : ""}. Add it in <Link href="/inventory">Inventory</Link>, or the profit shows too high.
         </p>
       )}
     </div>
