@@ -69,7 +69,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
             <datalist id="work-skus">{items.map((i) => <option key={`${i.sku}-${i.size}`} value={i.sku}>{i.name}</option>)}</datalist>
           </label>
           <label>Qty<input type="number" step="any" name="qty" required /></label>
-          <label>Rate / unit (৳)<input type="number" step="any" name="rate" defaultValue={0} /></label>
+          <label>Rate / unit (goj)<input type="number" step="any" name="rate" defaultValue={0} /></label>
           <label>Supplier
             <select name="supplierId"><option value="">—</option>{sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
           </label>
@@ -80,7 +80,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
       <WorkFilters path="/production" filter={filter} types={types} suppliers={sups} workers={names} />
       <div className="card" style={{ overflowX: "auto" }}>
         <table>
-          <thead><tr><th>Batch</th><th>Date</th><th>Work</th><th>SKU</th><th>Qty</th><th>Supplier</th><th>Worker</th><th>Rate × Qty</th><th>Bill (৳)</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Batch</th><th>Date</th><th>Work</th><th>SKU</th><th>Qty</th><th>Supplier</th><th>Worker</th><th>Rate/unit (goj) × Qty</th><th>Bill (৳)</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.key}>
               <td>{r.batchId ? `#${r.batchId}` : "—"}</td><td>{r.date}</td><td><b>{r.type}</b></td>
@@ -104,7 +104,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
                   <button className="btn secondary">Save</button>
                 </form>
               </td>
-              <td>{fmt(r.rate)} × {fmt(r.billQty)}{r.stage === "print" ? " fabric" : ""}</td><td>{fmt(r.amount)}</td>
+              <td>{fmt(r.rate)} × {fmt(r.billQty)}{r.stage === "print" ? " goj" : ""}</td><td>{fmt(r.amount)}</td>
               <td><span className={`badge ${r.status === "Done" ? "ok" : ""}`}>{r.status}</span><StatusForm row={r} back={back} /></td>
               <td>
                 <Link href={`/production/history?key=${r.key}`}>History</Link>

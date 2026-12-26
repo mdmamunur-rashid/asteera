@@ -66,7 +66,7 @@ export default async function DailyProductionPage({ searchParams }: { searchPara
               <th>Supplier</th>
               <th>Worker</th>
               <th>Qty</th>
-              <th>Rate (৳)</th>
+              <th>Rate/unit (goj)</th>
               <th>Total Bill (৳)</th>
               <th>Received</th>
               <th>Status</th>
@@ -82,7 +82,7 @@ export default async function DailyProductionPage({ searchParams }: { searchPara
                 <td>{r.supplierId ? supMap.get(r.supplierId)?.name ?? "—" : "—"}</td>
                 <td>{r.worker || "—"}</td>
                 <td>{fmt(r.qty)}</td>
-                <td>৳ {fmt(r.rate)}{r.stage === "print" ? ` × ${fmt(r.billQty)} fabric` : ""}</td>
+                <td>৳ {fmt(r.rate)}{r.stage === "print" ? ` × ${fmt(r.billQty)} goj` : ""}</td>
                 <td><b>৳ {fmt(r.amount)}</b></td>
                 <td>{fmt(r.receivedQty)} {r.receivedDate ? `(${r.receivedDate})` : ""}</td>
                 <td><span className={`badge ${r.status === "Done" ? "ok" : "warn"}`}>{r.status}</span></td>
