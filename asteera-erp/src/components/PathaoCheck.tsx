@@ -1,26 +1,24 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { checkConsignment, type CheckResult } from "@/app/(app)/settings/pathao-check";
 
-const KEEP = "pathaoCheckFields";
-const DEFAULTS = ["erp.invoice", "erp.delivery_fee", "erp.discount", "api.page_used", "order.order_status", "order.delivery_fee", "price.price", "price.discount", "price.promo_discount", "price.final_price"];
+/** Ready-made choices: label -> the value names that answer it. */
+const CHOICES: Record<string, string[]> = {
+  "Summary": ["erp.invoice", "order.order_status", "order.delivery_fee", "price.discount", "price.promo_discount", "price.final_price", "erp.delivery_fee", "erp.discount"],
+  "Order status": ["order.order_status", "order.order_status_slug", "erp.status"],
+  "Delivery fee": ["order.delivery_fee", "price.price", "price.final_price", "erp.delivery_fee"],
+  "Discount": ["price.discount", "price.promo_discount", "erp.discount"],
+  "COD charge": ["price.cod_percentage", "erp.cod_charge"],
+};
+const ALL = "All values";
 
-/** Paste a consignment ID, see the values you ticked. The ticks are remembered in this browser. */
+/** Paste a consignment ID, pick from the dropdown what to see. */
 export default function PathaoCheck({ pages }: { pages: string[] }) {
   const [id, setId] = useState("");
   const [page, setPage] = useState("");
+  const [choice, setChoice] = useState("Summary");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<CheckResult | null>(null);
-  const [picked, setPicked] = useState<string[]>(DEFAULTS);
-  const [choosing, setChoosing] = useState(false);
-  useEffect(() => {
-    try { const saved = JSON.parse(localStorage.getItem(KEEP) || "null"); if (Array.isArray(saved)) setPicked(saved.map(String)); } catch { /* defaults */ }
-  }, []);
-  const toggle = (key: string) => setPicked((prev) => {
-    const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
-    try { localStorage.setItem(KEEP, JSON.stringify(next)); } catch { /* not remembered */ }
-    return next;
-  });
 
   async function check() {
     if (!id.trim() || busy) return;
@@ -30,7 +28,8 @@ export default function PathaoCheck({ pages }: { pages: string[] }) {
     finally { setBusy(false); }
   }
 
-  const shown = result?.values.filter((v) => choosing || picked.includes(v.key)) ?? [];
+  const values = result?.values ?? [];
+  const shown = choice === ALL ? values : values.filter((v) => (CHOICES[choice] ?? [choice]).includes(v.key));
   return (
     <div>
       <div className="toolbar">
@@ -39,25 +38,29 @@ export default function PathaoCheck({ pages }: { pages: string[] }) {
           <option value="">Page: automatic</option>
           {pages.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
+        <select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Value to return">
+          {Object.keys(CHOICES).map((c) => <option key={c} value={c}>{c}</option>)}
+          <option value={ALL}>{ALL}</option>
+          {values.length > 0 && (
+            <optgroup label="Single value">
+              {values.map((v) => <option key={v.key} value={v.key}>{v.key}</option>)}
+            </optgroup>
+          )}
+        </select>
         <button type="button" className="btn" disabled={busy || !id.trim()} onClick={() => void check()}>{busy ? "Checking…" : "Check"}</button>
-        {result && result.values.length > 0 && <button type="button" className="btn secondary" onClick={() => setChoosing((v) => !v)}>{choosing ? "Done choosing" : "Choose values"}</button>}
       </div>
       {result?.message && <p style={{ fontSize: 13, color: "#b91c1c" }}>{result.message}</p>}
-      {result && result.values.length > 0 && (
+      {values.length > 0 && (
         <div style={{ overflowX: "auto" }}>
           <table>
-            <thead><tr>{choosing && <th>Show</th>}<th>Value</th><th>Result</th></tr></thead>
+            <thead><tr><th>Value</th><th>Result</th></tr></thead>
             <tbody>
               {shown.map((v) => (
-                <tr key={v.key}>
-                  {choosing && <td><input type="checkbox" checked={picked.includes(v.key)} onChange={() => toggle(v.key)} aria-label={`Show ${v.key}`} /></td>}
-                  <td>{v.key}</td>
-                  <td style={{ wordBreak: "break-word" }}>{v.value || "—"}</td>
-                </tr>
+                <tr key={v.key}><td>{v.key}</td><td style={{ wordBreak: "break-word" }}>{v.value || "—"}</td></tr>
               ))}
             </tbody>
           </table>
-          {shown.length === 0 && <p style={{ fontSize: 13 }}>None of your ticked values came back. Press Choose values.</p>}
+          {shown.length === 0 && <p style={{ fontSize: 13 }}>Pathao did not return this value. Choose “All values” to see what came back.</p>}
         </div>
       )}
     </div>
