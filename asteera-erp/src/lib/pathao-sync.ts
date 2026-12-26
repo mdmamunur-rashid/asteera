@@ -51,6 +51,9 @@ export async function syncPathaoOrder(orderId: number, cfgIn?: Record<string, st
   return applyInfo({ ...o, trackingNo: tracking }, (r.json.data ?? {}) as Record<string, unknown>, String(r.storeId || ""), cfg);
 }
 
+/** Open parcels: with the courier, on hold (a failed delivery can still be delivered), or not yet moved on despite having a consignment. */
+const SYNC_STATUSES = [...IN_COURIER_STATUSES, "Hold", "Confirmed", "Ready to Bill", "Billed"];
+
 type Loc = { city?: number; zone?: number };
 
 /**
@@ -110,7 +113,7 @@ export async function estimateDeliveryFees(limit = 100, onlyIds?: number[]): Pro
 export async function syncAllPathao(limit = 200): Promise<{ checked: number; changed: number; failed: number; samples: string[] }> {
   const rows = await db.select({ id: schema.orders.id, pageName: schema.orders.pageName, trackingNo: schema.orders.trackingNo, invoiceNo: schema.orders.invoiceNo })
     .from(schema.orders)
-    .where(and(eq(schema.orders.courier, "Pathao"), ne(schema.orders.trackingNo, ""), inArray(schema.orders.status, IN_COURIER_STATUSES), notInArray(schema.orders.status, FINAL_STATUSES)))
+    .where(and(eq(schema.orders.courier, "Pathao"), ne(schema.orders.trackingNo, ""), inArray(schema.orders.status, SYNC_STATUSES), notInArray(schema.orders.status, FINAL_STATUSES)))
     .orderBy(desc(schema.orders.id)).limit(limit);
   const cfg = await getSettingsMap();
   let changed = 0, failed = 0;
