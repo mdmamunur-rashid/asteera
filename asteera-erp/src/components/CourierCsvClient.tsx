@@ -27,6 +27,8 @@ type ParsedCsvRow = {
   fee: number;
   deliveryFee: number;
   codFee: number;
+  discount: number;
+  shortCollected: boolean;
   netPaid: number;
   hasPayment: boolean;
   matched?: OrderLookup;
@@ -84,9 +86,6 @@ function mapCourierStatus(
       return { status: "Returned", isPrepaid: false };
     }
     if (collectable > 0 && collected < collectable) {
-      if (matched && (matched.paymentMode === "Paid" || matched.paid + collected >= matched.total)) {
-        return { status: "Delivered", isPrepaid: true };
-      }
       return { status: "Partial Delivery", isPrepaid: false };
     }
     return { status: "Delivered", isPrepaid: matched?.paymentMode === "Paid" };
@@ -149,6 +148,7 @@ export default function CourierCsvClient({
     // Pathao splits the charge into a delivery fee and a COD fee next to the total (Final_Fee).
     const delFeeIdx = headers.findIndex((h) => /delivery[ _]?(fee|charge)/.test(h));
     const codFeeIdx = headers.findIndex((h) => /cod[ _]?(fee|charge)/.test(h));
+    const discountIdxs = headers.map((h, i) => (/^(promo[ _])?discount$/.test(h) ? i : -1)).filter((i) => i >= 0);
     const netIdx = findExactOrIncludes(["payout", "net_paid", "net paid", "payable"], ["payout", "net", "payable", "settlement", "transfer"]);
 
     return table.slice(1).map((r) => {
@@ -162,9 +162,11 @@ export default function CourierCsvClient({
       const fee = feeIdx >= 0 ? numClean(r[feeIdx]) : 0;
       const deliveryFee = delFeeIdx >= 0 ? Math.abs(numClean(r[delFeeIdx])) : 0;
       const codFee = codFeeIdx >= 0 ? Math.abs(numClean(r[codFeeIdx])) : 0;
+      const discount = discountIdxs.reduce((sum, i) => sum + Math.abs(numClean(r[i])), 0);
+      const shortCollected = collectableIdx >= 0 && !csvStatusRaw.toLowerCase().includes("return") && collected < collectable;
       const netPaid = netIdx >= 0 ? numClean(r[netIdx]) : Math.max(0, collected - fee);
       const { status: mappedStatus, isPrepaid } = mapCourierStatus(csvStatusRaw, collected, collectable, hasPayment, collectableIdx >= 0, matched);
-      return { ref: ref1 || ref2, trackingNo: ref2, csvStatusRaw, mappedStatus, isPrepaid, collected, collectable, fee, deliveryFee, codFee, netPaid, hasPayment, matched };
+      return { ref: ref1 || ref2, trackingNo: ref2, csvStatusRaw, mappedStatus, isPrepaid, collected, collectable, fee, deliveryFee, codFee, discount, shortCollected, netPaid, hasPayment, matched };
     });
   }, [csvText, orderByRef]);
 
@@ -188,6 +190,8 @@ export default function CourierCsvClient({
     fee: number;
     deliveryFee: number;
     codFee: number;
+    discount: number;
+    parts: { consignment: string; payout: number; fee: number }[];
     nextStatus: string;
     hasPayment: boolean;
     isPrepaid: boolean;
@@ -200,6 +204,9 @@ export default function CourierCsvClient({
     const o = r.matched!;
     const prev = mergedMap.get(o.id);
     const status = r.mappedStatus || (fallbackDelivered && r.hasPayment ? "Delivered" : "");
+    const part = { consignment: r.trackingNo || r.ref, payout: r.netPaid, fee: r.fee };
+    // A return parcel has its own consignment number; the order keeps the one it was sent with.
+    const sentTracking = status === "Returned" && o.trackingNo ? "" : r.trackingNo;
     if (!prev) {
       mergedMap.set(o.id, {
         orderId: o.id,
@@ -208,12 +215,14 @@ export default function CourierCsvClient({
         fee: r.fee,
         deliveryFee: r.deliveryFee,
         codFee: r.codFee,
+        discount: r.discount,
+        parts: [part],
         nextStatus: status,
         hasPayment: r.hasPayment,
         isPrepaid: r.isPrepaid,
         existingPaid: o.paid,
         orderTotal: o.total,
-        trackingNo: r.trackingNo,
+        trackingNo: sentTracking,
       });
     } else {
       const nextStatus = status === "Returned" || prev.nextStatus === "Returned" ? "Returned" : (status || prev.nextStatus);
@@ -224,12 +233,14 @@ export default function CourierCsvClient({
         fee: prev.fee + r.fee,
         deliveryFee: prev.deliveryFee + r.deliveryFee,
         codFee: prev.codFee + r.codFee,
+        discount: prev.discount + r.discount,
+        parts: [...prev.parts, part],
         nextStatus,
         hasPayment: prev.hasPayment || r.hasPayment,
         isPrepaid: nextStatus === "Returned" ? false : (prev.isPrepaid || r.isPrepaid),
         existingPaid: o.paid,
         orderTotal: o.total,
-        trackingNo: prev.trackingNo || r.trackingNo,
+        trackingNo: prev.trackingNo || sentTracking,
       });
     }
   }
@@ -266,6 +277,9 @@ export default function CourierCsvClient({
             Auto-record Fees as Expense
           </label>
         </div>
+        <p style={{ color: "var(--muted)", margin: "0 0 8px", fontSize: 13 }}>
+          Uploading a file again is safe: only amounts not counted before are deposited or recorded as expense.
+        </p>
         <textarea
           rows={5}
           value={csvText}
@@ -303,6 +317,7 @@ export default function CourierCsvClient({
                 <th>CSV Status</th>
                 <th>Collected</th>
                 <th>Final Fee</th>
+                <th>Discount</th>
                 <th>Payout</th>
                 <th>Match</th>
               </tr>
@@ -328,8 +343,9 @@ export default function CourierCsvClient({
                         <small>{r.csvStatusRaw}</small>
                       ) : "—"}
                     </td>
-                    <td>{r.hasPayment ? `৳ ${fmt(r.collected)}` : "—"}</td>
+                    <td>{r.hasPayment ? `৳ ${fmt(r.collected)}` : "—"}{r.shortCollected && <><br /><span className="badge warn">of ৳ {fmt(r.collectable)} · check</span></>}</td>
                     <td>{r.fee > 0 ? `৳ ${fmt(r.fee)}` : "—"}</td>
+                    <td>{r.discount > 0 ? `৳ ${fmt(r.discount)}` : "—"}</td>
                     <td>{r.hasPayment ? <b>৳ {fmt(r.netPaid)}</b> : "—"}</td>
                     <td><span className={`badge ${r.matched ? "ok" : "bad"}`}>{r.matched ? "Matched" : "Unmatched"}</span></td>
                   </tr>

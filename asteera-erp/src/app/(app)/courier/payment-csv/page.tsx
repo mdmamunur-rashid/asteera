@@ -23,7 +23,7 @@ export default async function CourierPaymentCsvPage({
       paymentMode: schema.orders.paymentMode,
       status: schema.orders.status,
       courierPaid: schema.orders.courierPaid,
-    }).from(schema.orders).orderBy(desc(schema.orders.id)).limit(1000),
+    }).from(schema.orders).orderBy(desc(schema.orders.id)), // every order can be matched
     db.select({ id: schema.cashAccounts.id, name: schema.cashAccounts.name, balance: schema.cashAccounts.balance })
       .from(schema.cashAccounts).orderBy(asc(schema.cashAccounts.name)),
     db.select().from(schema.orders).where(gt(schema.orders.courierPaid, 0)).orderBy(desc(schema.orders.id)).limit(50),
