@@ -7,6 +7,7 @@ import { requireSession } from "@/lib/auth";
 import { num, STAGE_STATUSES, str, today } from "@/lib/util";
 import { ensureWorksTable, getWorkers, getWorks, setWorker } from "@/lib/production-works";
 import { logWork } from "@/lib/production-log";
+import { requireProduction } from "@/lib/production-access";
 import { workName, workRows, type WorkRow } from "@/lib/work-rows";
 import { sql } from "drizzle-orm";
 
@@ -30,7 +31,7 @@ async function supplierName(id: number | null): Promise<string> {
 }
 
 export async function createWork(f: FormData) {
-  const session = await requireSession();
+  const session = await requireProduction("production-log");
   const type = workName(str(f, "type")).slice(0, 40), sku = str(f, "sku").slice(0, 60), qty = num(f, "qty");
   if (!type || !sku || qty <= 0) redirect("/production?error=Work%2C+SKU+and+quantity+required");
   const [item] = await db.select().from(schema.items).where(eq(schema.items.sku, sku)).limit(1);
@@ -46,7 +47,7 @@ export async function createWork(f: FormData) {
 
 /** Worker's name of one row; kept apart from the status so editing it never touches received dates or bills. */
 export async function saveWorker(f: FormData) {
-  const session = await requireSession();
+  const session = await requireProduction("production-log");
   const key = str(f, "key");
   if (/^[spw]\d+$/.test(key)) {
     const find = async () => (await rowsOf(key.startsWith("w") ? "work" : "batch", Number(key.slice(1)))).find((r) => r.key === key);
@@ -62,7 +63,7 @@ export async function saveWorker(f: FormData) {
 
 /** Status of a single work; "Done" writes the supplier's bill (amount paid preserved). */
 export async function updateWork(f: FormData) {
-  const session = await requireSession();
+  const session = await requireProduction("production-log");
   const id = Number(f.get("id")), status = str(f, "status");
   if (!STAGE_STATUSES.includes(status)) redirect("/production?error=Invalid+status");
   await ensureWorksTable();
@@ -85,7 +86,7 @@ export async function updateWork(f: FormData) {
 }
 
 export async function deleteWork(f: FormData) {
-  const session = await requireSession();
+  const session = await requireProduction("production-log");
   const id = Number(f.get("id"));
   if (id > 0) {
     await ensureWorksTable();
@@ -103,7 +104,7 @@ export async function deleteWork(f: FormData) {
 
 /** Update one stage; on "Done" the supplier ledger entry is created/updated idempotently (amount paid preserved). */
 export async function updateStage(f: FormData) {
-  const session = await requireSession();
+  const session = await requireProduction("production-log");
   const id = Number(f.get("id")), stage = str(f, "stage"), status = str(f, "status");
   if (!STAGE_STATUSES.includes(status) || !["print", "sew"].includes(stage)) redirect("/production?error=Invalid+stage+update");
 
@@ -327,7 +328,7 @@ export async function deleteFabric(f: FormData) {
 }
 
 export async function deleteBatch(f: FormData) {
-  const session = await requireSession();
+  const session = await requireProduction("production-log");
   const id = Number(f.get("id"));
   if (id > 0) {
     const gone = await rowsOf("batch", id);

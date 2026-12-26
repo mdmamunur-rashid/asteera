@@ -4,6 +4,8 @@ import { db, schema } from "@/db";
 import ChoiceInput from "@/components/ChoiceInput";
 import WorkFilters from "@/components/WorkFilters";
 import WorkTabs from "@/components/WorkTabs";
+import { canAccess } from "@/lib/auth";
+import { requireProduction } from "@/lib/production-access";
 import { getWorkers, getWorks } from "@/lib/production-works";
 import { filterRows, readFilter, workRows, workTypes, type WorkFilter, type WorkRow } from "@/lib/work-rows";
 import { fmt, STAGE_STATUSES, today } from "@/lib/util";
@@ -24,6 +26,7 @@ function StatusForm({ row, back }: { row: WorkRow; back: string }) {
 }
 
 export default async function Production({ searchParams }: { searchParams: Promise<Partial<WorkFilter> & { error?: string; ok?: string }> }) {
+  const session = await requireProduction("production-log");
   const params = await searchParams;
   const { error, ok } = params;
   const filter = readFilter(params);
@@ -49,7 +52,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
         <h2 style={{ margin: 0 }}>Production Log</h2>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Link href="/production/history" className="btn secondary">🕘 History</Link>
-          <Link href="/production/fabric-need" className="btn secondary">SKU Fabric Reference Setup →</Link>
+          {canAccess(session, "production") && <Link href="/production/fabric-need" className="btn secondary">SKU Fabric Reference Setup →</Link>}
         </div>
       </div>
       {error && <div className="err">{error}</div>}

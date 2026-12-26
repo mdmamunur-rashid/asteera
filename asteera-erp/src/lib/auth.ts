@@ -6,7 +6,7 @@ const key = () => new TextEncoder().encode(process.env.AUTH_SECRET ?? "dev-only-
 
 export const ALL_MODULES = [
   "dashboard", "inventory", "suppliers", "purchases", "sales",
-  "expenses", "production", "fabrics", "ledger", "users", "settings", "profile",
+  "expenses", "production", "production-log", "production-summary", "fabrics", "ledger", "users", "settings", "profile",
 ] as const;
 
 export const ROLE_DEFAULTS: Record<string, string[]> = {
@@ -17,13 +17,27 @@ export const ROLE_DEFAULTS: Record<string, string[]> = {
   user: ["dashboard", "expenses", "profile"],
 };
 
+/** Checkbox names on the Users page where the key alone does not say enough. */
+export const MODULE_LABELS: Record<string, string> = {
+  "production-log": "production log (can add / edit work)",
+  "production-summary": "production summary (can view)",
+};
+
+/** Saved with a user's permissions once the two production checkboxes above existed for them. */
+export const PERMS_VERSION = "perm-v2";
+
 export type Session = { uid: number; name: string; role: string; permissions: string[] };
 
 export function resolvePermissions(role: string, rawJson?: string | null): string[] {
   if (rawJson && rawJson.trim().startsWith("[")) {
     try {
       const arr = JSON.parse(rawJson);
-      if (Array.isArray(arr)) return arr.map(String);
+      if (Array.isArray(arr)) {
+        const perms = arr.map(String);
+        // Saved before log and summary had their own checkboxes: "production" meant both.
+        if (perms.includes("production") && !perms.includes(PERMS_VERSION)) perms.push("production-log", "production-summary");
+        return perms;
+      }
     } catch { /* fall through */ }
   }
   return ROLE_DEFAULTS[role.toLowerCase()] ?? ROLE_DEFAULTS.staff;
@@ -67,7 +81,9 @@ export function getDefaultLandingRoute(s: Session | null): string {
     ["inventory", "/inventory"],
     ["expenses", "/expenses"],
     ["purchases", "/purchases"],
-    ["production", "/production"],
+    ["production-log", "/production"],
+    ["production-summary", "/production/daily-sewing"],
+    ["production", "/p-demand"],
     ["suppliers", "/suppliers"],
     ["ledger", "/ledger"],
     ["users", "/users"],

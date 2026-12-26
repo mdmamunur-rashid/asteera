@@ -69,9 +69,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       label: "Material Production", mod: "production",
       children: [
         { href: "/p-demand", label: "P. Demand", mod: "p-demand" },
-        { href: "/production", label: "Production log" },
+        { href: "/production", label: "Production log", mod: "production-log" },
         { href: "/production/fabric-need", label: "SKU Fabric need" },
-        { href: "/production/daily-sewing", label: "Daily Production Summary" },
+        { href: "/production/daily-sewing", label: "Daily Production Summary", mod: "production-summary" },
         { href: "/history", label: "Edit History", mod: "history" },
       ],
     },

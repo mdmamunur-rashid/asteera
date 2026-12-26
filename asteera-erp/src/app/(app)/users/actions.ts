@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { ALL_MODULES, canAccess, requireSession, resolvePermissions } from "@/lib/auth";
+import { ALL_MODULES, PERMS_VERSION, canAccess, requireSession, resolvePermissions } from "@/lib/auth";
 import { str } from "@/lib/util";
 
 async function requireAdmin() {
@@ -24,7 +24,7 @@ export async function createUser(f: FormData) {
   const perms = f.getAll("perms").map(String).filter((p) => (ALL_MODULES as readonly string[]).includes(p));
   const pages = f.getAll("allowedPages").map((p) => String(p).trim()).filter(Boolean).map((p) => `page:${p}`);
   const viewAll = f.get("viewAllOrders") === "1" ? ["view-all-orders"] : [];
-  const finalPerms = [...(perms.length > 0 ? perms : resolvePermissions(role, null)), ...pages, ...viewAll];
+  const finalPerms = [...(perms.length > 0 ? perms : resolvePermissions(role, null)), ...pages, ...viewAll, PERMS_VERSION];
 
   try {
     await db.insert(schema.users).values({
@@ -51,7 +51,7 @@ export async function updateUserAccess(f: FormData) {
   const perms = f.getAll("perms").map(String).filter((p) => (ALL_MODULES as readonly string[]).includes(p));
   const pages = f.getAll("allowedPages").map((p) => String(p).trim()).filter(Boolean).map((p) => `page:${p}`);
   const viewAll = f.get("viewAllOrders") === "1" ? ["view-all-orders"] : [];
-  const finalPerms = [...(perms.length > 0 ? perms : resolvePermissions(role, null)), ...pages, ...viewAll];
+  const finalPerms = [...(perms.length > 0 ? perms : resolvePermissions(role, null)), ...pages, ...viewAll, PERMS_VERSION];
 
   if (!id || !name || (!email && !phone)) {
     redirect("/users?error=Name+and+at+least+email+or+phone+are+required");

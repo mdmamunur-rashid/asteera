@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { ALL_MODULES, canAccess, extractAllowedPages, requireSession, resolvePermissions } from "@/lib/auth";
+import { ALL_MODULES, MODULE_LABELS, canAccess, extractAllowedPages, requireSession, resolvePermissions } from "@/lib/auth";
 import { getBrandings } from "@/lib/settings";
 import { createUser, deleteUser, updateUserAccess } from "./actions";
 
@@ -42,7 +42,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
             <div className="toolbar" style={{ marginTop: 6 }}>
               {ALL_MODULES.map((m) => (
                 <label key={m} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  <input type="checkbox" name="perms" value={m} /> {m}
+                  <input type="checkbox" name="perms" value={m} /> {MODULE_LABELS[m] ?? m}
                 </label>
               ))}
             </div>
@@ -111,7 +111,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 12, paddingTop: 4, borderTop: "1px solid var(--line)" }}>
                   {ALL_MODULES.map((m) => (
                     <label key={m} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                      <input type="checkbox" name="perms" value={m} defaultChecked={perms.includes(m)} /> {m}
+                      <input type="checkbox" name="perms" value={m} defaultChecked={perms.includes(m)} /> {MODULE_LABELS[m] ?? m}
                     </label>
                   ))}
                 </div>

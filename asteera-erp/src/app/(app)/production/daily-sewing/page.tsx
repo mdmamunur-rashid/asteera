@@ -2,6 +2,7 @@ import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
 import WorkFilters from "@/components/WorkFilters";
 import WorkTabs from "@/components/WorkTabs";
+import { requireProduction } from "@/lib/production-access";
 import { getWorkers, getWorks } from "@/lib/production-works";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
@@ -10,6 +11,7 @@ import { filterRows, readFilter, workRows, workTypes, type WorkFilter } from "@/
 export const dynamic = "force-dynamic";
 
 export default async function DailyProductionPage({ searchParams }: { searchParams: Promise<Partial<WorkFilter>> }) {
+  await requireProduction("production-summary");
   const [params, sups, brand, works, workers, batches] = await Promise.all([
     searchParams,
     db.select().from(schema.suppliers),

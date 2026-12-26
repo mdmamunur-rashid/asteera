@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireProduction } from "@/lib/production-access";
 import { LOG_ACTIONS, searchProductionLog } from "@/lib/production-log";
 
 export const dynamic = "force-dynamic";
@@ -6,6 +7,7 @@ export const dynamic = "force-dynamic";
 const fmtTime = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Dhaka", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });
 
 export default async function ProductionHistoryPage({ searchParams }: { searchParams: Promise<{ q?: string; action?: string; from?: string; to?: string; key?: string }> }) {
+  await requireProduction("production-log");
   const { q = "", action = "", from = "", to = "", key = "" } = await searchParams;
   const rows = await searchProductionLog({ q, action, from, to, key });
   const active = Boolean(q || action || from || to || key);
