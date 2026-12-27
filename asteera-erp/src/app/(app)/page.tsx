@@ -13,6 +13,8 @@ import { fmt } from "@/lib/util";
 import { getCostMap } from "@/lib/order-costs";
 import { dayOf, type DateBasis } from "@/lib/bill-day";
 import { computeProfit } from "@/lib/profit";
+import CampaignByPage from "@/components/CampaignByPage";
+import { toneOf } from "@/lib/status-tones";
 
 export const dynamic = "force-dynamic";
 
@@ -96,26 +98,21 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const campaignRows = showCost
     ? await db.select().from(schema.campaigns).where(and(gte(schema.campaigns.date, from < `${month}-01` ? from : `${month}-01`), lte(schema.campaigns.date, monthEnd)))
     : [];
-  const adTotals = [
-    { label: period, list: campaignRows.filter((c) => c.date >= from && c.date <= reportDate) },
-    { label: month, list: campaignRows.filter((c) => c.date.startsWith(month)) },
-  ].map(({ label, list }) => ({
-    label,
-    spend: list.reduce((s, c) => s + Number(c.spend), 0),
-    orders: list.reduce((s, c) => s + Number(c.ordersCount), 0),
-    revenue: list.reduce((s, c) => s + Number(c.revenue), 0),
-  }));
-  const topCampaigns = campaignRows.filter((c) => c.date.startsWith(month)).sort((a, b) => Number(b.spend) - Number(a.spend)).slice(0, 5);
-  const roas = (revenue: number, spend: number) => (spend > 0 ? `${(revenue / spend).toFixed(2)}x` : "—");
+  const adMonth = campaignRows.filter((c) => c.date.startsWith(month));
+  const adPeriod = campaignRows.filter((c) => c.date >= from && c.date <= reportDate);
 
   const statusCount = (name: string) => Number(statusRows.find((r) => r.s === name)?.c ?? 0);
   const shortStock = stockLines.filter((l) => l.remaining < 0).length;
   const taka = (n: number) => `${n < 0 ? "−" : ""}৳ ${fmt(Math.abs(n))}`;
+  const accent = (a: string) => ({ "--a": a }) as React.CSSProperties;
+  const PAGE_COLORS = ["#4f46e5", "#db2777", "#059669", "#d97706", "#0891b2", "#7c3aed", "#dc2626", "#65a30d"];
+  // By name, so a page keeps its colour whatever its sales are.
+  const pageNames = brandRows.map((r) => r.p || "Unassigned").sort();
 
   return (
     <>
-      <div className="dash-head noprint">
-        <h2>Dashboard</h2>
+      <div className="dash-head dash-banner noprint">
+        <h2>Dashboard <small>{period} · by {basisLabel}</small></h2>
         <div className="om-switch" role="group" aria-label="Count orders by">
           {(["bill", "order"] as const).map((b) => (
             <Link key={b} href={`/?from=${from}&to=${reportDate}&by=${b}`} className={basis === b ? "on" : ""} aria-current={basis === b ? "true" : undefined}>
@@ -126,17 +123,17 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <PeriodFilter base="/" from={from} to={reportDate} extra={basis === "order" ? { by: "order" } : {}}><PrintButton /></PeriodFilter>
       </div>
 
+      {showCost && <div className="dash-kpis noprint">
+        <Kpi icon={dayProfit.net >= 0 ? "📈" : "📉"} label={`Net ${dayProfit.net >= 0 ? "profit" : "loss"} · ${period}`} value={taka(dayProfit.net)} tone={dayProfit.net >= 0 ? "good" : "bad"} hint={`Sold ${taka(dayProfit.sales)} · ${dayProfit.rows.length} order(s)`} />
+        <Kpi icon={monthProfit.net >= 0 ? "🏆" : "⚠️"} label={`Net ${monthProfit.net >= 0 ? "profit" : "loss"} · ${month}`} value={taka(monthProfit.net)} tone={monthProfit.net >= 0 ? "good" : "bad"} hint={monthProfit.missingSkus.length > 0 ? `${monthProfit.missingSkus.length} SKU(s) have no cost` : `Sold ${taka(monthProfit.sales)}`} />
+      </div>}
       <div className="dash-kpis noprint">
-        {showCost && <Kpi label={`Net ${dayProfit.net >= 0 ? "profit" : "loss"} · ${period}`} value={taka(dayProfit.net)} tone={dayProfit.net >= 0 ? "good" : "bad"} hint={`Sold ${taka(dayProfit.sales)} · ${dayProfit.rows.length} order(s)`} />}
-        {showCost && <Kpi label={`Net ${monthProfit.net >= 0 ? "profit" : "loss"} · ${month}`} value={taka(monthProfit.net)} tone={monthProfit.net >= 0 ? "good" : "bad"} hint={monthProfit.missingSkus.length > 0 ? `${monthProfit.missingSkus.length} SKU(s) have no cost` : `Sold ${taka(monthProfit.sales)}`} />}
-        <Kpi label={`Sales · ${month}`} value={taka(Number(salesRow[0].t))} hint={`${salesRow[0].c} orders`} />
-        <Kpi label="Receivable this month" value={taka(Number(salesRow[0].t) - Number(salesRow[0].paid))} />
-        <Kpi label="Expenses this month" value={taka(Number(expRow[0].t))} />
-      </div>
-      <div className="dash-kpis noprint">
-        {showCost && <Kpi label="Stock value (at cost)" value={taka(stockValue)} hint={shortStock > 0 ? `${shortStock} item(s) below zero, not counted` : undefined} />}
-        <Kpi label="Owed on purchase orders" value={taka(poOwed)} />
-        <Kpi label="Owed to production suppliers" value={taka(Number(ledgerRow[0].due))} />
+        <Kpi accent="#4f46e5" icon="🛍️" label={`Sales · ${month}`} value={taka(Number(salesRow[0].t))} hint={`${salesRow[0].c} orders`} />
+        <Kpi accent="#0891b2" icon="💰" label="Receivable this month" value={taka(Number(salesRow[0].t) - Number(salesRow[0].paid))} />
+        <Kpi accent="#d97706" icon="🧾" label="Expenses this month" value={taka(Number(expRow[0].t))} />
+        {showCost && <Kpi accent="#7c3aed" icon="📦" label="Stock value (at cost)" value={taka(stockValue)} hint={shortStock > 0 ? `${shortStock} item(s) below zero, not counted` : undefined} />}
+        <Kpi accent="#db2777" icon="🚚" label="Owed on purchase orders" value={taka(poOwed)} />
+        <Kpi accent="#dc2626" icon="🪡" label="Owed to production suppliers" value={taka(Number(ledgerRow[0].due))} />
       </div>
 
       <Attention items={[
@@ -149,57 +146,42 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       ]} />
 
       <div className="dash-cols noprint">
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>Order value, last 14 days</h3>
+        <div className="card dash-sec" style={accent("#4f46e5")}>
+          <h3>📊 Order value, last 14 days</h3>
           <SalesTrend days={trend} />
         </div>
-        {showCost && <div className="card">
-          <h3 style={{ marginTop: 0 }}>Profit calculation · {period} · by {basisLabel}</h3>
-          <ProfitBreakdown p={dayProfit} />
-        </div>}
-        {showCost && <div className="card">
-          <h3 style={{ marginTop: 0 }}>Profit calculation · {month} · by {basisLabel}</h3>
-          <ProfitBreakdown p={monthProfit} />
-        </div>}
+        <div className="card dash-sec" style={accent("#0891b2")}>
+          <h3>🚦 Orders by status</h3>
+          <BarList empty="No orders yet." rows={[...statusRows].sort((x, y) => Number(y.c) - Number(x.c)).map((r) => ({ label: r.s || "Website Pending", value: Number(r.c), text: String(r.c), color: toneOf(r.s)[0], href: r.s ? `/sales?status=${encodeURIComponent(r.s)}` : undefined }))} />
+        </div>
       </div>
 
-      {showCost && <div className="card noprint" style={{ overflowX: "auto" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-          <h3 style={{ marginTop: 0 }}>Facebook campaigns</h3>
-          <Link href="/campaigns">Manage campaigns →</Link>
+      {showCost && <div className="dash-cols noprint">
+        <div className="card dash-sec" style={accent("#059669")}>
+          <h3>🧮 Profit calculation · {period}</h3>
+          <ProfitBreakdown p={dayProfit} />
         </div>
-        <table>
-          <thead><tr><th>Period</th><th>Ad spend</th><th>Orders</th><th>Revenue</th><th>ROAS</th><th>Cost per order</th></tr></thead>
-          <tbody>{adTotals.map((t) => (
-            <tr key={t.label}><td><b>{t.label}</b></td><td>{taka(t.spend)}</td><td>{t.orders}</td><td>{taka(t.revenue)}</td><td><b>{roas(t.revenue, t.spend)}</b></td><td>{t.orders > 0 ? taka(Math.round(t.spend / t.orders)) : "—"}</td></tr>
-          ))}</tbody>
-        </table>
-        {topCampaigns.length > 0 ? (
-          <>
-            <h4 style={{ margin: "12px 0 4px" }}>Biggest spend in {month}</h4>
-            <table>
-              <thead><tr><th>Campaign</th><th>Page</th><th>Ad spend</th><th>Orders</th><th>Revenue</th><th>ROAS</th></tr></thead>
-              <tbody>{topCampaigns.map((c) => (
-                <tr key={c.id}><td>{c.name}</td><td>{c.brand || "—"}</td><td>{taka(Number(c.spend))}</td><td>{c.ordersCount}</td><td>{taka(Number(c.revenue))}</td><td><b>{roas(Number(c.revenue), Number(c.spend))}</b></td></tr>
-              ))}</tbody>
-            </table>
-          </>
-        ) : <p style={{ color: "var(--muted)" }}>No campaigns entered for {month}.</p>}
+        <div className="card dash-sec" style={accent("#0d9488")}>
+          <h3>🗓️ Profit calculation · {month}</h3>
+          <ProfitBreakdown p={monthProfit} />
+        </div>
       </div>}
 
-      <div className="noprint">
-        <PathaoBreakdown day={pathaoPeriod} month={pathaoMonth} dayLabel={period} monthLabel={month} costs={costs} />
+      <div className="dash-cols noprint">
+        {showCost && <div className="card dash-sec" style={accent("#db2777")}>
+          <h3>📣 Facebook campaigns by page · {month} <Link href="/campaigns">Manage →</Link></h3>
+          {adMonth.length > 0 || adPeriod.length > 0
+            ? <CampaignByPage rows={adMonth} period={{ label: from === reportDate ? from.slice(5) : "period", rows: adPeriod }} />
+            : <p style={{ color: "var(--muted)" }}>No campaigns entered for {month}.</p>}
+        </div>}
+        <div className="card dash-sec" style={accent("#7c3aed")}>
+          <h3>🏷️ Sales by page · {month}</h3>
+          <BarList empty="No orders this month." rows={[...brandRows].sort((x, y) => Number(y.t) - Number(x.t)).map((r) => ({ label: r.p || "Unassigned", value: Number(r.t), text: `${taka(Number(r.t))} · ${r.c}`, color: PAGE_COLORS[pageNames.indexOf(r.p || "Unassigned") % PAGE_COLORS.length] }))} />
+        </div>
       </div>
 
-      <div className="dash-cols noprint">
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>Orders by status</h3>
-          <BarList empty="No orders yet." rows={[...statusRows].sort((x, y) => Number(y.c) - Number(x.c)).map((r) => ({ label: r.s || "Website Pending", value: Number(r.c), text: String(r.c), href: r.s ? `/sales?status=${encodeURIComponent(r.s)}` : undefined }))} />
-        </div>
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>Sales by page · {month}</h3>
-          <BarList empty="No orders this month." rows={[...brandRows].sort((x, y) => Number(y.t) - Number(x.t)).map((r) => ({ label: r.p || "Unassigned", value: Number(r.t), text: `${taka(Number(r.t))} · ${r.c}` }))} />
-        </div>
+      <div className="noprint dash-wrap" style={accent("#d97706")}>
+        <PathaoBreakdown day={pathaoPeriod} month={pathaoMonth} dayLabel={period} monthLabel={month} costs={costs} />
       </div>
 
       {/* Daily order-by-order Profit / Loss (printable) */}
@@ -242,10 +224,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         {dayProfit.rows.length === 0 && <p style={{ color: "var(--muted)" }}>No orders in {period}. Pick another date above.</p>}
       </div>}
 
-      {showCost && <StockBreakdown lines={stockLines} />}
+      {showCost && <div className="dash-wrap" style={accent("#7c3aed")}><StockBreakdown lines={stockLines} /></div>}
 
-      <div className="card noprint">
-        <h3>Reorder needed ({low.length})</h3>
+      <div className="card noprint dash-sec" style={accent("#dc2626")}>
+        <h3>🔁 Reorder needed ({low.length})</h3>
         <table><thead><tr><th>SKU</th><th>Name</th><th>Size</th><th>Remaining</th><th>Level</th></tr></thead>
           <tbody>{low.slice(0, 20).map((i) => (
             <tr key={i.id}><td>{i.sku}</td><td>{i.name}</td><td>{i.size}</td><td>{fmt(stock.get(i.id)?.remaining ?? 0)}</td><td>{i.reorderLevel}</td></tr>

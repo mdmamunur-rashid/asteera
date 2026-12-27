@@ -1134,3 +1134,35 @@ table input, table select {
   .om-list .om-final .check { flex: none; }
   .om-list .om-card.editing .om-final { justify-content: flex-start; }
 }
+
+/* ---- Dashboard colours: each block has its own, so they are told apart at a glance ---- */
+.dash-banner { background: linear-gradient(120deg, #0f4c46, #12766b 55%, #4f46e5); color: #fff; border-radius: var(--radius-lg); padding: 14px 18px; box-shadow: var(--shadow-md); }
+.dash-banner h2 { color: #fff; }
+.dash-banner h2 small { display: block; font-size: 12px; font-weight: 600; opacity: .85; font-family: inherit; }
+.dash-banner label, .dash-banner label span { color: #fff; }
+.dash-kpi { --a: var(--teal); position: relative; border: 1px solid color-mix(in srgb, var(--a) 25%, #fff); border-top: 4px solid var(--a); background: linear-gradient(160deg, color-mix(in srgb, var(--a) 11%, #fff), #fff 75%); transition: transform .15s, box-shadow .15s; }
+.dash-kpi:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.dash-kpi b { color: color-mix(in srgb, var(--a) 80%, #000); }
+.dash-kpi i { position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; font-style: normal; font-size: 16px; background: color-mix(in srgb, var(--a) 16%, #fff); }
+.dash-kpi .dash-kpi-label, .dash-kpi b { padding-right: 36px; }
+.dash-kpi.hero { border: 0; color: #fff; padding: 16px 18px; }
+.dash-kpi.hero.good { background: linear-gradient(120deg, #047857, #10b981); }
+.dash-kpi.hero.bad { background: linear-gradient(120deg, #991b1b, #ef4444); }
+.dash-kpi.hero b { color: #fff; font-size: 30px; }
+.dash-kpi.hero small, .dash-kpi.hero .dash-kpi-label { color: rgba(255, 255, 255, .9); }
+.dash-kpi.hero i { background: rgba(255, 255, 255, .22); }
+.card.dash-sec, .dash-wrap > .card { border-top: 4px solid var(--a); box-shadow: var(--shadow-sm); }
+.card.dash-sec > h3, .dash-wrap > .card > h3 { margin: -12px -15px 12px; padding: 9px 15px; font-size: 14px; color: color-mix(in srgb, var(--a) 75%, #000) !important; background: linear-gradient(90deg, color-mix(in srgb, var(--a) 14%, #fff), #fff); border-bottom: 1px solid color-mix(in srgb, var(--a) 22%, #fff); }
+.card.dash-sec > h3 a { float: right; font-size: 12px; font-weight: 600; }
+.dash-col-bar { background: linear-gradient(180deg, #6366f1, #4338ca); }
+.dash-col:hover .dash-col-bar { background: #db2777; }
+.camp-table td, .camp-table th { padding: 5px 8px; }
+.camp-total td { font-weight: 700; background: #f1f5f9; }
+@media (max-width: 640px) { .card.dash-sec > h3, .dash-wrap > .card > h3 { margin: -10px -10px 10px; padding: 8px 10px; } .dash-kpi.hero b { font-size: 24px; } .dash-kpi i { display: none; } .dash-kpi .dash-kpi-label, .dash-kpi b { padding-right: 0; } }
+
+.om-filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.om-filterbar select, .om-filterbar input { width: auto; max-width: 220px; margin: 0; padding: 5px 10px; font-size: 12.5px; border-radius: 999px; }
+.om-filterbar select { padding-right: 28px; }
+.om-filterbar .btn { padding: 5px 12px; font-size: 12.5px; }
+.om-pill { border: 1px solid #c7d2fe; background: #eef2ff; color: #3730a3; border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.om-pill.clear { background: #fff; border-color: var(--line-strong); color: var(--muted); }

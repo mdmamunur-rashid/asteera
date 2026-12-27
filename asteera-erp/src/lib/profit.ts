@@ -29,7 +29,7 @@ async function unitCosts(): Promise<Map<string, number>> {
 }
 
 /** "A, B" with quantity "2, 1" (or one total) -> [[A,2],[B,1]] */
-function skuQtys(skuText: string, qtyText: string): [string, number][] {
+export function skuQtys(skuText: string, qtyText: string): [string, number][] {
   const skus = skuText.split(/[,/]+/).map((s) => s.trim()).filter(Boolean);
   const qtys = (qtyText || "1").split(/[,/]+/).map((q) => Math.max(0, Number(q.trim()) || 1));
   return skus.map((sku, i) => [sku, skus.length === 1 ? qtys[0] || 1 : qtys.length === skus.length ? qtys[i] : qtys[0] % skus.length === 0 ? qtys[0] / skus.length : 1]);

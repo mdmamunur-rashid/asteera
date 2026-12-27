@@ -57,6 +57,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
         </form>
       </details>
       <div className="tabs">
+        <Link href="/inventory/fabric" className="tab">🧵 Fabric calculation</Link>
         <Link href={`/inventory${q ? `?q=${encodeURIComponent(q)}` : ""}`} className={`tab ${view !== "returned" ? "active" : ""}`}>All items ({items.length})</Link>
         <Link href={`/inventory?view=returned${q ? `&q=${encodeURIComponent(q)}` : ""}`} className={`tab ${view === "returned" ? "active" : ""}`}>Returned items ({returnedBySku.size})</Link>
       </div>

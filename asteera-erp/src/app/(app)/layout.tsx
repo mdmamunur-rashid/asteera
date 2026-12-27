@@ -27,6 +27,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       label: "Product", mod: "inventory",
       children: [
         { href: "/inventory", label: "Inventory" },
+        { href: "/inventory/fabric", label: "Fabric calculation" },
         { href: "/suppliers", label: "Suppliers", mod: "suppliers" },
       ],
     },
@@ -96,6 +97,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       label: "Stock", mod: "stock",
       children: [
         { href: "/fabric-stock", label: "Fabric Stock" },
+        { href: "/inventory/fabric", label: "Fabric calculation" },
         { href: "/inventory", label: "Product Stock" },
       ],
     },

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { and, desc, eq, gte, ilike, lte, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { fmt, today } from "@/lib/util";
+import CampaignByPage from "@/components/CampaignByPage";
 import { createCampaign, deleteCampaign, updateCampaign } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -26,8 +27,6 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
     db.selectDistinct({ brand: schema.campaigns.brand }).from(schema.campaigns),
   ]);
   const brands = brandRows.map((b) => b.brand).filter(Boolean).sort();
-  const totalSpend = rows.reduce((s, r) => s + r.spend, 0);
-  const totalRev = rows.reduce((s, r) => s + r.revenue, 0);
 
   return (
     <>
@@ -47,10 +46,9 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
         {filtered && <Link href="/campaigns" className="btn danger">Reset</Link>}
       </form>
 
-      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
-        <div className="stat c-rose"><b>৳ {fmt(totalSpend)}</b><span>{filtered ? "Ad Spend (filtered)" : "Total Ad Spend"}</span></div>
-        <div className="stat c-green"><b>৳ {fmt(totalRev)}</b><span>{filtered ? "Revenue (filtered)" : "Total Revenue"}</span></div>
-        <div className="stat c-amber"><b>{totalSpend > 0 ? (totalRev / totalSpend).toFixed(2) : "0.00"}x</b><span>{filtered ? "ROAS (filtered)" : "Overall ROAS"}</span></div>
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>By page{filtered ? " (filtered)" : ""}</h3>
+        <CampaignByPage rows={rows} pageHref={(page) => `/campaigns?${new URLSearchParams({ ...(from && { from }), ...(to && { to }), ...(q && { q }), brand: page })}`} />
       </div>
 
       <details className="card">

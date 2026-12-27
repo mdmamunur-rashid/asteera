@@ -4,28 +4,13 @@ import type { OrderSheetRow } from "@/components/OrderSheetClient";
 import type { DupColor } from "@/components/CustomerHistoryModal";
 import type { CellMeta, MetaMap } from "@/lib/order-cell-meta";
 import { ORDER_STATUSES } from "@/lib/util";
+import { TONES, toneOf } from "@/lib/status-tones";
+import RowFilterBar from "@/components/RowFilterBar";
+import { applyRowFilters, type RowFilter } from "@/lib/row-filters";
 
 /** Cards and Rows views of the order sheet: the same orders and auto-save, colour-coded, with action buttons. */
 
 const PAGE = 60;
-
-const TONES: Record<string, [string, string]> = {
-  // status: [accent, soft background]
-  "New": ["#2563eb", "#eff6ff"],
-  "Confirmed": ["#4f46e5", "#eef2ff"],
-  "Ready to Bill": ["#7c3aed", "#f5f3ff"],
-  "Billed": ["#c026d3", "#fdf4ff"],
-  "In Courier": ["#d97706", "#fffbeb"],
-  "Delivered": ["#059669", "#ecfdf5"],
-  "Partial Delivery": ["#65a30d", "#f7fee7"],
-  "Returned": ["#dc2626", "#fef2f2"],
-  "Exchange": ["#db2777", "#fdf2f8"],
-  "Exchange Resolved": ["#0d9488", "#f0fdfa"],
-  "Hold": ["#a16207", "#fefce8"],
-  "Cancelled": ["#64748b", "#f1f5f9"],
-};
-// Courier stage statuses mirrored from Pathao share one tone.
-const toneOf = (s: string): [string, string] => TONES[s || "New"] ?? ["#0891b2", "#ecfeff"];
 
 /** First phone number in the cell as 8801XXXXXXXXX, or "" when there is none. */
 function intlPhone(phone: string): string {
@@ -189,13 +174,22 @@ export default function OrderSheetModern({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const more = useRef<HTMLDivElement>(null);
 
+  // Filters built by the user, remembered per browser.
+  const [filters, setFilters] = useState<RowFilter[]>([]);
+  useEffect(() => { try { const v = JSON.parse(localStorage.getItem("sheetRowFilters") ?? "[]"); if (Array.isArray(v)) setFilters(v); } catch { /* none */ } }, []);
+  const pickFilters = (next: RowFilter[]) => {
+    setFilters(next);
+    try { localStorage.setItem("sheetRowFilters", JSON.stringify(next)); } catch { /* not remembered */ }
+  };
+
   const searched = useMemo(() => {
     const text = q.trim().toLowerCase();
-    if (!text) return rows;
-    return rows.filter((r) =>
+    const kept = applyRowFilters(rows, filters);
+    if (!text) return kept;
+    return kept.filter((r) =>
       [r.queryNo, r.invoiceNo, r.websiteOrderNo, r.customerName, r.phone, r.address, r.district, r.productNameList, r.productSku, r.trackingNo, r.note, r.pageName]
         .some((v) => String(v ?? "").toLowerCase().includes(text)));
-  }, [rows, q]);
+  }, [rows, q, filters]);
 
   const flagged = searched.filter(matchesFlag);
   const counts = (() => {
@@ -211,7 +205,7 @@ export default function OrderSheetModern({
   const shown = list.slice(0, limit);
   const codTotal = list.reduce((s, r) => s + (Number(r.cod) || 0), 0);
 
-  useEffect(() => { setLimit(PAGE); }, [q, status, flag]);
+  useEffect(() => { setLimit(PAGE); }, [q, status, flag, filters]);
 
   // Draws more cards as the bottom comes into view.
   useEffect(() => {
@@ -273,6 +267,8 @@ export default function OrderSheetModern({
           </div>
         )}
       </div>
+
+      <RowFilterBar rows={rows} filters={filters} onChange={pickFilters} />
 
       <div className="om-filters">
       <div className="om-flags">

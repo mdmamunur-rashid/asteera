@@ -3,11 +3,13 @@ import { fmt } from "@/lib/util";
 
 const taka = (n: number) => `${n < 0 ? "−" : ""}৳ ${fmt(Math.abs(n))}`;
 
-export function Kpi({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "bad" | "good" }) {
+/** `accent` colours the card by what it is about; a `tone` fills it green or red (profit or loss). */
+export function Kpi({ label, value, hint, tone, accent, icon }: { label: string; value: string; hint?: string; tone?: "bad" | "good"; accent?: string; icon?: string }) {
   return (
-    <div className="dash-kpi">
+    <div className={`dash-kpi ${tone ? `hero ${tone}` : ""}`} style={accent ? ({ "--a": accent } as React.CSSProperties) : undefined}>
+      {icon && <i aria-hidden="true">{icon}</i>}
       <span className="dash-kpi-label">{label}</span>
-      <b className={tone ? `dash-${tone}` : undefined}>{value}</b>
+      <b>{value}</b>
       {hint && <small>{hint}</small>}
     </div>
   );
@@ -52,7 +54,7 @@ export function SalesTrend({ days }: { days: { date: string; total: number; orde
   );
 }
 
-export function BarList({ rows, empty }: { rows: { label: string; value: number; text: string; href?: string }[]; empty: string }) {
+export function BarList({ rows, empty }: { rows: { label: string; value: number; text: string; href?: string; color?: string }[]; empty: string }) {
   if (rows.length === 0) return <p style={{ color: "var(--muted)" }}>{empty}</p>;
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
@@ -60,7 +62,7 @@ export function BarList({ rows, empty }: { rows: { label: string; value: number;
       {rows.map((r) => (
         <div key={r.label} className="dash-bar-row" title={`${r.label}: ${r.text}`}>
           {r.href ? <Link href={r.href}>{r.label}</Link> : <span>{r.label}</span>}
-          <span className="dash-track"><span style={{ width: `${(Math.max(0, r.value) / max) * 100}%` }} /></span>
+          <span className="dash-track"><span style={{ width: `${(Math.max(0, r.value) / max) * 100}%`, ...(r.color && { background: r.color }) }} /></span>
           <b>{r.text}</b>
         </div>
       ))}
