@@ -30,3 +30,22 @@ export async function deleteCampaign(f: FormData) {
   revalidatePath("/campaigns");
   redirect("/campaigns");
 }
+
+export async function updateCampaign(f: FormData) {
+  await requireSession();
+  const id = Number(f.get("id"));
+  const name = str(f, "name");
+  if (!(id > 0) || !name) redirect(`/campaigns?edit=${id}&error=Campaign+name+required`);
+  await db.update(schema.campaigns).set({
+    date: str(f, "date") || today(),
+    name,
+    brand: str(f, "brand"),
+    spend: num(f, "spend"),
+    ordersCount: Math.round(num(f, "ordersCount")),
+    revenue: num(f, "revenue"),
+    notes: str(f, "notes"),
+  }).where(eq(schema.campaigns.id, id));
+  revalidatePath("/campaigns");
+  revalidatePath("/");
+  redirect("/campaigns?ok=Campaign+updated");
+}

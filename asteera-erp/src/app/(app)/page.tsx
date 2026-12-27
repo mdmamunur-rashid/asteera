@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import PrintButton from "@/components/PrintButton";
 import PeriodFilter from "@/components/PeriodFilter";
@@ -92,6 +92,22 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const trendMap = new Map(trendRows.map((r) => [String(r.date), r]));
   const trend = trendDates.map((date) => ({ date, total: Number(trendMap.get(date)?.total ?? 0), orders: Number(trendMap.get(date)?.orders ?? 0) }));
 
+  // Facebook campaigns entered for the selected period and month (their own entry date).
+  const campaignRows = showCost
+    ? await db.select().from(schema.campaigns).where(and(gte(schema.campaigns.date, from < `${month}-01` ? from : `${month}-01`), lte(schema.campaigns.date, monthEnd)))
+    : [];
+  const adTotals = [
+    { label: period, list: campaignRows.filter((c) => c.date >= from && c.date <= reportDate) },
+    { label: month, list: campaignRows.filter((c) => c.date.startsWith(month)) },
+  ].map(({ label, list }) => ({
+    label,
+    spend: list.reduce((s, c) => s + Number(c.spend), 0),
+    orders: list.reduce((s, c) => s + Number(c.ordersCount), 0),
+    revenue: list.reduce((s, c) => s + Number(c.revenue), 0),
+  }));
+  const topCampaigns = campaignRows.filter((c) => c.date.startsWith(month)).sort((a, b) => Number(b.spend) - Number(a.spend)).slice(0, 5);
+  const roas = (revenue: number, spend: number) => (spend > 0 ? `${(revenue / spend).toFixed(2)}x` : "—");
+
   const statusCount = (name: string) => Number(statusRows.find((r) => r.s === name)?.c ?? 0);
   const shortStock = stockLines.filter((l) => l.remaining < 0).length;
   const taka = (n: number) => `${n < 0 ? "−" : ""}৳ ${fmt(Math.abs(n))}`;
@@ -146,6 +162,30 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <ProfitBreakdown p={monthProfit} />
         </div>}
       </div>
+
+      {showCost && <div className="card noprint" style={{ overflowX: "auto" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <h3 style={{ marginTop: 0 }}>Facebook campaigns</h3>
+          <Link href="/campaigns">Manage campaigns →</Link>
+        </div>
+        <table>
+          <thead><tr><th>Period</th><th>Ad spend</th><th>Orders</th><th>Revenue</th><th>ROAS</th><th>Cost per order</th></tr></thead>
+          <tbody>{adTotals.map((t) => (
+            <tr key={t.label}><td><b>{t.label}</b></td><td>{taka(t.spend)}</td><td>{t.orders}</td><td>{taka(t.revenue)}</td><td><b>{roas(t.revenue, t.spend)}</b></td><td>{t.orders > 0 ? taka(Math.round(t.spend / t.orders)) : "—"}</td></tr>
+          ))}</tbody>
+        </table>
+        {topCampaigns.length > 0 ? (
+          <>
+            <h4 style={{ margin: "12px 0 4px" }}>Biggest spend in {month}</h4>
+            <table>
+              <thead><tr><th>Campaign</th><th>Page</th><th>Ad spend</th><th>Orders</th><th>Revenue</th><th>ROAS</th></tr></thead>
+              <tbody>{topCampaigns.map((c) => (
+                <tr key={c.id}><td>{c.name}</td><td>{c.brand || "—"}</td><td>{taka(Number(c.spend))}</td><td>{c.ordersCount}</td><td>{taka(Number(c.revenue))}</td><td><b>{roas(Number(c.revenue), Number(c.spend))}</b></td></tr>
+              ))}</tbody>
+            </table>
+          </>
+        ) : <p style={{ color: "var(--muted)" }}>No campaigns entered for {month}.</p>}
+      </div>}
 
       <div className="noprint">
         <PathaoBreakdown day={pathaoPeriod} month={pathaoMonth} dayLabel={period} monthLabel={month} costs={costs} />
