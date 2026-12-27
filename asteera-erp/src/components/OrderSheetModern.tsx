@@ -60,21 +60,32 @@ const FIELDS: { key: keyof OrderSheetRow; label: string; number?: boolean; wide?
 
 type Change = { key: keyof OrderSheetRow; value: string | number };
 
-/** Edit mode of one card. Only the fields actually typed in are saved. */
-function EditForm({ r, onSave, onCancel }: { r: OrderSheetRow; onSave: (changes: Change[]) => void; onCancel: () => void }) {
+/**
+ * Edit mode of one card. Only the fields actually typed in are saved: with Save for a single card,
+ * or field by field as each is left when `live` (Edit all).
+ */
+function EditForm({ r, live, onSave, onCancel }: { r: OrderSheetRow; live: boolean; onSave: (changes: Change[]) => void; onCancel: () => void }) {
   const [draft, setDraft] = useState<Partial<Record<string, string>>>({});
+  const toChange = (f: (typeof FIELDS)[number], v: string | undefined): Change | null =>
+    v === undefined || v === String(r[f.key] ?? "") ? null : { key: f.key, value: f.number ? Number(v.replace(/,/g, "")) || 0 : v };
+  const drop = (k: string) => setDraft((d) => { const next = { ...d }; delete next[k]; return next; });
+  const commit = (f: (typeof FIELDS)[number], v: string | undefined) => {
+    const change = toChange(f, v);
+    if (change) onSave([change]);
+    drop(String(f.key));
+  };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const changes: Change[] = [];
     for (const f of FIELDS) {
-      const v = draft[String(f.key)];
-      if (v === undefined || v === String(r[f.key] ?? "")) continue;
-      changes.push({ key: f.key, value: f.number ? Number(v.replace(/,/g, "")) || 0 : v });
+      const change = toChange(f, draft[String(f.key)]);
+      if (change) changes.push(change);
     }
-    onSave(changes);
+    if (live) { if (changes.length > 0) onSave(changes); setDraft({}); }
+    else onSave(changes);
   };
   return (
-    <form className="om-form" onSubmit={submit} onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }}>
+    <form className="om-form" onSubmit={submit} onKeyDown={(e) => { if (e.key !== "Escape") return; if (live) setDraft({}); else onCancel(); }}>
       {FIELDS.map((f) => {
         const k = String(f.key);
         const value = draft[k] ?? String(r[f.key] ?? "");
@@ -83,19 +94,29 @@ function EditForm({ r, onSave, onCancel }: { r: OrderSheetRow; onSave: (changes:
           <label key={k} className={f.wide ? "wide" : undefined}>
             <span>{f.label}</span>
             {f.options ? (
-              <select value={value} onChange={(e) => change(e.target.value)}>
+              <select value={value} onChange={(e) => (live ? commit(f, e.target.value) : change(e.target.value))}>
                 {(f.options.includes(value) ? f.options : [value, ...f.options]).map((o) => <option key={o} value={o}>{o || "—"}</option>)}
               </select>
             ) : (
-              <input value={value} inputMode={f.number ? "decimal" : undefined} onChange={(e) => change(e.target.value)} />
+              <input
+                value={value}
+                inputMode={f.number ? "decimal" : undefined}
+                onChange={(e) => change(e.target.value)}
+                onBlur={live ? () => commit(f, draft[k]) : undefined}
+                onKeyDown={live ? (e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } } : undefined}
+              />
             )}
           </label>
         );
       })}
-      <div className="om-form-actions wide">
-        <button type="submit" className="btn">Save</button>
-        <button type="button" className="btn secondary" onClick={onCancel}>Cancel</button>
-      </div>
+      {live ? (
+        <div className="om-form-actions wide"><small>COD <b>{money(r.cod)}</b> · saves when you leave a field</small></div>
+      ) : (
+        <div className="om-form-actions wide">
+          <button type="submit" className="btn">Save</button>
+          <button type="button" className="btn secondary" onClick={onCancel}>Cancel</button>
+        </div>
+      )}
     </form>
   );
 }
@@ -143,6 +164,7 @@ export default function OrderSheetModern({
   const [map, setMap] = useState<MapAt | null>(null);
   const [copied, setCopied] = useState(0);
   const [editIds, setEditIds] = useState<number[]>([]);
+  const [editAll, setEditAll] = useState(false);
   // Opens on what is still left to check; another choice is remembered per browser.
   const [flag, setFlag] = useState<"todo" | "done" | "all">("todo");
   useEffect(() => { try { const v = localStorage.getItem("sheetCheckFilter"); if (v === "done" || v === "all") setFlag(v); } catch { /* unchecked only */ } }, []);
@@ -223,6 +245,13 @@ export default function OrderSheetModern({
       <div className="om-top">
         <input className="om-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔎 Search name, phone, address, invoice, product…" />
         <div className="om-total"><b>{list.length}</b> orders · COD <b>{money(codTotal)}</b></div>
+        <button
+          type="button"
+          className={`btn ${editAll ? "" : "secondary"}`}
+          aria-pressed={editAll}
+          title="Open every unchecked order for typing"
+          onClick={() => { setEditAll((v) => !v); setEditIds([]); }}
+        >{editAll ? "✓ Done editing" : "✏️ Edit all"}</button>
       </div>
 
       <div className="om-chips">
@@ -253,7 +282,8 @@ export default function OrderSheetModern({
           const dup = dupCounts.get(p10) ?? 0;
           const color = dupColors.get(p10);
           const done = checkedOf(r.id);
-          const editing = !done && editIds.includes(r.id);
+          const single = !done && !editAll && editIds.includes(r.id);
+          const editing = !done && (editAll || single);
           const stopEdit = () => setEditIds((ids) => ids.filter((x) => x !== r.id));
           const statusOptions = ORDER_STATUSES.includes(r.status) ? ORDER_STATUSES : [r.status, ...ORDER_STATUSES].filter(Boolean);
           return (
@@ -269,7 +299,7 @@ export default function OrderSheetModern({
               </header>
               <div className="om-meta">{[r.date, r.pageName, r.initiateBy].filter(Boolean).join(" · ")}</div>
 
-              {editing && <EditForm r={r} onCancel={stopEdit} onSave={(changes) => { onSaveFields(r.id, changes); stopEdit(); }} />}
+              {editing && <EditForm key={editAll ? "all" : "one"} r={r} live={editAll} onCancel={stopEdit} onSave={(changes) => { onSaveFields(r.id, changes); stopEdit(); }} />}
 
               {!editing && (
               <>
@@ -342,8 +372,8 @@ export default function OrderSheetModern({
                   </>
                 ) : (
                   <>
-                    <button type="button" className="edit" onClick={() => (editing ? stopEdit() : setEditIds((ids) => [...ids, r.id]))}>{editing ? "✕ Close" : "✏️ Edit"}</button>
-                    <button type="button" className="check" disabled={editing} onClick={() => onCheck(r.id, true)}>✔ Mark checked</button>
+                    {!editAll && <button type="button" className="edit" onClick={() => (single ? stopEdit() : setEditIds((ids) => [...ids, r.id]))}>{single ? "✕ Close" : "✏️ Edit"}</button>}
+                    <button type="button" className="check" disabled={single} onClick={() => onCheck(r.id, true)}>✔ Mark checked</button>
                   </>
                 )}
               </div>
