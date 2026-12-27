@@ -1,15 +1,31 @@
 import Link from "next/link";
-import { desc } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, lte, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { fmt, today } from "@/lib/util";
 import { createCampaign, deleteCampaign, updateCampaign } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-export default async function CampaignsPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string; edit?: string }> }) {
-  const { error, ok, edit } = await searchParams;
+export default async function CampaignsPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string; edit?: string; from?: string; to?: string; brand?: string; q?: string }> }) {
+  const params = await searchParams;
+  const { error, ok, edit } = params;
   const editId = Number(edit) || 0;
-  const rows = await db.select().from(schema.campaigns).orderBy(desc(schema.campaigns.date), desc(schema.campaigns.id)).limit(200);
+  const isDate = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+  const from = isDate(params.from), to = isDate(params.to), brand = params.brand ?? "", q = (params.q ?? "").trim();
+  const filtered = Boolean(from || to || brand || q);
+  // Kept in the address while editing, so saving returns to the same filtered list.
+  const query = new URLSearchParams(Object.entries({ from, to, brand, q }).filter(([, v]) => v)).toString();
+  const listHref = query ? `/campaigns?${query}` : "/campaigns";
+  const where: SQL[] = [];
+  if (from) where.push(gte(schema.campaigns.date, from));
+  if (to) where.push(lte(schema.campaigns.date, to));
+  if (brand) where.push(eq(schema.campaigns.brand, brand));
+  if (q) where.push(ilike(schema.campaigns.name, `%${q}%`));
+  const [rows, brandRows] = await Promise.all([
+    db.select().from(schema.campaigns).where(where.length ? and(...where) : undefined).orderBy(desc(schema.campaigns.date), desc(schema.campaigns.id)).limit(500),
+    db.selectDistinct({ brand: schema.campaigns.brand }).from(schema.campaigns),
+  ]);
+  const brands = brandRows.map((b) => b.brand).filter(Boolean).sort();
   const totalSpend = rows.reduce((s, r) => s + r.spend, 0);
   const totalRev = rows.reduce((s, r) => s + r.revenue, 0);
 
@@ -19,10 +35,22 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
       {error && <div className="err">{error}</div>}
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
 
+      <form className="toolbar" action="/campaigns">
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>From <input type="date" name="from" defaultValue={from} key={`f${from}`} /></label>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>To <input type="date" name="to" defaultValue={to} key={`t${to}`} /></label>
+        <select name="brand" defaultValue={brand} key={`b${brand}`} aria-label="Brand / page">
+          <option value="">All pages</option>
+          {brands.map((b) => <option key={b} value={b}>{b}</option>)}
+        </select>
+        <input name="q" placeholder="Search campaign name..." defaultValue={q} key={`q${q}`} />
+        <button className="btn secondary">Filter</button>
+        {filtered && <Link href="/campaigns" className="btn danger">Reset</Link>}
+      </form>
+
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
-        <div className="stat c-rose"><b>৳ {fmt(totalSpend)}</b><span>Total Ad Spend</span></div>
-        <div className="stat c-green"><b>৳ {fmt(totalRev)}</b><span>Total Revenue</span></div>
-        <div className="stat c-amber"><b>{totalSpend > 0 ? (totalRev / totalSpend).toFixed(2) : "0.00"}x</b><span>Overall ROAS</span></div>
+        <div className="stat c-rose"><b>৳ {fmt(totalSpend)}</b><span>{filtered ? "Ad Spend (filtered)" : "Total Ad Spend"}</span></div>
+        <div className="stat c-green"><b>৳ {fmt(totalRev)}</b><span>{filtered ? "Revenue (filtered)" : "Total Revenue"}</span></div>
+        <div className="stat c-amber"><b>{totalSpend > 0 ? (totalRev / totalSpend).toFixed(2) : "0.00"}x</b><span>{filtered ? "ROAS (filtered)" : "Overall ROAS"}</span></div>
       </div>
 
       <details className="card">
@@ -58,8 +86,9 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
                 <td>
                   <form id="campaign-edit" action={updateCampaign} style={{ display: "inline-flex", gap: 6, alignItems: "center", margin: 0 }}>
                     <input type="hidden" name="id" value={c.id} />
+                    <input type="hidden" name="returnTo" value={listHref} />
                     <button className="btn">Save</button>
-                    <Link href="/campaigns">Cancel</Link>
+                    <Link href={listHref} scroll={false}>Cancel</Link>
                   </form>
                 </td>
               </tr>
@@ -70,7 +99,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
                 <td><b>{c.spend > 0 ? `${(c.revenue / c.spend).toFixed(2)}x` : "—"}</b></td>
                 <td>
                   <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                    <Link href={`/campaigns?edit=${c.id}`} scroll={false}>✏️ Edit</Link>
+                    <Link href={`/campaigns?${query ? `${query}&` : ""}edit=${c.id}`} scroll={false}>✏️ Edit</Link>
                     <form action={deleteCampaign} style={{ margin: 0 }}><input type="hidden" name="id" value={c.id} /><button className="link">Delete</button></form>
                   </div>
                 </td>
@@ -78,7 +107,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             ))}
           </tbody>
         </table>
-        {rows.length === 0 && <p>No campaigns logged yet.</p>}
+        {rows.length === 0 && <p>{filtered ? "No campaigns match this filter." : "No campaigns logged yet."}</p>}
       </div>
     </>
   );

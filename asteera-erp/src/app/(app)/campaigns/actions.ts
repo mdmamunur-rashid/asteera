@@ -47,5 +47,7 @@ export async function updateCampaign(f: FormData) {
   }).where(eq(schema.campaigns.id, id));
   revalidatePath("/campaigns");
   revalidatePath("/");
-  redirect("/campaigns?ok=Campaign+updated");
+  const back = str(f, "returnTo");
+  const list = back.startsWith("/campaigns") ? back : "/campaigns";
+  redirect(`${list}${list.includes("?") ? "&" : "?"}ok=Campaign+updated`);
 }
