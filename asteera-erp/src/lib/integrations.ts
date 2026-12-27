@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getBrandByName, getSettingsMap } from "./settings";
+import { activeSteadfast, smsKeyKey, smsSenderKey } from "./courier-accounts";
 import { IN_COURIER_STATUSES } from "./util";
 import { getOrderLoc } from "./pathao-loc";
 import { saveOrderCosts } from "./order-costs";
@@ -14,11 +15,11 @@ function normalizeBdPhone(raw: string): string {
   return digits;
 }
 
-export async function sendAsteeraSMS(phone: string, message: string): Promise<{ ok: boolean; error?: string }> {
+export async function sendAsteeraSMS(phone: string, message: string, brandId = 0): Promise<{ ok: boolean; error?: string }> {
   const s = await getSettingsMap();
   if (s.sms_enabled === "false") return { ok: false, error: "SMS disabled" };
-  const apiKey = s.sms_api_key || process.env.SMS_API_KEY || "";
-  const sender = s.sms_sender || process.env.SMS_SENDER || "8809617171817";
+  const apiKey = s[smsKeyKey(brandId)] || s.sms_api_key || process.env.SMS_API_KEY || "";
+  const sender = s[smsSenderKey(brandId)] || s.sms_sender || process.env.SMS_SENDER || "8809617171817";
   if (!apiKey || !phone || !message) return { ok: false, error: "SMS credentials or phone missing" };
 
   let msisdn = String(phone).replace(/[^\d]/g, "");
@@ -137,12 +138,15 @@ export async function pathaoRequest(pageName: string, method: "GET" | "POST", pa
 
 export async function dispatchSteadfast(orderId: number): Promise<{ ok: boolean; message: string }> {
   const s = await getSettingsMap();
-  const apiKey = s.steadfast_api_key || process.env.STEADFAST_API_KEY || "";
-  const secretKey = s.steadfast_secret_key || process.env.STEADFAST_SECRET_KEY || "";
-  if (!apiKey || !secretKey) return { ok: false, message: "Steadfast API credentials not configured in Settings." };
-
   const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, orderId)).limit(1);
   if (!o) return { ok: false, message: "Order not found." };
+
+  const brand = await getBrandByName(o.pageName);
+  // The page's active Steadfast account wins; otherwise the fallback keys.
+  const account = activeSteadfast(s, brand.id);
+  const apiKey = account?.apiKey || s.steadfast_api_key || process.env.STEADFAST_API_KEY || "";
+  const secretKey = account?.secretKey || s.steadfast_secret_key || process.env.STEADFAST_SECRET_KEY || "";
+  if (!apiKey || !secretKey) return { ok: false, message: "Steadfast API credentials not configured in Settings." };
 
   const phone = normalizeBdPhone(o.phone);
   const cod = Math.max(0, Math.round(o.total - o.paid));
@@ -172,10 +176,10 @@ export async function dispatchSteadfast(orderId: number): Promise<{ ok: boolean;
         paymentMode: cod > 0 ? "COD" : "Paid",
       }).where(eq(schema.orders.id, orderId)));
 
-      const brand = await getBrandByName(o.pageName);
       void sendAsteeraSMS(
         phone,
         `Dear ${o.customerName.toUpperCase()}!\nYour order has been shipped via Steadfast courier.\nTracking: ${trackingNo}\nAmount: ${cod}\nCall Center: ${brand.phone}\nThanks\n${brand.name}`,
+        brand.id,
       ).catch(() => {});
       return { ok: true, message: `Steadfast consignment created: ${trackingNo}` };
     }
@@ -298,6 +302,7 @@ export async function dispatchPathao(orderId: number): Promise<{ ok: boolean; me
       void sendAsteeraSMS(
         phone,
         `Dear ${o.customerName.toUpperCase()}!\nYour order has been shipped via Pathao courier.\nTracking: ${trackingNo}\nAmount: ${cod}\nCall Center: ${brand.phone}\nThanks\n${brand.name}`,
+        brand.id,
       ).catch(() => {});
       return { ok: true, message: `Pathao consignment created: ${trackingNo}` };
     }

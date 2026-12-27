@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { and, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { detectDistrict } from "@/lib/bd-districts";
-import { getSettingsMap } from "@/lib/settings";
+import { webKeyKey } from "@/lib/courier-accounts";
+import { getBrandings, getSettingsMap } from "@/lib/settings";
 import { today } from "@/lib/util";
 
 type IncomingItem = {
@@ -44,12 +45,18 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   const s = await getSettingsMap();
-  const expectedKey = (s.website_api_key || process.env.WEBSITE_API_KEY || "").trim();
-  if (expectedKey) {
+  const sharedKey = (s.website_api_key || process.env.WEBSITE_API_KEY || "").trim();
+  // Keys of existing pages only, so deleting a page also retires its key.
+  const pageKeys = (await getBrandings())
+    .map((b) => ({ name: b.name, key: (s[webKeyKey(b.id)] ?? "").trim() }))
+    .filter((p) => p.key);
+  let keyPage = ""; // the page whose own key was used
+  if (sharedKey || pageKeys.length) {
     const authHeader = req.headers.get("authorization") || "";
     const bearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
     const provided = req.headers.get("x-api-key")?.trim() || bearer || req.nextUrl.searchParams.get("api_key")?.trim() || "";
-    if (provided !== expectedKey) {
+    keyPage = pageKeys.find((p) => p.key === provided)?.name ?? "";
+    if (!keyPage && !(sharedKey && provided === sharedKey)) {
       return NextResponse.json({ ok: false, error: "Unauthorized: invalid API key" }, { status: 401 });
     }
   }
@@ -99,7 +106,7 @@ export async function POST(req: NextRequest) {
           if (host) originSite = host.charAt(0).toUpperCase() + host.slice(1);
         }
       } catch { /* ignore invalid origin */ }
-      const pageName = pickStr(raw, "pageName", "page_name", "website", "site", "store", "source") || originSite || "Website";
+      const pageName = keyPage || pickStr(raw, "pageName", "page_name", "website", "site", "store", "source") || originSite || "Website";
       const websiteOrderNo = pickStr(raw, "websiteOrderNo", "website_order_no", "order_no", "order_number", "order_id", "id");
       const rawDate = pickStr(raw, "date", "order_date", "created_at").slice(0, 10);
       const orderDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : today();

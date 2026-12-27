@@ -10,9 +10,11 @@ import { V2_DEFAULT_HOST, V2_HOST_KEY, v2RefreshKey } from "@/lib/pathao-v2";
 import PathaoV2Test from "@/components/PathaoV2Test";
 import PathaoCheck from "@/components/PathaoCheck";
 import SettingsSection from "@/components/SettingsSection";
+import CourierSettings from "@/components/CourierSettings";
+import { webKeyKey } from "@/lib/courier-accounts";
 import {
   deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, resetStockLedgerSuppliers, runSheetSync,
-  saveBranding, saveIntegrations, saveSheetConfig, saveSignature, savePathaoV2, saveWebhookEvents, setDefaultBrand,
+  saveBranding, saveSheetConfig, saveSignature, savePathaoV2, saveWebhookEvents, setDefaultBrand,
 } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -84,12 +86,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </SettingsSection>
 
       {/* 2. Brandings & Logo Selection */}
-      <SettingsSection icon="🏷️" title="Pages, Logos & Brandings" desc="Add pages, logos, Pathao store ID and credentials" badge={<span className="badge">{brands.length} {brands.length === 1 ? "page" : "pages"}</span>}>
+      <SettingsSection icon="🏷️" title="Pages, Logos & Brandings" desc="Add pages, addresses and logos" badge={<span className="badge">{brands.length} {brands.length === 1 ? "page" : "pages"}</span>}>
         <form action={saveBranding} className="form" style={{ marginBottom: 18, paddingBottom: 14, borderBottom: "1px solid var(--line)" }}>
           <label>New Page / Brand Name<input name="name" placeholder="e.g. Asteera" required /></label>
           <label>Phone<input name="phone" placeholder="018..." /></label>
           <label>Address<input name="address" placeholder="Dhaka..." /></label>
-          <label>Pathao Store / Merchant ID<input name="pathaoStoreId" placeholder="e.g. 123456" /></label>
           <label style={{ gridColumn: "1 / -1" }}>Logo (URL or Upload)
             <LogoUrlInput name="logoUrl" placeholder="https://... or click Upload Logo" />
           </label>
@@ -151,21 +152,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 <label style={{ gridColumn: "1 / -1" }}>Logo (URL or Upload)
                   <LogoUrlInput name="logoUrl" initialUrl={b.logoUrl ?? ""} />
                 </label>
-                <label>Pathao Store ID
-                  <input name="pathaoStoreId" defaultValue={b.pathaoStoreId ?? ""} placeholder="e.g. 135809" />
-                </label>
-                <label>Pathao Client ID
-                  <input name="pathaoClientId" defaultValue={b.pathaoClientId ?? ""} placeholder="Client ID" />
-                </label>
-                <label>Pathao Client Secret
-                  <input name="pathaoClientSecret" type="password" placeholder={b.pathaoClientSecret ? "Client Secret (saved — leave blank to keep)" : "Client Secret"} autoComplete="new-password" />
-                </label>
-                <label>Pathao Login Email
-                  <input name="pathaoUsername" defaultValue={b.pathaoUsername ?? ""} placeholder="Pathao login email" />
-                </label>
-                <label>Pathao Password
-                  <input name="pathaoPassword" type="password" placeholder={b.pathaoPassword ? "Password (saved — leave blank to keep)" : "Pathao password"} autoComplete="new-password" />
-                </label>
                 <div style={{ gridColumn: "1 / -1", display: "flex", justifyContent: "flex-end", marginTop: 2 }}>
                   <button className="btn">Save {b.name} Info &amp; Logo</button>
                 </div>
@@ -186,61 +172,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </form>
       </SettingsSection>
 
-      {/* 4. Courier & SMS Credentials */}
-      <SettingsSection icon="🚚" title="Courier (Steadfast / Pathao) & SMS" desc="API keys, default store ID, webhook secret, SMS">
-        <div style={{ background: "var(--surface-subtle)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", marginBottom: 14, fontSize: 13 }}>
-          <b>Pathao per page:</b> the fields below are the <b>default</b>, used only when a page has no Pathao details of its own.
-          Each page&apos;s own Store ID and Pathao login are edited in <b>Pages, Logos &amp; Brandings</b>.
-          <div style={{ overflowX: "auto", marginTop: 8 }}>
-            <table style={{ fontSize: 13 }}>
-              <thead><tr><th>Page</th><th>Store ID used</th><th>Pathao login</th><th>Merchant account</th></tr></thead>
-              <tbody>
-                {brands.map((b) => {
-                  const own = String(b.pathaoStoreId ?? "").trim();
-                  const hasLogin = Boolean(b.pathaoClientId && b.pathaoClientSecret && b.pathaoUsername && b.pathaoPassword);
-                  const dup = Boolean(own) && brands.some((o) => o.id !== b.id && String(o.pathaoStoreId ?? "").trim() === own);
-                  return (
-                    <tr key={b.id}>
-                      <td><b>{b.name}</b></td>
-                      <td>
-                        {own ? own : <span style={{ color: "var(--muted)" }}>{cfg.pathao_store_id || "—"} (default)</span>}
-                        {dup && <span className="badge bad" style={{ marginLeft: 6 }}>Same as another page</span>}
-                      </td>
-                      <td><span className={`badge ${hasLogin ? "ok" : "warn"}`}>{hasLogin ? "Own login" : "Uses default login"}</span></td>
-                      <td>{(hasLogin ? b.pathaoUsername : cfg.pathao_username) || "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <form action={saveIntegrations} className="form">
-          <label>Steadfast API Key<input name="steadfast_api_key" defaultValue={cfg.steadfast_api_key ?? ""} type="password" /></label>
-          <label>Steadfast Secret Key<input name="steadfast_secret_key" defaultValue={cfg.steadfast_secret_key ?? ""} type="password" /></label>
-          <label>Pathao Base URL<input name="pathao_base_url" defaultValue={cfg.pathao_base_url || "https://api-hermes.pathao.com"} /></label>
-          <label>Pathao Store ID (Default Fallback)<input name="pathao_store_id" defaultValue={cfg.pathao_store_id ?? ""} /></label>
-          <label>Pathao Client ID<input name="pathao_client_id" defaultValue={cfg.pathao_client_id ?? ""} /></label>
-          <label>Pathao Client Secret<input name="pathao_client_secret" defaultValue={cfg.pathao_client_secret ?? ""} type="password" /></label>
-          <label>Pathao Username<input name="pathao_username" defaultValue={cfg.pathao_username ?? ""} /></label>
-          <label>Pathao Password<input name="pathao_password" defaultValue={cfg.pathao_password ?? ""} type="password" /></label>
-          <label>Pathao Webhook Secret<input name="pathao_webhook_secret" defaultValue={cfg.pathao_webhook_secret ?? ""} type="password" /></label>
-          <label>Automas SMS API Key<input name="sms_api_key" defaultValue={cfg.sms_api_key ?? ""} type="password" /></label>
-          <label>SMS Sender ID<input name="sms_sender" defaultValue={cfg.sms_sender ?? "8809617171817"} /></label>
-          <label>Send SMS on Courier Dispatch
-            <select name="sms_enabled" defaultValue={cfg.sms_enabled ?? "true"}>
-              <option value="true">Enabled</option>
-              <option value="false">Disabled</option>
-            </select>
-          </label>
-          <label>Website Orders API Key<input name="website_api_key" defaultValue={cfg.website_api_key ?? ""} placeholder="Optional secret for /api/orders/website" /></label>
-          <button className="btn">Save Integrations</button>
-        </form>
-        <p style={{ marginTop: 10, fontSize: 12, color: "var(--muted)" }}>
-          Webhook URL for Pathao &amp; Steadfast: <code>https://asteeraerp.com/api/webhooks/courier</code><br />
-          Website Orders API (POST single or bulk): <code>https://asteeraerp.com/api/orders/website</code>
-        </p>
-      </SettingsSection>
+      {/* 4. Courier, website-order and SMS accounts, per page */}
+      <CourierSettings brands={brands} cfg={cfg} />
 
       <SettingsSection id="pathao-check" icon="🔍" title="Check a Pathao consignment" desc="Paste a consignment ID to see what Pathao returns (read-only)">
         <PathaoCheck pages={brands.map((b) => b.name)} />
@@ -348,7 +281,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       {/* 5. API & Integration Documentation */}
       <SettingsSection icon="📘" title="API & Integration Documentation" desc="Website orders API and webhook payload examples">
-          <IntegrationDocsCard hasApiKey={Boolean((cfg.website_api_key || process.env.WEBSITE_API_KEY || "").trim())} />
+          <IntegrationDocsCard hasApiKey={Boolean((cfg.website_api_key || process.env.WEBSITE_API_KEY || "").trim()) || brands.some((b) => cfg[webKeyKey(b.id)])} />
       </SettingsSection>
     </>
   );
