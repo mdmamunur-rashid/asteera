@@ -1166,3 +1166,11 @@ table input, table select {
 .om-filterbar .btn { padding: 5px 12px; font-size: 12.5px; }
 .om-pill { border: 1px solid #c7d2fe; background: #eef2ff; color: #3730a3; border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
 .om-pill.clear { background: #fff; border-color: var(--line-strong); color: var(--muted); }
+/* The dashboard banner (dates and filters) stays on screen; .main is the scroller and has 14px top padding. */
+.dash-head.dash-banner { position: sticky; top: -14px; z-index: 20; padding: 10px 18px; }
+@media (max-width: 900px) {
+  .dash-head.dash-banner { top: 50px; padding: 8px 10px; gap: 6px; }
+  /* One swipeable line, so the pinned banner leaves room for the figures. */
+  .dash-banner .toolbar { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
+  .dash-banner .toolbar > * { flex: none; white-space: nowrap; }
+}
