@@ -3,7 +3,9 @@ import { and, desc, eq, gte, ilike, lte, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { fmt, today } from "@/lib/util";
 import CampaignByPage from "@/components/CampaignByPage";
-import { createCampaign, deleteCampaign, updateCampaign } from "./actions";
+import { createCampaign, deleteCampaign, saveUsdRate, updateCampaign } from "./actions";
+import { getSettingsMap } from "@/lib/settings";
+import { USD_RATE_KEY, roas, usd } from "@/lib/ad-money";
 
 export const dynamic = "force-dynamic";
 
@@ -22,10 +24,12 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
   if (to) where.push(lte(schema.campaigns.date, to));
   if (brand) where.push(eq(schema.campaigns.brand, brand));
   if (q) where.push(ilike(schema.campaigns.name, `%${q}%`));
-  const [rows, brandRows] = await Promise.all([
+  const [rows, brandRows, settings] = await Promise.all([
     db.select().from(schema.campaigns).where(where.length ? and(...where) : undefined).orderBy(desc(schema.campaigns.date), desc(schema.campaigns.id)).limit(500),
     db.selectDistinct({ brand: schema.campaigns.brand }).from(schema.campaigns),
+    getSettingsMap(),
   ]);
+  const rate = Number(settings[USD_RATE_KEY]) || 0;
   const brands = brandRows.map((b) => b.brand).filter(Boolean).sort();
 
   return (
@@ -40,7 +44,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
           <label>Date<input type="date" name="date" defaultValue={today()} /></label>
           <label>Campaign Name<input name="name" required /></label>
           <label>Brand / Page<input name="brand" placeholder="Asteera / Hayabin" /></label>
-          <label>Ad Spend (৳)<input type="number" step="any" name="spend" defaultValue={0} /></label>
+          <label>Ad Spend ($)<input type="number" step="any" name="spend" defaultValue={0} /></label>
           <label>Orders<input type="number" name="ordersCount" defaultValue={0} /></label>
           <label>Revenue (৳)<input type="number" step="any" name="revenue" defaultValue={0} /></label>
           <label>Notes<input name="notes" /></label>
@@ -61,13 +65,20 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
       </form>
 
       <div className="card">
-        <h3 style={{ marginTop: 0 }}>By page{filtered ? " (filtered)" : ""}</h3>
-        <CampaignByPage rows={rows} pageHref={(page) => `/campaigns?${new URLSearchParams({ ...(from && { from }), ...(to && { to }), ...(q && { q }), brand: page })}`} />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <h3 style={{ margin: 0 }}>By page{filtered ? " (filtered)" : ""}</h3>
+          <form action={saveUsdRate} style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: 0, fontSize: 13 }}>
+            $1 = ৳ <input type="number" step="any" min="0" name="rate" defaultValue={rate || ""} key={rate} required aria-label="Taka per dollar" style={{ width: 90, margin: 0 }} />
+            <button className="btn secondary">Save rate</button>
+          </form>
+        </div>
+        {!rate && <p style={{ color: "#b91c1c", fontSize: 12.5 }}>Enter the dollar rate to see ROAS.</p>}
+        <CampaignByPage rows={rows} rate={rate} pageHref={(page) => `/campaigns?${new URLSearchParams({ ...(from && { from }), ...(to && { to }), ...(q && { q }), brand: page })}`} />
       </div>
 
       <div className="card" style={{ overflowX: "auto" }}>
         <table>
-          <thead><tr><th>Date</th><th>Campaign</th><th>Brand</th><th>Spend</th><th>Orders</th><th>Revenue</th><th>ROAS</th><th /></tr></thead>
+          <thead><tr><th>Date</th><th>Campaign</th><th>Brand</th><th>Spend ($)</th><th>Orders</th><th>Revenue</th><th>ROAS</th><th /></tr></thead>
           <tbody>
             {rows.map((c) => c.id === editId ? (
               <tr key={c.id} style={{ background: "#fffbeb", verticalAlign: "top" }}>
@@ -93,8 +104,8 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             ) : (
               <tr key={c.id}>
                 <td>{c.date}</td><td><b>{c.name}</b><br /><small>{c.notes}</small></td><td>{c.brand || "—"}</td>
-                <td>৳ {fmt(c.spend)}</td><td>{c.ordersCount}</td><td>৳ {fmt(c.revenue)}</td>
-                <td><b>{c.spend > 0 ? `${(c.revenue / c.spend).toFixed(2)}x` : "—"}</b></td>
+                <td>{usd(c.spend)}</td><td>{c.ordersCount}</td><td>৳ {fmt(c.revenue)}</td>
+                <td><b>{roas(c.revenue, c.spend, rate)}</b></td>
                 <td>
                   <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                     <Link href={`/campaigns?${query ? `${query}&` : ""}edit=${c.id}`} scroll={false}>✏️ Edit</Link>

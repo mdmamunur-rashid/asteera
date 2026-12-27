@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { fmt } from "@/lib/util";
+import { roas, usd } from "@/lib/ad-money";
 
 type Row = { brand: string; date: string; spend: number; ordersCount: number; revenue: number };
 
 const taka = (v: number) => `৳ ${fmt(Math.round(v))}`;
 const num = { textAlign: "right" as const, whiteSpace: "nowrap" as const };
-const roas = (revenue: number, spend: number) => (spend > 0 ? `${(revenue / spend).toFixed(2)}x` : "—");
 
 const add = (list: Row[]) => list.reduce((t, c) => ({ spend: t.spend + Number(c.spend), orders: t.orders + Number(c.ordersCount), revenue: t.revenue + Number(c.revenue) }), { spend: 0, orders: 0, revenue: 0 });
 
@@ -13,8 +13,8 @@ const add = (list: Row[]) => list.reduce((t, c) => ({ spend: t.spend + Number(c.
  * One line per page and a total. `period` adds the spend of a shorter span next to the main figures;
  * `pageHref` makes the page name a link.
  */
-export default function CampaignByPage({ rows, period, pageHref }: {
-  rows: Row[]; period?: { label: string; rows: Row[] }; pageHref?: (page: string) => string;
+export default function CampaignByPage({ rows, rate, period, pageHref }: {
+  rows: Row[]; rate: number; period?: { label: string; rows: Row[] }; pageHref?: (page: string) => string;
 }) {
   const name = (c: Row) => c.brand.trim() || "—";
   const pages = new Map<string, { label: string; rows: Row[]; period: Row[] }>();
@@ -30,9 +30,9 @@ export default function CampaignByPage({ rows, period, pageHref }: {
   const line = (label: React.ReactNode, t: ReturnType<typeof add>, periodRows: Row[], key: string, total = false) => (
     <tr key={key} className={total ? "camp-total" : undefined}>
       <td><b>{label}</b></td>
-      {period && <td style={num}>{taka(add(periodRows).spend)}</td>}
-      <td style={num}>{taka(t.spend)}</td><td style={num}>{t.orders}</td><td style={num}>{taka(t.revenue)}</td>
-      <td style={num}><b>{roas(t.revenue, t.spend)}</b></td><td style={num}>{t.orders > 0 ? taka(t.spend / t.orders) : "—"}</td>
+      {period && <td style={num}>{usd(add(periodRows).spend)}</td>}
+      <td style={num}>{usd(t.spend)}</td><td style={num}>{t.orders}</td><td style={num}>{taka(t.revenue)}</td>
+      <td style={num}><b>{roas(t.revenue, t.spend, rate)}</b></td><td style={num}>{t.orders > 0 ? usd(t.spend / t.orders) : "—"}</td>
     </tr>
   );
   return (

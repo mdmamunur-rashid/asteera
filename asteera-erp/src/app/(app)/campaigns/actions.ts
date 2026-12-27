@@ -5,6 +5,8 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { num, str, today } from "@/lib/util";
+import { setSetting } from "@/lib/settings";
+import { USD_RATE_KEY } from "@/lib/ad-money";
 
 export async function createCampaign(f: FormData) {
   await requireSession();
@@ -21,6 +23,16 @@ export async function createCampaign(f: FormData) {
   });
   revalidatePath("/campaigns");
   redirect("/campaigns?ok=Campaign+saved");
+}
+
+export async function saveUsdRate(f: FormData) {
+  await requireSession();
+  const rate = num(f, "rate");
+  if (!(rate > 0)) redirect("/campaigns?error=Enter+the+taka+rate+of+one+dollar");
+  await setSetting(USD_RATE_KEY, String(rate));
+  revalidatePath("/campaigns");
+  revalidatePath("/");
+  redirect("/campaigns?ok=Dollar+rate+saved");
 }
 
 export async function deleteCampaign(f: FormData) {
