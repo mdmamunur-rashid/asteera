@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import LineEditor from "@/components/LineEditor";
+import { canSeeCost, getSession } from "@/lib/auth";
 import PrintButton from "@/components/PrintButton";
 import { fmt } from "@/lib/util";
 import { deletePurchase, payPurchase, updatePurchase } from "../actions";
@@ -15,6 +16,7 @@ export default async function PurchaseDetail({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string; ok?: string }>;
 }) {
+  const showCost = canSeeCost(await getSession());
   const [{ id: rawId }, { error, ok }] = await Promise.all([params, searchParams]);
   const id = Number(rawId);
   const [po] = await db.select().from(schema.purchaseOrders).where(eq(schema.purchaseOrders.id, id)).limit(1);
@@ -63,7 +65,7 @@ export default async function PurchaseDetail({
           </div>
           <LineEditor
             priceLabel="Unit cost"
-            options={allItems.map((i) => ({ id: i.id, label: `${i.sku} — ${i.name} ${i.size}`, price: i.purchasePrice }))}
+            options={allItems.map((i) => ({ id: i.id, label: `${i.sku} — ${i.name} ${i.size}`, price: showCost ? i.purchasePrice : 0 }))}
             initialRows={lines.map((l) => ({ itemId: l.itemId, qty: l.qty, price: l.unitCost }))}
           />
           <button className="btn">Save Purchase Order Changes</button>

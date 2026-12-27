@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import AppShellClient from "@/components/AppShellClient";
 import SidebarNav, { type NavItem } from "@/components/SidebarNav";
-import { canAccess, getDefaultLandingRoute, getSession, resolvePermissions } from "@/lib/auth";
+import { canAccess, canSeeCost, getDefaultLandingRoute, getSession, resolvePermissions } from "@/lib/auth";
 import { closedToModerator } from "@/lib/moderator-access";
 import { getDefaultBrand, isStandaloneMode } from "@/lib/settings";
 import { logout } from "../login/actions";
@@ -137,7 +137,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   // A group shows when at least one of its pages is allowed, with only those pages.
   const allowed = NAV.flatMap((item): NavItem[] => {
     if (!item.children) return may(item.mod) && open(item.href ?? "") ? [item] : [];
-    const children = item.children.filter((c) => may(c.mod ?? item.mod) && open(c.href ?? ""));
+    const children = item.children.filter((c) => may(c.mod ?? item.mod) && open(c.href ?? "")
+      && (canSeeCost(liveSession) || !["/reports/profit-loss", "/reports/breakeven"].includes(c.href ?? "")));
     return children.length > 0 ? [{ ...item, children }] : [];
   });
   const initial = (liveSession?.name?.[0] ?? "A").toUpperCase();

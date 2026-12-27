@@ -3,11 +3,13 @@ import { db, schema } from "@/db";
 import { getStockMap } from "@/lib/queries";
 import { normalizeLogoUrl } from "@/lib/settings";
 import { fmt } from "@/lib/util";
+import { canSeeCost, getSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export default async function ProductCheckPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const { q } = await searchParams;
+  const showCost = canSeeCost(await getSession());
   const term = q ? `%${q}%` : null;
   const [items, stock] = await Promise.all([
     db.select().from(schema.items)
@@ -37,7 +39,7 @@ export default async function ProductCheckPage({ searchParams }: { searchParams:
               <div style={{ minWidth: 0 }}>
                 <b>{i.sku}</b> · <small>{i.size || "Free"}</small><br />
                 <span>{i.name}</span><br />
-                <small>Cost: ৳ {fmt(i.purchasePrice)} · MRP: <b>৳ {fmt(i.salePrice)}</b></small><br />
+                <small>{showCost && <>Cost: ৳ {fmt(i.purchasePrice)} · </>}MRP: <b>৳ {fmt(i.salePrice)}</b></small><br />
                 <span className={`badge ${s.remaining <= i.reorderLevel ? "bad" : "ok"}`}>Stock: {fmt(s.remaining)}</span>
               </div>
             </div>

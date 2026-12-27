@@ -7,6 +7,7 @@ import SheetGridClient, { type SheetColumn } from "@/components/SheetGridClient"
 import { detectDistrict } from "@/lib/bd-districts";
 import { last10 } from "@/lib/util";
 import { getCostMap } from "@/lib/order-costs";
+import { canSeeCost, getSession } from "@/lib/auth";
 import { getCustomCells, SHEET_LAYOUT_KEY } from "@/lib/order-custom";
 import { getFormulas } from "@/lib/order-formulas";
 import { getCellMeta } from "@/lib/order-cell-meta";
@@ -191,6 +192,7 @@ export default async function SheetEditPage({
   let initialRows: Record<string, string | number>[] = [];
 
   if (tab === "inventory") {
+    const showCost = canSeeCost(await getSession());
     const items = await db.select().from(schema.items)
       .where(term ? or(like(schema.items.sku, term), like(schema.items.name, term), like(schema.items.type, term)) : undefined)
       .orderBy(asc(schema.items.sku)).limit(100);
@@ -200,14 +202,14 @@ export default async function SheetEditPage({
       { key: "size", label: "Size", width: 75 },
       { key: "type", label: "Type", width: 100 },
       { key: "category", label: "Category", width: 100 },
-      { key: "purchasePrice", label: "P.Price", type: "number", width: 90 },
+      ...(showCost ? [{ key: "purchasePrice", label: "P.Price", type: "number" as const, width: 90 }] : []),
       { key: "salePrice", label: "S.Price", type: "number", width: 90 },
       { key: "reorderLevel", label: "Reorder", type: "number", width: 75 },
       { key: "imageUrl", label: "Image URL", width: 200 },
     ];
     initialRows = items.map((i) => ({
       id: i.id, sku: i.sku, name: i.name, size: i.size, type: i.type, category: i.category,
-      purchasePrice: i.purchasePrice, salePrice: i.salePrice, reorderLevel: i.reorderLevel, imageUrl: i.imageUrl ?? "",
+      ...(showCost ? { purchasePrice: i.purchasePrice } : {}), salePrice: i.salePrice, reorderLevel: i.reorderLevel, imageUrl: i.imageUrl ?? "",
     }));
   } else {
     const [pos, sups] = await Promise.all([

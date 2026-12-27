@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { canSeeCost, requireSession } from "@/lib/auth";
 import { normalizeLogoUrl } from "@/lib/settings";
 import { ALL_STATUSES, str } from "@/lib/util";
 import { saveOrderCosts } from "@/lib/order-costs";
@@ -93,7 +93,7 @@ export async function saveSheetChanges(f: FormData) {
           size: String(r.size ?? "").trim(),
           type: String(r.type ?? "").trim(),
           category: String(r.category ?? "").trim(),
-          purchasePrice: Number(r.purchasePrice) || 0,
+          ...(canSeeCost(sess) ? { purchasePrice: Number(r.purchasePrice) || 0 } : {}),
           salePrice: Number(r.salePrice) || 0,
           reorderLevel: Math.round(Number(r.reorderLevel)) || 5,
           ...(r.imageUrl !== undefined ? { imageUrl: normalizeLogoUrl(String(r.imageUrl)) } : {}),

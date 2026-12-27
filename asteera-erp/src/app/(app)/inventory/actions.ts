@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { requireSession } from "@/lib/auth";
+import { canSeeCost, requireSession } from "@/lib/auth";
 import { getStockMap } from "@/lib/queries";
 import { normalizeLogoUrl } from "@/lib/settings";
 import { num, str } from "@/lib/util";
@@ -11,13 +11,13 @@ import { num, str } from "@/lib/util";
 const back = (msg: string) => redirect(`/inventory?error=${encodeURIComponent(msg)}`);
 
 export async function createItem(f: FormData) {
-  await requireSession();
+  const admin = canSeeCost(await requireSession());
   const sku = str(f, "sku"), name = str(f, "name");
   if (!sku || !name) back("SKU and name are required");
   try {
     await db.insert(schema.items).values({
       sku, name, size: str(f, "size"), type: str(f, "type"), category: str(f, "category"),
-      purchasePrice: num(f, "purchasePrice"), salePrice: num(f, "salePrice"),
+      purchasePrice: admin ? num(f, "purchasePrice") : 0, salePrice: num(f, "salePrice"),
       reorderLevel: Math.round(num(f, "reorderLevel")) || 5,
       imageUrl: normalizeLogoUrl(str(f, "imageUrl")),
     });
@@ -29,7 +29,7 @@ export async function createItem(f: FormData) {
 }
 
 export async function updateItem(f: FormData) {
-  await requireSession();
+  const admin = canSeeCost(await requireSession());
   const id = Number(f.get("id"));
   const sku = str(f, "sku"), name = str(f, "name");
   if (!id || !sku || !name) redirect(`/inventory/${id}?error=SKU+and+name+required`);
@@ -40,7 +40,7 @@ export async function updateItem(f: FormData) {
       size: str(f, "size"),
       type: str(f, "type"),
       category: str(f, "category"),
-      purchasePrice: num(f, "purchasePrice"),
+      ...(admin ? { purchasePrice: num(f, "purchasePrice") } : {}), // others never see it, so never overwrite it
       salePrice: num(f, "salePrice"),
       reorderLevel: Math.round(num(f, "reorderLevel")) || 5,
       imageUrl: normalizeLogoUrl(str(f, "imageUrl")),

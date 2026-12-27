@@ -6,12 +6,14 @@ import { getStockMap } from "@/lib/queries";
 import { getReturnedBySize } from "@/lib/returned-stock";
 import { normalizeLogoUrl } from "@/lib/settings";
 import { fmt } from "@/lib/util";
+import { canSeeCost, getSession } from "@/lib/auth";
 import { createItem, deleteItem, updateItemImage } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function Inventory({ searchParams }: { searchParams: Promise<{ q?: string; view?: string; error?: string }> }) {
   const { q, view, error } = await searchParams;
+  const showCost = canSeeCost(await getSession());
   const term = q ? `%${q}%` : null;
   const [items, stock, returned] = await Promise.all([
     db.select().from(schema.items)
@@ -44,7 +46,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
           <label>Size<input name="size" /></label>
           <label>Type<input name="type" /></label>
           <label>Category<input name="category" /></label>
-          <label>Purchase price<input name="purchasePrice" type="number" step="any" /></label>
+          {showCost && <label>Purchase price<input name="purchasePrice" type="number" step="any" /></label>}
           <label>Sale price (MRP)<input name="salePrice" type="number" step="any" /></label>
           <label>Reorder level<input name="reorderLevel" type="number" defaultValue={5} /></label>
           <div style={{ gridColumn: "1 / -1" }}>
@@ -61,7 +63,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
       <form className="toolbar">{view && <input type="hidden" name="view" value={view} />}<input name="q" placeholder="Search SKU / name / type" defaultValue={q} /><button className="btn secondary">Search</button></form>
       <div className="card">
         <table>
-          <thead><tr><th>Image</th><th>SKU</th><th>Name</th><th>Size</th><th>P.Price</th><th>S.Price</th><th>Purchased</th><th>Sold</th><th>Remaining</th><th>Returned (all sizes)</th><th>Reorder?</th><th /></tr></thead>
+          <thead><tr><th>Image</th><th>SKU</th><th>Name</th><th>Size</th>{showCost && <th>P.Price</th>}<th>S.Price</th><th>Purchased</th><th>Sold</th><th>Remaining</th><th>Returned (all sizes)</th><th>Reorder?</th><th /></tr></thead>
           <tbody>
             {shownItems.map((i) => {
               const s = stock.get(i.id) ?? { purchased: 0, sold: 0, remaining: 0 };
@@ -76,7 +78,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
                       <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 11.5 }}>Save</button>
                     </form>
                   </td>
-                  <td><Link href={`/inventory/${i.id}`}><b>{i.sku}</b></Link></td><td>{i.name}</td><td>{i.size}</td><td>{fmt(i.purchasePrice)}</td><td>{fmt(i.salePrice)}</td>
+                  <td><Link href={`/inventory/${i.id}`}><b>{i.sku}</b></Link></td><td>{i.name}</td><td>{i.size}</td>{showCost && <td>{fmt(i.purchasePrice)}</td>}<td>{fmt(i.salePrice)}</td>
                   <td>{fmt(s.purchased)}</td><td>{fmt(s.sold)}</td><td><b>{fmt(s.remaining)}</b></td>
                   <td>
                     {(() => {

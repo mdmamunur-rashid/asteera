@@ -5,7 +5,7 @@ import PrintButton from "@/components/PrintButton";
 import PeriodFilter from "@/components/PeriodFilter";
 import { Attention, BarList, Kpi, SalesTrend } from "@/components/DashboardWidgets";
 import { PathaoBreakdown, ProfitBreakdown, StockBreakdown } from "@/components/DashboardBreakdown";
-import { canAccess, getDefaultLandingRoute, getSession, resolvePermissions } from "@/lib/auth";
+import { canAccess, canSeeCost, getDefaultLandingRoute, getSession, resolvePermissions } from "@/lib/auth";
 import { getStockMap } from "@/lib/queries";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
@@ -29,6 +29,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     const target = getDefaultLandingRoute(liveSession);
     redirect(target === "/" ? "/profile" : target);
   }
+
+  const showCost = canSeeCost(liveSession);
 
   // One day (?date=) or a range (?from=&to=).
   const params = await searchParams;
@@ -97,14 +99,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       </div>
 
       <div className="dash-kpis noprint">
-        <Kpi label={`Net ${dayProfit.net >= 0 ? "profit" : "loss"} · ${period}`} value={taka(dayProfit.net)} tone={dayProfit.net >= 0 ? "good" : "bad"} hint={`Sold ${taka(dayProfit.sales)} · ${dayProfit.rows.length} order(s)`} />
-        <Kpi label={`Net ${monthProfit.net >= 0 ? "profit" : "loss"} · ${month}`} value={taka(monthProfit.net)} tone={monthProfit.net >= 0 ? "good" : "bad"} hint={monthProfit.missingSkus.length > 0 ? `${monthProfit.missingSkus.length} SKU(s) have no cost` : `Sold ${taka(monthProfit.sales)}`} />
+        {showCost && <Kpi label={`Net ${dayProfit.net >= 0 ? "profit" : "loss"} · ${period}`} value={taka(dayProfit.net)} tone={dayProfit.net >= 0 ? "good" : "bad"} hint={`Sold ${taka(dayProfit.sales)} · ${dayProfit.rows.length} order(s)`} />}
+        {showCost && <Kpi label={`Net ${monthProfit.net >= 0 ? "profit" : "loss"} · ${month}`} value={taka(monthProfit.net)} tone={monthProfit.net >= 0 ? "good" : "bad"} hint={monthProfit.missingSkus.length > 0 ? `${monthProfit.missingSkus.length} SKU(s) have no cost` : `Sold ${taka(monthProfit.sales)}`} />}
         <Kpi label={`Sales · ${month}`} value={taka(Number(salesRow[0].t))} hint={`${salesRow[0].c} orders`} />
         <Kpi label="Receivable this month" value={taka(Number(salesRow[0].t) - Number(salesRow[0].paid))} />
         <Kpi label="Expenses this month" value={taka(Number(expRow[0].t))} />
       </div>
       <div className="dash-kpis noprint">
-        <Kpi label="Stock value (at cost)" value={taka(stockValue)} hint={shortStock > 0 ? `${shortStock} item(s) below zero, not counted` : undefined} />
+        {showCost && <Kpi label="Stock value (at cost)" value={taka(stockValue)} hint={shortStock > 0 ? `${shortStock} item(s) below zero, not counted` : undefined} />}
         <Kpi label="Owed on purchase orders" value={taka(poOwed)} />
         <Kpi label="Owed to production suppliers" value={taka(Number(ledgerRow[0].due))} />
       </div>
@@ -123,14 +125,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <h3 style={{ marginTop: 0 }}>Order value, last 14 days</h3>
           <SalesTrend days={trend} />
         </div>
-        <div className="card">
+        {showCost && <div className="card">
           <h3 style={{ marginTop: 0 }}>Profit calculation · {period}</h3>
           <ProfitBreakdown p={dayProfit} />
-        </div>
-        <div className="card">
+        </div>}
+        {showCost && <div className="card">
           <h3 style={{ marginTop: 0 }}>Profit calculation · {month}</h3>
           <ProfitBreakdown p={monthProfit} />
-        </div>
+        </div>}
       </div>
 
       <div className="noprint">
@@ -149,7 +151,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       </div>
 
       {/* Daily order-by-order Profit / Loss (printable) */}
-      <div className="card" style={{ overflowX: "auto" }}>
+      {showCost && <div className="card" style={{ overflowX: "auto" }}>
         <h3 style={{ margin: 0, color: "var(--teal)" }}>{brand.name} — Profit &amp; Loss Report</h3>
         <small style={{ color: "var(--muted)" }}>Period: <b>{period}</b> · order by order, expenses taken off the total</small>
         <table className="invoice-table" style={{ marginTop: 10 }}>
@@ -186,9 +188,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </tfoot>
         </table>
         {dayProfit.rows.length === 0 && <p style={{ color: "var(--muted)" }}>No orders in {period}. Pick another date above.</p>}
-      </div>
+      </div>}
 
-      <StockBreakdown lines={stockLines} />
+      {showCost && <StockBreakdown lines={stockLines} />}
 
       <div className="card noprint">
         <h3>Reorder needed ({low.length})</h3>

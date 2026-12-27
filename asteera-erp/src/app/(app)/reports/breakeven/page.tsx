@@ -1,9 +1,12 @@
 import { db, schema } from "@/db";
+import { redirect } from "next/navigation";
+import { canSeeCost, getSession } from "@/lib/auth";
 import BreakevenClient from "@/components/BreakevenClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function BreakevenPage() {
+  if (!canSeeCost(await getSession())) redirect("/");
   const items = await db.select({
     salePrice: schema.items.salePrice,
     purchasePrice: schema.items.purchasePrice,

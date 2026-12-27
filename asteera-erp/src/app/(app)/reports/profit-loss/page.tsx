@@ -6,6 +6,8 @@ import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
 import { billDay } from "@/lib/bill-day";
 import { computeProfit } from "@/lib/profit";
+import { redirect } from "next/navigation";
+import { canSeeCost, getSession } from "@/lib/auth";
 import { ProfitBreakdown } from "@/components/DashboardBreakdown";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +17,7 @@ export default async function ProfitLossReportPage({
 }: {
   searchParams: Promise<{ from?: string; to?: string }>;
 }) {
+  if (!canSeeCost(await getSession())) redirect("/");
   const { from: rawFrom, to: rawTo } = await searchParams;
   const now = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
   const from = rawFrom && /^\d{4}-\d{2}-\d{2}$/.test(rawFrom) ? rawFrom : `${now.slice(0, 7)}-01`;

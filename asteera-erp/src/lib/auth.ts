@@ -43,6 +43,11 @@ export function resolvePermissions(role: string, rawJson?: string | null): strin
   return ROLE_DEFAULTS[role.toLowerCase()] ?? ROLE_DEFAULTS.staff;
 }
 
+/** Product cost (P. Price), and the profit and stock value worked out from it, are for admins only. */
+export function canSeeCost(s: Session | null): boolean {
+  return s?.role.toLowerCase() === "admin";
+}
+
 export function canAccess(s: Session | null, mod: string): boolean {
   if (!s) return false;
   if (s.role.toLowerCase() === "admin") return true;

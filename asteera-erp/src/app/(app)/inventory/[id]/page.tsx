@@ -5,6 +5,7 @@ import { db, schema } from "@/db";
 import ProductImageInput from "@/components/ProductImageInput";
 import { normalizeLogoUrl } from "@/lib/settings";
 import { updateItem } from "../actions";
+import { canSeeCost, getSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ export default async function EditItemPage({
 }) {
   const [{ id: rawId }, { error, ok }] = await Promise.all([params, searchParams]);
   const id = Number(rawId);
+  const showCost = canSeeCost(await getSession());
   const [item] = await db.select().from(schema.items).where(eq(schema.items.id, id)).limit(1);
   if (!item) notFound();
 
@@ -37,7 +39,7 @@ export default async function EditItemPage({
           <label>Size<input name="size" defaultValue={item.size} /></label>
           <label>Type<input name="type" defaultValue={item.type} /></label>
           <label>Category<input name="category" defaultValue={item.category} /></label>
-          <label>Purchase Price<input name="purchasePrice" type="number" step="any" defaultValue={item.purchasePrice} /></label>
+          {showCost && <label>Purchase Price<input name="purchasePrice" type="number" step="any" defaultValue={item.purchasePrice} /></label>}
           <label>Sale Price (MRP)<input name="salePrice" type="number" step="any" defaultValue={item.salePrice} /></label>
           <label>Reorder Level<input name="reorderLevel" type="number" defaultValue={item.reorderLevel} /></label>
           <div style={{ gridColumn: "1 / -1" }}>
