@@ -5,7 +5,7 @@ import type { DupColor } from "@/components/CustomerHistoryModal";
 import type { CellMeta, MetaMap } from "@/lib/order-cell-meta";
 import { ORDER_STATUSES } from "@/lib/util";
 
-/** "App" view of the order sheet: the same rows and auto-save, shown as colour-coded cards. */
+/** Cards and Rows views of the order sheet: the same orders and auto-save, colour-coded, with action buttons. */
 
 const PAGE = 60;
 
@@ -107,6 +107,7 @@ function bdTime(at?: string): string {
 }
 
 export default function OrderSheetModern({
+  layout,
   rows,
   selectedIds,
   dupCounts,
@@ -121,6 +122,7 @@ export default function OrderSheetModern({
   onSaveFields,
   onCheck,
 }: {
+  layout: "cards" | "rows";
   rows: OrderSheetRow[];
   selectedIds: number[];
   dupCounts: Map<string, number>;
@@ -243,7 +245,7 @@ export default function OrderSheetModern({
         ))}
       </div>
 
-      <div className="om-grid">
+      <div className={`om-grid ${layout === "rows" ? "om-list" : ""}`}>
         {shown.map((r) => {
           const [c, soft] = toneOf(r.status);
           const tel = intlPhone(r.phone);
@@ -255,7 +257,7 @@ export default function OrderSheetModern({
           const stopEdit = () => setEditIds((ids) => ids.filter((x) => x !== r.id));
           const statusOptions = ORDER_STATUSES.includes(r.status) ? ORDER_STATUSES : [r.status, ...ORDER_STATUSES].filter(Boolean);
           return (
-            <article key={r.id} className={`om-card ${dirtyIds.has(r.id) ? "dirty" : ""} ${done ? "done" : ""}`} style={{ "--c": c, "--s": soft } as React.CSSProperties}>
+            <article key={r.id} className={`om-card ${dirtyIds.has(r.id) ? "dirty" : ""} ${done ? "done" : ""} ${editing ? "editing" : ""}`} style={{ "--c": c, "--s": soft } as React.CSSProperties}>
               <header>
                 <label className="om-ref">
                   <input type="checkbox" checked={selectedIds.includes(r.id)} onChange={() => onToggle(r.id)} />

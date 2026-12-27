@@ -1073,3 +1073,27 @@ table input, table select {
 .om-final .check { flex: 1; background: #16a34a; color: #fff; }
 .om-final .check:disabled { opacity: .45; cursor: not-allowed; }
 .om-final .undo { flex: none; background: #fff; color: #b91c1c; border: 1px solid #fecaca; }
+/* Rows view: the same card laid out as one line per order when there is room, stacked otherwise. */
+.om-grid.om-list { grid-template-columns: minmax(0, 1fr); gap: 8px; container-type: inline-size; }
+.om-list .om-card { border-top-width: 1px; border-left: 5px solid var(--c); border-radius: var(--radius-md); }
+.om-list .om-card:hover { transform: none; }
+.om-list .om-card.done { border-left-color: #16a34a; }
+@container (min-width: 960px) {
+  .om-list .om-card { display: grid; align-items: center; gap: 4px 14px; padding: 8px 12px;
+    grid-template-columns: minmax(175px, 1fr) minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(230px, 1.2fr) minmax(215px, 1fr);
+    grid-template-areas: "head who prod money acts" "meta addr note foot final"; }
+  .om-list .om-card.editing { grid-template-areas: "head form form form form" "meta form form form form" "note form form form form" "foot form form form form" "final form form form form"; grid-template-rows: auto auto auto auto 1fr; align-items: start; }
+  .om-list header { grid-area: head; flex-wrap: wrap; justify-content: flex-start; }
+  .om-list .om-meta { grid-area: meta; margin: 0; }
+  .om-list .om-who { grid-area: who; min-width: 0; }
+  .om-list .om-address { grid-area: addr; }
+  .om-list .om-product { grid-area: prod; }
+  .om-list .om-note { grid-area: note; }
+  .om-list .om-money { grid-area: money; margin: 0; }
+  .om-list .om-actions { grid-area: acts; justify-content: flex-end; }
+  .om-list .om-final { grid-area: final; margin: 0; }
+  .om-list .om-card footer { grid-area: foot; border: 0; padding: 0; min-width: 0; }
+  .om-list .om-form { grid-area: form; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .om-list .om-form .wide { grid-column: span 2; }
+  .om-list .om-form-actions.wide { grid-column: 1 / -1; }
+}

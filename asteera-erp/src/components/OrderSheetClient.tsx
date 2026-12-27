@@ -661,11 +661,11 @@ export default function OrderSheetClient({
     try { localStorage.setItem("sheetDupColours", on ? "off" : "on"); } catch { /* not remembered */ }
     return !on;
   });
-  // Two looks of the same data: the spreadsheet, or colour-coded cards ("app"). Remembered per browser.
-  const [view, setView] = useState<"sheet" | "app">("sheet");
+  // Three looks of the same data: the spreadsheet, colour-coded cards ("app"), or one line per order ("rows"). Remembered per browser.
+  const [view, setView] = useState<"sheet" | "app" | "rows">("sheet");
   const viewRef = useRef(view);
   viewRef.current = view;
-  useEffect(() => { try { if (localStorage.getItem("sheetView") === "app") setView("app"); } catch { /* sheet */ } }, []);
+  useEffect(() => { try { const v = localStorage.getItem("sheetView"); if (v === "app" || v === "rows") setView(v); } catch { /* sheet */ } }, []);
   const [sel, setSel] = useState<SelRange | null>(null);
   const [editing, setEditing] = useState<{ r: number; c: number } | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
@@ -1652,7 +1652,7 @@ export default function OrderSheetClient({
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }, []);
 
-  const switchView = (next: "sheet" | "app") => {
+  const switchView = (next: "sheet" | "app" | "rows") => {
     setView(next);
     setSel(null);
     setEditing(null);
@@ -1906,7 +1906,8 @@ export default function OrderSheetClient({
 
         <div className="om-switch" role="group" aria-label="Order sheet view">
           <button type="button" className={view === "sheet" ? "on" : ""} aria-pressed={view === "sheet"} onClick={() => switchView("sheet")}>▦ Sheet</button>
-          <button type="button" className={view === "app" ? "on" : ""} aria-pressed={view === "app"} onClick={() => switchView("app")}>✨ App</button>
+          <button type="button" className={view === "app" ? "on" : ""} aria-pressed={view === "app"} onClick={() => switchView("app")}>✨ Cards</button>
+          <button type="button" className={view === "rows" ? "on" : ""} aria-pressed={view === "rows"} onClick={() => switchView("rows")}>☰ Rows</button>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", marginLeft: "auto", position: "relative" }}>
@@ -2039,8 +2040,9 @@ export default function OrderSheetClient({
           )}
         </div>
       )}
-      {view === "app" ? (
+      {view !== "sheet" ? (
         <OrderSheetModern
+          layout={view === "rows" ? "rows" : "cards"}
           rows={filteredRows}
           selectedIds={selectedIds}
           dupCounts={phoneCounts}
