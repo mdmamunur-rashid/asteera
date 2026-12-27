@@ -1873,7 +1873,7 @@ export default function OrderSheetClient({
           <button type="button" className="btn secondary" onClick={() => { setAppendError(""); setPasteModalOpen(true); }}>
             + Paste rows
           </button>
-          <button type="button" className="btn secondary" onClick={exportCsv}>⬇ Export</button>
+          <button type="button" className="btn secondary" onClick={exportCsv}>⬆ Export</button>
           {undoStack.length > 0 && (
             <button type="button" className="btn secondary" title="Ctrl+Z in Sheet view" onClick={undo}>↶ Undo</button>
           )}
