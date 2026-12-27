@@ -5,14 +5,17 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
 import { num, str, today } from "@/lib/util";
-import { setSetting } from "@/lib/settings";
+import { getSettingsMap, setSetting } from "@/lib/settings";
+import { setCampaignRate } from "@/lib/campaign-rates";
 import { USD_RATE_KEY } from "@/lib/ad-money";
 
 export async function createCampaign(f: FormData) {
   await requireSession();
   const name = str(f, "name");
   if (!name) redirect("/campaigns?error=Campaign+name+required");
-  await db.insert(schema.campaigns).values({
+  // Kept with the entry, so a later change of the default does not touch it.
+  const rate = num(f, "rate") || Number((await getSettingsMap())[USD_RATE_KEY]) || 0;
+  const [added] = await db.insert(schema.campaigns).values({
     date: str(f, "date") || today(),
     name,
     brand: str(f, "brand"),
@@ -20,8 +23,10 @@ export async function createCampaign(f: FormData) {
     ordersCount: Math.round(num(f, "ordersCount")),
     revenue: num(f, "revenue"),
     notes: str(f, "notes"),
-  });
+  }).returning({ id: schema.campaigns.id });
+  await setCampaignRate(added.id, rate);
   revalidatePath("/campaigns");
+  revalidatePath("/");
   redirect("/campaigns?ok=Campaign+saved");
 }
 
@@ -38,7 +43,10 @@ export async function saveUsdRate(f: FormData) {
 export async function deleteCampaign(f: FormData) {
   await requireSession();
   const id = Number(f.get("id"));
-  if (id > 0) await db.delete(schema.campaigns).where(eq(schema.campaigns.id, id));
+  if (id > 0) {
+    await db.delete(schema.campaigns).where(eq(schema.campaigns.id, id));
+    await setCampaignRate(id, 0);
+  }
   revalidatePath("/campaigns");
   redirect("/campaigns");
 }
@@ -57,6 +65,7 @@ export async function updateCampaign(f: FormData) {
     revenue: num(f, "revenue"),
     notes: str(f, "notes"),
   }).where(eq(schema.campaigns.id, id));
+  await setCampaignRate(id, num(f, "rate"));
   revalidatePath("/campaigns");
   revalidatePath("/");
   const back = str(f, "returnTo");

@@ -10,6 +10,7 @@ import { canAccess, canSeeCost, getDefaultLandingRoute, getSession, resolvePermi
 import { getStockMap } from "@/lib/queries";
 import { getDefaultBrand, getSettingsMap } from "@/lib/settings";
 import { USD_RATE_KEY } from "@/lib/ad-money";
+import { getCampaignRates } from "@/lib/campaign-rates";
 import { fmt } from "@/lib/util";
 import { getCostMap } from "@/lib/order-costs";
 import { dayOf, type DateBasis } from "@/lib/bill-day";
@@ -100,8 +101,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     ? await db.select().from(schema.campaigns).where(and(gte(schema.campaigns.date, from < `${month}-01` ? from : `${month}-01`), lte(schema.campaigns.date, monthEnd)))
     : [];
   const usdRate = Number((await getSettingsMap())[USD_RATE_KEY]) || 0;
-  const adMonth = campaignRows.filter((c) => c.date.startsWith(month));
-  const adPeriod = campaignRows.filter((c) => c.date >= from && c.date <= reportDate);
+  const usdRates = await getCampaignRates();
+  const ads = campaignRows.map((c) => ({ ...c, rate: usdRates.get(c.id) ?? usdRate }));
+  const adMonth = ads.filter((c) => c.date.startsWith(month));
+  const adPeriod = ads.filter((c) => c.date >= from && c.date <= reportDate);
 
   const statusCount = (name: string) => Number(statusRows.find((r) => r.s === name)?.c ?? 0);
   const shortStock = stockLines.filter((l) => l.remaining < 0).length;
@@ -173,7 +176,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         {showCost && <div className="card dash-sec" style={accent("#db2777")}>
           <h3>📣 Facebook campaigns by page · {month} <Link href="/campaigns">Manage →</Link></h3>
           {adMonth.length > 0 || adPeriod.length > 0
-            ? <CampaignByPage rows={adMonth} rate={usdRate} period={{ label: from === reportDate ? from.slice(5) : "period", rows: adPeriod }} />
+            ? <CampaignByPage rows={adMonth} period={{ label: from === reportDate ? from.slice(5) : "period", rows: adPeriod }} />
             : <p style={{ color: "var(--muted)" }}>No campaigns entered for {month}.</p>}
         </div>}
         <div className="card dash-sec" style={accent("#7c3aed")}>
