@@ -6,7 +6,7 @@ import { canViewAllOrders, extractAllowedPages, getAllowedPages, getSession, res
 import { getBrandings } from "@/lib/settings";
 import { fmt } from "@/lib/util";
 import { deleteOrder } from "../sales/actions";
-import { sendModeratorOrdersToSheet } from "./actions";
+import { sendModeratorOrdersToSheet, updateModeratorOrder } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -199,6 +199,8 @@ export default async function ModeratorOrdersPage({
         sendAction={sendModeratorOrdersToSheet}
         deleteAction={deleteOrder}
         returnTo={returnTo}
+        updateAction={updateModeratorOrder}
+        pages={brandNames}
       />
     </>
   );
