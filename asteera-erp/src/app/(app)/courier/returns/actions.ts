@@ -21,6 +21,25 @@ export async function saveReturnCourierCostAction(f: FormData) {
   redirect("/courier/returns?ok=Return+courier+cost+saved");
 }
 
+/** A receive date from the form, kept at noon so the day never shifts; null when empty or invalid. */
+function parseReceiveDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const d = new Date(`${value}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Corrects the date of a return that was already received. */
+export async function saveReturnDateAction(f: FormData) {
+  await requireSession();
+  const returnId = Number(f.get("returnId"));
+  const date = parseReceiveDate(str(f, "receiveDate"));
+  if (!returnId || !date) redirect("/courier/returns?error=Invalid+receive+date");
+  await db.update(schema.orderReturns).set({ createdAt: date }).where(eq(schema.orderReturns.id, returnId));
+  revalidatePath("/courier/returns");
+  revalidatePath("/inventory");
+  redirect("/courier/returns?ok=Receive+date+updated");
+}
+
 export async function receiveReturnOrder(f: FormData) {
   await requireSession();
   const id = Number(f.get("id"));
@@ -29,10 +48,7 @@ export async function receiveReturnOrder(f: FormData) {
   const receiveQty = Math.max(0, num(f, "receiveQty"));
   const returnCost = Math.max(0, num(f, "returnCost"));
   const note = str(f, "note");
-  // Chosen receive date, kept at noon so the day never shifts; empty or invalid means now.
-  const receiveDate = str(f, "receiveDate");
-  const chosen = /^\d{4}-\d{2}-\d{2}$/.test(receiveDate) ? new Date(`${receiveDate}T12:00:00Z`) : null;
-  const receivedAt = chosen && !Number.isNaN(chosen.getTime()) ? chosen : new Date();
+  const receivedAt = parseReceiveDate(str(f, "receiveDate")) ?? new Date();
 
   if (!id) redirect("/courier/returns?error=Invalid+order");
   const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, id)).limit(1);

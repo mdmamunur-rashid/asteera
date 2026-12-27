@@ -3,7 +3,8 @@ import { desc, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { fmt } from "@/lib/util";
 import { getCostMap } from "@/lib/order-costs";
-import { receiveReturnOrder, saveReturnCourierCostAction } from "./actions";
+import DateField from "@/components/DateField";
+import { receiveReturnOrder, saveReturnCourierCostAction, saveReturnDateAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,7 @@ export default async function ReturnOrdersPage({
       return {
         ...o,
         received: Boolean(rec),
+        recId: rec?.id ?? 0,
         recType: rec?.returnType ?? (o.status === "Partial Delivery" ? "Partial" : "Full"),
         recSku,
         recQty,
@@ -125,7 +127,13 @@ export default async function ReturnOrdersPage({
                     <td>{r.recType}</td>
                     <td>৳ {fmt(r.returnCost)}</td>
                     <td><span className="badge ok">Received</span></td>
-                    <td style={{ whiteSpace: "nowrap" }}>{r.recAt || "—"}</td>
+                    <td>
+                      <form action={saveReturnDateAction} style={{ display: "flex", gap: 4, alignItems: "center", margin: 0 }}>
+                        <input type="hidden" name="returnId" value={r.recId} />
+                        <DateField key={r.recAt} name="receiveDate" defaultValue={r.recAt} max={todayBd} />
+                        <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 12 }}>Save</button>
+                      </form>
+                    </td>
                   </>
                 ) : (
                   <>
@@ -143,7 +151,7 @@ export default async function ReturnOrdersPage({
                     </form>
                   </td>
                   <td>
-                    <input form={`receive-${r.id}`} name="receiveDate" type="date" defaultValue={todayBd} max={todayBd} required title="Receive date" style={{ width: 135, padding: "4px 6px", fontSize: 12 }} />
+                    <DateField form={`receive-${r.id}`} name="receiveDate" defaultValue={todayBd} max={todayBd} />
                   </td>
                   </>
                 )}
