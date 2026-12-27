@@ -13,3 +13,7 @@ export const billDay = sql<string>`(CASE
   WHEN ${schema.orders.billDate} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN LEFT(${schema.orders.billDate}, 10)
   WHEN ${schema.orders.status} IN (${sql.join(SHIPPED.map((s) => sql`${s}`), sql`, `)}) THEN ${schema.orders.date}::text
 END)`;
+
+/** Reports can count an order on its bill date (the default) or on the day it was ordered. */
+export type DateBasis = "bill" | "order";
+export const dayOf = (basis: DateBasis) => (basis === "order" ? sql<string>`LEFT(${schema.orders.date}::text, 10)` : billDay);

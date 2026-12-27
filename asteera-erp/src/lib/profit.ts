@@ -1,6 +1,6 @@
 import { and, getTableColumns, gte, inArray, lte, notInArray, asc, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { billDay } from "./bill-day";
+import { dayOf, type DateBasis } from "./bill-day";
 import { getCostMap } from "./order-costs";
 import { courierSpend, notCsvCourierExpense } from "./courier-spend";
 
@@ -35,10 +35,11 @@ function skuQtys(skuText: string, qtyText: string): [string, number][] {
   return skus.map((sku, i) => [sku, skus.length === 1 ? qtys[0] || 1 : qtys.length === skus.length ? qtys[i] : qtys[0] % skus.length === 0 ? qtys[0] / skus.length : 1]);
 }
 
-export async function computeProfit(from: string, to: string): Promise<Profit> {
+export async function computeProfit(from: string, to: string, basis: DateBasis = "bill"): Promise<Profit> {
+  const day = dayOf(basis);
   const [orders, costs, units, expenseRows] = await Promise.all([
-    db.select({ ...getTableColumns(schema.orders), billDay }).from(schema.orders)
-      .where(and(gte(billDay, from), lte(billDay, to), notInArray(schema.orders.status, ["", "New", "Cancelled"]))),
+    db.select({ ...getTableColumns(schema.orders), day }).from(schema.orders)
+      .where(and(gte(day, from), lte(day, to), notInArray(schema.orders.status, ["", "New", "Cancelled"]))),
     getCostMap(),
     unitCosts(),
     db.select({ id: schema.expenses.id, date: schema.expenses.date, category: schema.expenses.category, purpose: schema.expenses.purpose, amount: schema.expenses.amount }).from(schema.expenses)
@@ -78,7 +79,7 @@ export async function computeProfit(from: string, to: string): Promise<Profit> {
       }
     } else gap = false;
     return {
-      id: o.id, date: o.billDay, ref: o.invoiceNo || `Q ${o.queryNo || o.id}`, status: o.status,
+      id: o.id, date: o.day, ref: o.invoiceNo || `Q ${o.queryNo || o.id}`, status: o.status,
       skus: parts.map(([s, q]) => `${s} × ${q}`).join(", "),
       sales, product, courier: spend.courier, returnExtra: spend.returnExtra,
       profit: sales - product - spend.courier - spend.returnExtra, missing: gap,

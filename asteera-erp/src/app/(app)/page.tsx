@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
@@ -10,7 +11,7 @@ import { getStockMap } from "@/lib/queries";
 import { getDefaultBrand } from "@/lib/settings";
 import { fmt } from "@/lib/util";
 import { getCostMap } from "@/lib/order-costs";
-import { billDay } from "@/lib/bill-day";
+import { dayOf, type DateBasis } from "@/lib/bill-day";
 import { computeProfit } from "@/lib/profit";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ function bdToday(): string {
   return new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
 }
 
-export default async function Dashboard({ searchParams }: { searchParams: Promise<{ date?: string; from?: string; to?: string }> }) {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ date?: string; from?: string; to?: string; by?: string }> }) {
   const s = await getSession();
   const [dbUser] = s ? await db.select().from(schema.users).where(eq(schema.users.id, s.uid)).limit(1) : [];
   const liveSession = s && dbUser
@@ -40,20 +41,24 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const [from, reportDate] = first <= last ? [first, last] : [last, first];
   const period = from === reportDate ? reportDate : `${from} to ${reportDate}`;
   const month = reportDate.slice(0, 7);
+  // Which date an order counts on: its bill date (default) or its order date.
+  const basis: DateBasis = params.by === "order" ? "order" : "bill";
+  const basisLabel = basis === "order" ? "order date" : "bill date";
+  const day = dayOf(basis);
 
   const [brand, items, stock, salesRow, poRow, poPaid, expRow, ledgerRow, statusRows, brandRows] = await Promise.all([
     getDefaultBrand(),
     db.select().from(schema.items),
     getStockMap(),
     db.select({ t: sql<number>`COALESCE(SUM(${schema.orders.total}),0)`, c: sql<number>`COUNT(*)`, paid: sql<number>`COALESCE(SUM(${schema.orders.paid}),0)` })
-      .from(schema.orders).where(sql`LEFT(${billDay}, 7) = ${month} AND ${schema.orders.status} NOT IN ('Cancelled','New')`),
+      .from(schema.orders).where(sql`LEFT(${day}, 7) = ${month} AND ${schema.orders.status} NOT IN ('Cancelled','New')`),
     db.select({ cost: sql<number>`COALESCE(SUM(${schema.purchaseLines.qty}*${schema.purchaseLines.unitCost}),0)` }).from(schema.purchaseLines),
     db.select({ p: sql<number>`COALESCE(SUM(${schema.purchaseOrders.paid}),0)` }).from(schema.purchaseOrders),
     db.select({ t: sql<number>`COALESCE(SUM(${schema.expenses.amount}),0)` }).from(schema.expenses).where(sql`TO_CHAR(${schema.expenses.date}, 'YYYY-MM') = ${month}`),
     db.select({ due: sql<number>`COALESCE(SUM(${schema.ledgerEntries.totalDue}-${schema.ledgerEntries.amountPaid}),0)` }).from(schema.ledgerEntries),
     db.select({ s: schema.orders.status, c: sql<number>`COUNT(*)` }).from(schema.orders).groupBy(schema.orders.status),
     db.select({ p: schema.orders.pageName, c: sql<number>`COUNT(*)`, t: sql<number>`COALESCE(SUM(${schema.orders.total}),0)` })
-      .from(schema.orders).where(sql`LEFT(${billDay}, 7) = ${month} AND ${schema.orders.status} NOT IN ('Cancelled')`)
+      .from(schema.orders).where(sql`LEFT(${day}, 7) = ${month} AND ${schema.orders.status} NOT IN ('Cancelled')`)
       .groupBy(schema.orders.pageName),
   ]);
 
@@ -62,16 +67,16 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const poOwed = Number(poRow[0].cost) - Number(poPaid[0].p);
 
   const monthEnd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
-  const [dayProfit, monthProfit, costs] = await Promise.all([computeProfit(from, reportDate), computeProfit(`${month}-01`, monthEnd), getCostMap()]);
+  const [dayProfit, monthProfit, costs] = await Promise.all([computeProfit(from, reportDate, basis), computeProfit(`${month}-01`, monthEnd, basis), getCostMap()]);
 
   const pathaoMonth = await db
-    .select({ id: schema.orders.id, date: billDay, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid, deliveryCharge: schema.orders.deliveryCharge })
+    .select({ id: schema.orders.id, date: day, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid, deliveryCharge: schema.orders.deliveryCharge })
     .from(schema.orders)
-    .where(sql`LEFT(${billDay}, 7) = ${month} AND ${schema.orders.courier} = 'Pathao' AND ${schema.orders.status} NOT IN ('Cancelled','New')`);
+    .where(sql`LEFT(${day}, 7) = ${month} AND ${schema.orders.courier} = 'Pathao' AND ${schema.orders.status} NOT IN ('Cancelled','New')`);
   const pathaoPeriod = await db
-    .select({ id: schema.orders.id, date: billDay, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid, deliveryCharge: schema.orders.deliveryCharge })
+    .select({ id: schema.orders.id, date: day, invoiceNo: schema.orders.invoiceNo, queryNo: schema.orders.queryNo, status: schema.orders.status, courierPaid: schema.orders.courierPaid, deliveryCharge: schema.orders.deliveryCharge })
     .from(schema.orders)
-    .where(sql`${billDay} >= ${from} AND ${billDay} <= ${reportDate} AND ${schema.orders.courier} = 'Pathao' AND ${schema.orders.status} NOT IN ('Cancelled','New')`);
+    .where(sql`${day} >= ${from} AND ${day} <= ${reportDate} AND ${schema.orders.courier} = 'Pathao' AND ${schema.orders.status} NOT IN ('Cancelled','New')`);
   const stockLines = items.map((i) => ({
     id: i.id, sku: i.sku, name: i.name, size: i.size, price: i.purchasePrice,
     purchased: stock.get(i.id)?.purchased ?? 0, sold: stock.get(i.id)?.sold ?? 0, remaining: stock.get(i.id)?.remaining ?? 0,
@@ -80,9 +85,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // Order value of each of the 14 days ending on the report date.
   const trendDates = Array.from({ length: 14 }, (_, i) => new Date(Date.parse(`${reportDate}T00:00:00Z`) - (13 - i) * 86_400_000).toISOString().slice(0, 10));
   const trendRows = await db
-    .select({ date: billDay, total: sql<number>`COALESCE(SUM(${schema.orders.total}),0)`, orders: sql<number>`COUNT(*)` })
+    .select({ date: day, total: sql<number>`COALESCE(SUM(${schema.orders.total}),0)`, orders: sql<number>`COUNT(*)` })
     .from(schema.orders)
-    .where(sql`${billDay} >= ${trendDates[0]} AND ${billDay} <= ${reportDate} AND ${schema.orders.status} NOT IN ('Cancelled','New')`)
+    .where(sql`${day} >= ${trendDates[0]} AND ${day} <= ${reportDate} AND ${schema.orders.status} NOT IN ('Cancelled','New')`)
     .groupBy(sql`1`);
   const trendMap = new Map(trendRows.map((r) => [String(r.date), r]));
   const trend = trendDates.map((date) => ({ date, total: Number(trendMap.get(date)?.total ?? 0), orders: Number(trendMap.get(date)?.orders ?? 0) }));
@@ -95,7 +100,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     <>
       <div className="dash-head noprint">
         <h2>Dashboard</h2>
-        <PeriodFilter base="/" from={from} to={reportDate}><PrintButton /></PeriodFilter>
+        <div className="om-switch" role="group" aria-label="Count orders by">
+          {(["bill", "order"] as const).map((b) => (
+            <Link key={b} href={`/?from=${from}&to=${reportDate}&by=${b}`} className={basis === b ? "on" : ""} aria-current={basis === b ? "true" : undefined}>
+              By {b} date
+            </Link>
+          ))}
+        </div>
+        <PeriodFilter base="/" from={from} to={reportDate} extra={basis === "order" ? { by: "order" } : {}}><PrintButton /></PeriodFilter>
       </div>
 
       <div className="dash-kpis noprint">
@@ -126,11 +138,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <SalesTrend days={trend} />
         </div>
         {showCost && <div className="card">
-          <h3 style={{ marginTop: 0 }}>Profit calculation · {period}</h3>
+          <h3 style={{ marginTop: 0 }}>Profit calculation · {period} · by {basisLabel}</h3>
           <ProfitBreakdown p={dayProfit} />
         </div>}
         {showCost && <div className="card">
-          <h3 style={{ marginTop: 0 }}>Profit calculation · {month}</h3>
+          <h3 style={{ marginTop: 0 }}>Profit calculation · {month} · by {basisLabel}</h3>
           <ProfitBreakdown p={monthProfit} />
         </div>}
       </div>
@@ -153,7 +165,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       {/* Daily order-by-order Profit / Loss (printable) */}
       {showCost && <div className="card" style={{ overflowX: "auto" }}>
         <h3 style={{ margin: 0, color: "var(--teal)" }}>{brand.name} — Profit &amp; Loss Report</h3>
-        <small style={{ color: "var(--muted)" }}>Period: <b>{period}</b> · order by order, expenses taken off the total</small>
+        <small style={{ color: "var(--muted)" }}>Period: <b>{period}</b> · counted by {basisLabel}, order by order, expenses taken off the total</small>
         <table className="invoice-table" style={{ marginTop: 10 }}>
           <thead>
             <tr><th>Order</th><th>Products</th><th>Status</th><th>Sold (৳)</th><th>Product cost (৳)</th><th>Courier (৳)</th><th>Extra return (৳)</th><th>Profit (৳)</th></tr>
