@@ -141,7 +141,15 @@ export default function OrderSheetModern({
   const [map, setMap] = useState<MapAt | null>(null);
   const [copied, setCopied] = useState(0);
   const [editIds, setEditIds] = useState<number[]>([]);
-  const [flag, setFlag] = useState<"all" | "todo" | "done">("all");
+  // Opens on what is still left to check; another choice is remembered per browser.
+  const [flag, setFlag] = useState<"todo" | "done" | "all">("todo");
+  useEffect(() => { try { const v = localStorage.getItem("sheetCheckFilter"); if (v === "done" || v === "all") setFlag(v); } catch { /* unchecked only */ } }, []);
+  const pickFlag = (v: "todo" | "done" | "all") => {
+    setFlag(v);
+    try { localStorage.setItem("sheetCheckFilter", v); } catch { /* not remembered */ }
+  };
+  const checkedOf = (id: number): CellMeta | undefined => meta[id]?.[CHECKED_KEY];
+  const matchesFlag = (r: OrderSheetRow) => flag === "all" || Boolean(checkedOf(r.id)) === (flag === "done");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const more = useRef<HTMLDivElement>(null);
 
@@ -153,17 +161,17 @@ export default function OrderSheetModern({
         .some((v) => String(v ?? "").toLowerCase().includes(text)));
   }, [rows, q]);
 
-  const counts = useMemo(() => {
+  const flagged = searched.filter(matchesFlag);
+  const counts = (() => {
     const m = new Map<string, number>();
-    for (const r of searched) m.set(r.status || "New", (m.get(r.status || "New") ?? 0) + 1);
+    for (const r of flagged) m.set(r.status || "New", (m.get(r.status || "New") ?? 0) + 1);
     const known = Object.keys(TONES);
     return [...m].sort((a, b) => (known.indexOf(a[0]) + 1 || 99) - (known.indexOf(b[0]) + 1 || 99));
-  }, [searched]);
+  })();
 
-  const checkedOf = (id: number): CellMeta | undefined => meta[id]?.[CHECKED_KEY];
   const byStatus = status === null ? searched : searched.filter((r) => (r.status || "New") === status);
   const doneCount = byStatus.filter((r) => checkedOf(r.id)).length;
-  const list = flag === "all" ? byStatus : byStatus.filter((r) => Boolean(checkedOf(r.id)) === (flag === "done"));
+  const list = byStatus.filter(matchesFlag);
   const shown = list.slice(0, limit);
   const codTotal = list.reduce((s, r) => s + (Number(r.cod) || 0), 0);
 
@@ -217,7 +225,7 @@ export default function OrderSheetModern({
 
       <div className="om-chips">
         <button type="button" className={`om-chip ${status === null ? "on" : ""}`} style={{ "--c": "#0f4c46", "--s": "#e6f2f0" } as React.CSSProperties} onClick={() => setStatus(null)}>
-          All <span>{searched.length}</span>
+          All <span>{flagged.length}</span>
         </button>
         {counts.map(([s, n]) => {
           const [c, soft] = toneOf(s);
@@ -230,8 +238,8 @@ export default function OrderSheetModern({
       </div>
 
       <div className="om-flags">
-        {([["all", `All (${byStatus.length})`], ["todo", `⚑ To check (${byStatus.length - doneCount})`], ["done", `✔ Checked (${doneCount})`]] as const).map(([k, label]) => (
-          <button key={k} type="button" className={flag === k ? "on" : ""} aria-pressed={flag === k} onClick={() => setFlag(k)}>{label}</button>
+        {([["todo", `⚑ Unchecked (${byStatus.length - doneCount})`], ["done", `✔ Checked (${doneCount})`], ["all", `All (${byStatus.length})`]] as const).map(([k, label]) => (
+          <button key={k} type="button" className={flag === k ? "on" : ""} aria-pressed={flag === k} onClick={() => pickFlag(k)}>{label}</button>
         ))}
       </div>
 
@@ -347,7 +355,7 @@ export default function OrderSheetModern({
         })}
       </div>
 
-      {list.length === 0 && <div className="om-empty">No orders match.</div>}
+      {list.length === 0 && <div className="om-empty">{flag === "todo" && byStatus.length > 0 ? "✔ Everything here is checked." : "No orders match."}</div>}
       {shown.length < list.length && <div ref={more} className="om-empty">Loading more…</div>}
 
       {map && (
