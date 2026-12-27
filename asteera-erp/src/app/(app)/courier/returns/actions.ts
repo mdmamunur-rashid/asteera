@@ -29,6 +29,10 @@ export async function receiveReturnOrder(f: FormData) {
   const receiveQty = Math.max(0, num(f, "receiveQty"));
   const returnCost = Math.max(0, num(f, "returnCost"));
   const note = str(f, "note");
+  // Chosen receive date, kept at noon so the day never shifts; empty or invalid means now.
+  const receiveDate = str(f, "receiveDate");
+  const chosen = /^\d{4}-\d{2}-\d{2}$/.test(receiveDate) ? new Date(`${receiveDate}T12:00:00Z`) : null;
+  const receivedAt = chosen && !Number.isNaN(chosen.getTime()) ? chosen : new Date();
 
   if (!id) redirect("/courier/returns?error=Invalid+order");
   const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, id)).limit(1);
@@ -95,6 +99,7 @@ export async function receiveReturnOrder(f: FormData) {
       ),
       returnCost,
       note,
+      createdAt: receivedAt,
     });
   });
 

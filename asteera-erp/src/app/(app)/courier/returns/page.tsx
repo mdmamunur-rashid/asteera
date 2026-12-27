@@ -25,6 +25,9 @@ export default async function ReturnOrdersPage({
     getCostMap(),
   ]);
 
+  // Today in Bangladesh (UTC+6), the default receive date.
+  const todayBd = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+
   const returnByOrderId = new Map<number, (typeof returns)[number]>();
   for (const r of returns) {
     if (!returnByOrderId.has(r.orderId)) returnByOrderId.set(r.orderId, r);
@@ -88,13 +91,14 @@ export default async function ReturnOrdersPage({
               <th>Return Type</th>
               <th>Return Cost</th>
               <th>Receive Status</th>
+              <th>Receive Date</th>
               <th>Courier Cost</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>
+                <td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>
                   No returned or partial delivery orders found.
                 </td>
               </tr>
@@ -120,14 +124,13 @@ export default async function ReturnOrdersPage({
                     <td>{r.recQty}</td>
                     <td>{r.recType}</td>
                     <td>৳ {fmt(r.returnCost)}</td>
-                    <td>
-                      <span className="badge ok">Received</span>
-                      {r.recAt && <><br /><small style={{ color: "var(--muted)" }}>{r.recAt}</small></>}
-                    </td>
+                    <td><span className="badge ok">Received</span></td>
+                    <td style={{ whiteSpace: "nowrap" }}>{r.recAt || "—"}</td>
                   </>
                 ) : (
+                  <>
                   <td colSpan={5}>
-                    <form action={receiveReturnOrder} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", margin: 0 }}>
+                    <form id={`receive-${r.id}`} action={receiveReturnOrder} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", margin: 0 }}>
                       <input type="hidden" name="id" value={r.id} />
                       <input name="returnSku" defaultValue={r.productSku} placeholder="Return SKU" style={{ width: 110, padding: "4px 6px", fontSize: 12 }} />
                       <input name="receiveQty" type="number" step="any" min={0} defaultValue={Number(r.productQty) || 1} placeholder="Qty" style={{ width: 64, padding: "4px 6px", fontSize: 12 }} />
@@ -139,6 +142,10 @@ export default async function ReturnOrdersPage({
                       <button className="btn" style={{ padding: "5px 10px", fontSize: 12 }}>Receive</button>
                     </form>
                   </td>
+                  <td>
+                    <input form={`receive-${r.id}`} name="receiveDate" type="date" defaultValue={todayBd} max={todayBd} required title="Receive date" style={{ width: 135, padding: "4px 6px", fontSize: 12 }} />
+                  </td>
+                  </>
                 )}
                 <td style={{ minWidth: 170 }}>
                   <small style={{ color: "var(--muted)" }}>Delivery: ৳ {fmt(costMap.get(r.id)?.courier ?? 0)}</small>
