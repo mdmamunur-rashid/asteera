@@ -35,6 +35,9 @@ export default async function DailyProductionPage({ searchParams }: { searchPara
 
   const totalQty = rows.reduce((s, r) => s + Number(r.qty), 0);
   const totalAmount = rows.reduce((s, r) => s + r.amount, 0);
+  // Goj per work: the same cloth passes through several works, so different works are never added together.
+  const gojByWork = new Map<string, number>();
+  for (const r of rows) if (r.perGoj) gojByWork.set(r.type, (gojByWork.get(r.type) ?? 0) + r.billQty);
 
   return (
     <>
@@ -98,7 +101,11 @@ export default async function DailyProductionPage({ searchParams }: { searchPara
               <td colSpan={4 + Number(show.supplier) + Number(show.worker)} style={{ textAlign: "right" }}><b>Grand Total</b></td>
               {/* the same pieces appear once per work, so a quantity total only means something for one work */}
               <td><b>{work ? fmt(totalQty) : ""}</b></td>
-              <td />
+              <td>
+                {[...gojByWork].map(([type, goj]) => (
+                  <div key={type} style={{ whiteSpace: "nowrap" }}><b>{work ? "" : `${type}: `}{fmt(goj)} goj</b></div>
+                ))}
+              </td>
               <td colSpan={3}><b>৳ {fmt(totalAmount)}</b></td>
             </tr>
           </tfoot>
