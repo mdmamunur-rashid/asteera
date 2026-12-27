@@ -1174,3 +1174,7 @@ table input, table select {
   .dash-banner .toolbar { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
   .dash-banner .toolbar > * { flex: none; white-space: nowrap; }
 }
+/* Campaign page: the entry form stays on screen; the summary line folds it away. */
+.card.camp-add { position: sticky; top: -14px; z-index: 20; box-shadow: var(--shadow-md); }
+.camp-add > summary { cursor: pointer; }
+@media (max-width: 900px) { .card.camp-add { top: 50px; max-height: 45vh; overflow-y: auto; } }

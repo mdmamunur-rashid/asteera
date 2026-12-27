@@ -34,6 +34,20 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
       {error && <div className="err">{error}</div>}
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
 
+      <details className="card camp-add" open>
+        <summary><b>+ Add Campaign Entry</b></summary>
+        <form action={createCampaign} className="form" style={{ marginTop: 12 }}>
+          <label>Date<input type="date" name="date" defaultValue={today()} /></label>
+          <label>Campaign Name<input name="name" required /></label>
+          <label>Brand / Page<input name="brand" placeholder="Asteera / Hayabin" /></label>
+          <label>Ad Spend (৳)<input type="number" step="any" name="spend" defaultValue={0} /></label>
+          <label>Orders<input type="number" name="ordersCount" defaultValue={0} /></label>
+          <label>Revenue (৳)<input type="number" step="any" name="revenue" defaultValue={0} /></label>
+          <label>Notes<input name="notes" /></label>
+          <button className="btn">Save</button>
+        </form>
+      </details>
+
       <form className="toolbar" action="/campaigns">
         <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>From <input type="date" name="from" defaultValue={from} key={`f${from}`} /></label>
         <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>To <input type="date" name="to" defaultValue={to} key={`t${to}`} /></label>
@@ -50,20 +64,6 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
         <h3 style={{ marginTop: 0 }}>By page{filtered ? " (filtered)" : ""}</h3>
         <CampaignByPage rows={rows} pageHref={(page) => `/campaigns?${new URLSearchParams({ ...(from && { from }), ...(to && { to }), ...(q && { q }), brand: page })}`} />
       </div>
-
-      <details className="card">
-        <summary><b>+ Add Campaign Entry</b></summary>
-        <form action={createCampaign} className="form" style={{ marginTop: 12 }}>
-          <label>Date<input type="date" name="date" defaultValue={today()} /></label>
-          <label>Campaign Name<input name="name" required /></label>
-          <label>Brand / Page<input name="brand" placeholder="Asteera / Hayabin" /></label>
-          <label>Ad Spend (৳)<input type="number" step="any" name="spend" defaultValue={0} /></label>
-          <label>Orders<input type="number" name="ordersCount" defaultValue={0} /></label>
-          <label>Revenue (৳)<input type="number" step="any" name="revenue" defaultValue={0} /></label>
-          <label>Notes<input name="notes" /></label>
-          <button className="btn">Save</button>
-        </form>
-      </details>
 
       <div className="card" style={{ overflowX: "auto" }}>
         <table>
