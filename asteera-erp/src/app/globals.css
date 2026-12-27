@@ -1178,3 +1178,14 @@ table input, table select {
 .card.camp-add { position: sticky; top: -14px; z-index: 20; box-shadow: var(--shadow-md); }
 .camp-add > summary { cursor: pointer; }
 @media (max-width: 900px) { .card.camp-add { top: 50px; max-height: 45vh; overflow-y: auto; } }
+
+/* Settings: shortcuts, search and tabs above the sections */
+.set-todo { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 8px 12px; margin-bottom: 10px; font-size: 13px; color: #7c2d12; }
+.set-todo button { border: 1px solid #fdba74; background: #fff; color: #7c2d12; border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.set-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.set-bar input { flex: 1 1 240px; min-width: 0; margin: 0; }
+.set-tabs { display: flex; gap: 6px; overflow-x: auto; max-width: 100%; }
+.set-tabs button { flex: none; border: 1px solid var(--line-strong); background: #fff; color: var(--muted); border-radius: 999px; padding: 6px 13px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.set-tabs button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.set-list { display: flex; flex-direction: column; }
+.set-list .set-sec { scroll-margin-top: 60px; }

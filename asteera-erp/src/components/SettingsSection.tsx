@@ -2,18 +2,21 @@ import type { ReactNode } from "react";
 
 /** A collapsible Settings section: icon + title + one-line description + optional badge, chevron on the right. */
 export default function SettingsSection({
-  icon, title, desc, badge, tone = "default", id, children,
+  icon, title, desc, badge, tone = "default", id, group, order, children,
 }: {
   icon: string;
   title: string;
   desc?: string;
   badge?: ReactNode;
   tone?: "default" | "ok" | "warn" | "danger";
-  id?: string;
+  id: string;
+  /** Tab it belongs to, and its position on the page. */
+  group: "business" | "courier" | "web" | "system";
+  order: number;
   children: ReactNode;
 }) {
   return (
-    <details id={id} className={`set-sec set-${tone}`}>
+    <details id={id} data-group={group} style={{ order }} className={`set-sec set-${tone}`}>
       <summary>
         <span className="set-ico" aria-hidden>{icon}</span>
         <span className="set-ttl">

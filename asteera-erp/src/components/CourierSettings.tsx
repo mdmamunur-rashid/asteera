@@ -20,20 +20,19 @@ export default function CourierSettings({ brands, cfg }: { brands: Brand[]; cfg:
 
   return (
     <>
-      <SettingsSection icon="🚚" title="Pathao accounts" desc="Store ID and login for each page" badge={<span className="badge">{brands.filter(hasLogin).length} of {brands.length} pages</span>}>
+      <SettingsSection icon="🚚" id="pathao" group="courier" order={3} title="Pathao accounts" desc="Store ID and login for each page" badge={<span className="badge">{brands.filter(hasLogin).length} of {brands.length} pages</span>}>
         {brands.map((b) => {
           const store = String(b.pathaoStoreId ?? "").trim();
           const dup = Boolean(store) && brands.some((o) => o.id !== b.id && String(o.pathaoStoreId ?? "").trim() === store);
           return (
-            <form key={b.id} action={savePathaoAccount} className="form" style={card}>
+            <details key={b.id} id={`pathao-${b.id}`} style={card}>
+              <summary style={{ cursor: "pointer" }}>
+                <b>{b.name}</b> <span className="badge">Store {store || "—"}</span>{" "}
+                {dup && <span className="badge bad">Same Store ID as another page</span>}{" "}
+                <Badge ok={hasLogin(b)}>{hasLogin(b) ? "Own login" : "Uses shared login"}</Badge>
+              </summary>
+            <form action={savePathaoAccount} className="form" style={{ marginTop: 10 }}>
               <input type="hidden" name="id" value={b.id} />
-              <div style={{ ...head, gridColumn: "1 / -1" }}>
-                <b>{b.name}</b>
-                <span>
-                  {dup && <span className="badge bad" style={{ marginRight: 6 }}>Store ID same as another page</span>}
-                  <Badge ok={hasLogin(b)}>{hasLogin(b) ? "Own login" : "Uses shared login"}</Badge>
-                </span>
-              </div>
               <label>Store ID<input name="pathaoStoreId" defaultValue={b.pathaoStoreId ?? ""} /></label>
               <label>Client ID<input name="pathaoClientId" defaultValue={b.pathaoClientId ?? ""} autoComplete="off" /></label>
               <label>Client Secret<input name="pathaoClientSecret" type="password" autoComplete="new-password" placeholder={secretHint(b.pathaoClientSecret)} /></label>
@@ -41,6 +40,7 @@ export default function CourierSettings({ brands, cfg }: { brands: Brand[]; cfg:
               <label>Password<input name="pathaoPassword" type="password" autoComplete="new-password" placeholder={secretHint(b.pathaoPassword)} /></label>
               <button className="btn" style={{ gridColumn: "1 / -1", justifySelf: "start" }}>Save {b.name}</button>
             </form>
+            </details>
           );
         })}
         <h4 style={{ margin: "16px 0 6px" }}>Shared by all pages</h4>
@@ -57,10 +57,12 @@ export default function CourierSettings({ brands, cfg }: { brands: Brand[]; cfg:
         <p style={{ fontSize: 12, color: "var(--muted)" }}>Webhook URL for Pathao &amp; Steadfast: <code>https://asteeraerp.com/api/webhooks/courier</code></p>
       </SettingsSection>
 
-      <SettingsSection icon="📦" title="Steadfast accounts" desc="Several accounts per page; the active one sends the orders" badge={<span className="badge">{accounts.length} added</span>}>
+      <SettingsSection icon="📦" id="steadfast" group="courier" order={4} title="Steadfast accounts" desc="Several accounts per page; the active one sends the orders" badge={<span className="badge">{accounts.length} added</span>}>
         {brands.map((b) => (
-          <div key={b.id} style={card}>
-            <div style={head}><b>{b.name}</b></div>
+          <details key={b.id} id={`steadfast-${b.id}`} style={card}>
+            <summary style={{ cursor: "pointer", marginBottom: 6 }}>
+              <b>{b.name}</b> <span className="badge">{accounts.filter((a) => a.brandId === b.id).length} account(s)</span>
+            </summary>
             {accounts.filter((a) => a.brandId === b.id).map((a) => (
               <div key={a.id} style={{ ...head, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
                 <span>{a.label} <small style={{ color: "var(--muted)" }}>key …{a.apiKey.slice(-4)}</small> {a.active && <span className="badge ok">Active</span>}</span>
@@ -85,7 +87,7 @@ export default function CourierSettings({ brands, cfg }: { brands: Brand[]; cfg:
               <label>Secret Key<input name="secretKey" type="password" autoComplete="new-password" required /></label>
               <button className="btn secondary" style={{ gridColumn: "1 / -1", justifySelf: "start" }}>+ Add account</button>
             </form>
-          </div>
+          </details>
         ))}
         <h4 style={{ margin: "16px 0 6px" }}>Fallback account</h4>
         <form action={saveSharedCourier} className="form">
@@ -95,7 +97,7 @@ export default function CourierSettings({ brands, cfg }: { brands: Brand[]; cfg:
         </form>
       </SettingsSection>
 
-      <SettingsSection icon="🌐" title="Website orders" desc="One API key for each page's website">
+      <SettingsSection icon="🌐" id="website-orders" group="web" order={8} title="Website orders" desc="One API key for each page's website">
         <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 0 }}>
           Press <b>Generate</b>, then <b>Save</b>, then <b>Copy</b> the key into that website as <code>ASTEERA_ERP_API_KEY</code>.
           Orders sent with a page&apos;s key are filed under that page. Once any key is saved, a website without a valid key is rejected.
@@ -111,7 +113,7 @@ export default function CourierSettings({ brands, cfg }: { brands: Brand[]; cfg:
         ))}
       </SettingsSection>
 
-      <SettingsSection icon="💬" title="SMS" desc="Shipping message sent on courier dispatch" badge={<Badge ok={cfg.sms_enabled !== "false"}>{cfg.sms_enabled === "false" ? "Off" : "On"}</Badge>}>
+      <SettingsSection icon="💬" id="sms" group="web" order={9} title="SMS" desc="Shipping message sent on courier dispatch" badge={<Badge ok={cfg.sms_enabled !== "false"}>{cfg.sms_enabled === "false" ? "Off" : "On"}</Badge>}>
         <form action={saveSharedCourier} className="form" style={card}>
           <label>Send SMS on dispatch
             <select name="sms_enabled" defaultValue={cfg.sms_enabled ?? "true"}>
@@ -124,14 +126,16 @@ export default function CourierSettings({ brands, cfg }: { brands: Brand[]; cfg:
           <button className="btn" style={{ gridColumn: "1 / -1", justifySelf: "start" }}>Save shared SMS settings</button>
         </form>
         {brands.map((b) => (
-          <form key={b.id} action={savePageSms} className="form" style={card}>
+          <details key={b.id} id={`sms-${b.id}`} style={card}>
+            <summary style={{ cursor: "pointer" }}><b>{b.name}</b> <Badge ok={Boolean(cfg[smsKeyKey(b.id)])}>{cfg[smsKeyKey(b.id)] ? "Own key" : "Uses shared key"}</Badge></summary>
+          <form action={savePageSms} className="form" style={{ marginTop: 10 }}>
             <input type="hidden" name="id" value={b.id} />
-            <div style={{ ...head, gridColumn: "1 / -1" }}><b>{b.name}</b><Badge ok={Boolean(cfg[smsKeyKey(b.id)])}>{cfg[smsKeyKey(b.id)] ? "Own key" : "Uses shared key"}</Badge></div>
             <label>Own API Key<input name="key" type="password" autoComplete="new-password" placeholder={secretHint(cfg[smsKeyKey(b.id)])} /></label>
             <label>Own Sender ID<input name="sender" defaultValue={cfg[smsSenderKey(b.id)] ?? ""} placeholder="Blank = shared sender" /></label>
             {cfg[smsKeyKey(b.id)] && <label><span><input type="checkbox" name="clear" /> Remove own key</span></label>}
             <button className="btn" style={{ gridColumn: "1 / -1", justifySelf: "start" }}>Save {b.name}</button>
           </form>
+          </details>
         ))}
       </SettingsSection>
     </>
