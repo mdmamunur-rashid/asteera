@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { OrderSheetRow } from "@/components/OrderSheetClient";
 import type { DupColor } from "@/components/CustomerHistoryModal";
+import type { CellMeta, MetaMap } from "@/lib/order-cell-meta";
 import { ORDER_STATUSES } from "@/lib/util";
 
 /** "App" view of the order sheet: the same rows and auto-save, shown as colour-coded cards. */
@@ -37,6 +38,74 @@ const money = (n: number) => `৳${new Intl.NumberFormat("en-BD", { maximumFract
 
 type MapAt = { id: number; query: string; x: number; y: number };
 
+/** The final "checked" flag of an order is kept with the cell notes, under this key. */
+export const CHECKED_KEY = "_checked";
+
+// Saved in this order, so a value typed by hand wins over one worked out from an earlier field.
+const FIELDS: { key: keyof OrderSheetRow; label: string; number?: boolean; wide?: boolean; options?: string[] }[] = [
+  { key: "customerName", label: "Customer name" },
+  { key: "phone", label: "Phone" },
+  { key: "address", label: "Address", wide: true },
+  { key: "district", label: "District" },
+  { key: "productSku", label: "Product SKU" },
+  { key: "productQty", label: "Qty" },
+  { key: "size", label: "Size" },
+  { key: "courier", label: "Delivery method", options: ["", "Pathao", "Steadfast", "Carrybee", "RedX", "Other"] },
+  { key: "trackingNo", label: "Tracking no" },
+  { key: "total", label: "Product price", number: true },
+  { key: "deliveryCharge", label: "Delivery charge", number: true },
+  { key: "paid", label: "Paid", number: true },
+  { key: "discount", label: "Discount", number: true },
+];
+
+type Change = { key: keyof OrderSheetRow; value: string | number };
+
+/** Edit mode of one card. Only the fields actually typed in are saved. */
+function EditForm({ r, onSave, onCancel }: { r: OrderSheetRow; onSave: (changes: Change[]) => void; onCancel: () => void }) {
+  const [draft, setDraft] = useState<Partial<Record<string, string>>>({});
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const changes: Change[] = [];
+    for (const f of FIELDS) {
+      const v = draft[String(f.key)];
+      if (v === undefined || v === String(r[f.key] ?? "")) continue;
+      changes.push({ key: f.key, value: f.number ? Number(v.replace(/,/g, "")) || 0 : v });
+    }
+    onSave(changes);
+  };
+  return (
+    <form className="om-form" onSubmit={submit} onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }}>
+      {FIELDS.map((f) => {
+        const k = String(f.key);
+        const value = draft[k] ?? String(r[f.key] ?? "");
+        const change = (v: string) => setDraft((d) => ({ ...d, [k]: v }));
+        return (
+          <label key={k} className={f.wide ? "wide" : undefined}>
+            <span>{f.label}</span>
+            {f.options ? (
+              <select value={value} onChange={(e) => change(e.target.value)}>
+                {(f.options.includes(value) ? f.options : [value, ...f.options]).map((o) => <option key={o} value={o}>{o || "—"}</option>)}
+              </select>
+            ) : (
+              <input value={value} inputMode={f.number ? "decimal" : undefined} onChange={(e) => change(e.target.value)} />
+            )}
+          </label>
+        );
+      })}
+      <div className="om-form-actions wide">
+        <button type="submit" className="btn">Save</button>
+        <button type="button" className="btn secondary" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+/** "2026-12-27 03:10" (UTC) shown in Bangladesh time. */
+function bdTime(at?: string): string {
+  const d = new Date(`${String(at ?? "").replace(" ", "T")}Z`);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-GB", { timeZone: "Asia/Dhaka", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
+}
+
 export default function OrderSheetModern({
   rows,
   selectedIds,
@@ -48,6 +117,9 @@ export default function OrderSheetModern({
   onUpdate,
   onOpenDup,
   onOpenInSheet,
+  meta,
+  onSaveFields,
+  onCheck,
 }: {
   rows: OrderSheetRow[];
   selectedIds: number[];
@@ -59,12 +131,17 @@ export default function OrderSheetModern({
   onUpdate: (id: number, key: keyof OrderSheetRow, val: string) => void;
   onOpenDup: (p10: string) => void;
   onOpenInSheet: (id: number) => void;
+  meta: MetaMap;
+  onSaveFields: (id: number, changes: Change[]) => void;
+  onCheck: (id: number, checked: boolean) => void;
 }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [limit, setLimit] = useState(PAGE);
   const [map, setMap] = useState<MapAt | null>(null);
   const [copied, setCopied] = useState(0);
+  const [editIds, setEditIds] = useState<number[]>([]);
+  const [flag, setFlag] = useState<"all" | "todo" | "done">("all");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const more = useRef<HTMLDivElement>(null);
 
@@ -83,11 +160,14 @@ export default function OrderSheetModern({
     return [...m].sort((a, b) => (known.indexOf(a[0]) + 1 || 99) - (known.indexOf(b[0]) + 1 || 99));
   }, [searched]);
 
-  const list = status === null ? searched : searched.filter((r) => (r.status || "New") === status);
+  const checkedOf = (id: number): CellMeta | undefined => meta[id]?.[CHECKED_KEY];
+  const byStatus = status === null ? searched : searched.filter((r) => (r.status || "New") === status);
+  const doneCount = byStatus.filter((r) => checkedOf(r.id)).length;
+  const list = flag === "all" ? byStatus : byStatus.filter((r) => Boolean(checkedOf(r.id)) === (flag === "done"));
   const shown = list.slice(0, limit);
   const codTotal = list.reduce((s, r) => s + (Number(r.cod) || 0), 0);
 
-  useEffect(() => { setLimit(PAGE); }, [q, status]);
+  useEffect(() => { setLimit(PAGE); }, [q, status, flag]);
 
   // Draws more cards as the bottom comes into view.
   useEffect(() => {
@@ -149,6 +229,12 @@ export default function OrderSheetModern({
         })}
       </div>
 
+      <div className="om-flags">
+        {([["all", `All (${byStatus.length})`], ["todo", `⚑ To check (${byStatus.length - doneCount})`], ["done", `✔ Checked (${doneCount})`]] as const).map(([k, label]) => (
+          <button key={k} type="button" className={flag === k ? "on" : ""} aria-pressed={flag === k} onClick={() => setFlag(k)}>{label}</button>
+        ))}
+      </div>
+
       <div className="om-grid">
         {shown.map((r) => {
           const [c, soft] = toneOf(r.status);
@@ -156,20 +242,27 @@ export default function OrderSheetModern({
           const p10 = String(r.phone).replace(/\D/g, "").slice(-10);
           const dup = dupCounts.get(p10) ?? 0;
           const color = dupColors.get(p10);
+          const done = checkedOf(r.id);
+          const editing = !done && editIds.includes(r.id);
+          const stopEdit = () => setEditIds((ids) => ids.filter((x) => x !== r.id));
           const statusOptions = ORDER_STATUSES.includes(r.status) ? ORDER_STATUSES : [r.status, ...ORDER_STATUSES].filter(Boolean);
           return (
-            <article key={r.id} className={`om-card ${dirtyIds.has(r.id) ? "dirty" : ""}`} style={{ "--c": c, "--s": soft } as React.CSSProperties}>
+            <article key={r.id} className={`om-card ${dirtyIds.has(r.id) ? "dirty" : ""} ${done ? "done" : ""}`} style={{ "--c": c, "--s": soft } as React.CSSProperties}>
               <header>
                 <label className="om-ref">
                   <input type="checkbox" checked={selectedIds.includes(r.id)} onChange={() => onToggle(r.id)} />
                   <b>{r.invoiceNo || `Q ${r.queryNo || r.id}`}</b>
                 </label>
-                <select className="om-status" value={r.status || "New"} onChange={(e) => onUpdate(r.id, "status", e.target.value)} aria-label="Order status">
+                <select className="om-status" disabled={Boolean(done)} value={r.status || "New"} onChange={(e) => onUpdate(r.id, "status", e.target.value)} aria-label="Order status">
                   {statusOptions.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </header>
               <div className="om-meta">{[r.date, r.pageName, r.initiateBy].filter(Boolean).join(" · ")}</div>
 
+              {editing && <EditForm r={r} onCancel={stopEdit} onSave={(changes) => { onSaveFields(r.id, changes); stopEdit(); }} />}
+
+              {!editing && (
+              <>
               <div className="om-who">
                 <span className="om-avatar">{(r.customerName || "?").trim().charAt(0).toUpperCase()}</span>
                 <div>
@@ -218,19 +311,36 @@ export default function OrderSheetModern({
                 <div><span>Paid</span><b>{money(r.paid)}</b></div>
                 <div className="cod"><span>COD</span><b>{money(r.cod)}</b></div>
               </div>
+              </>
+              )}
 
               <input
                 key={String(r.note)}
                 className="om-note"
+                disabled={Boolean(done)}
                 defaultValue={r.note}
                 placeholder="Add a note…"
                 onBlur={(e) => { if (e.target.value !== r.note) onUpdate(r.id, "note", e.target.value); }}
                 onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
               />
 
+              <div className="om-final">
+                {done ? (
+                  <>
+                    <span>✔ Checked by <b>{done.noteBy}</b>{bdTime(done.noteAt) && ` · ${bdTime(done.noteAt)}`}</span>
+                    <button type="button" className="undo" onClick={() => { if (window.confirm("Remove the checked mark and unlock this card?")) onCheck(r.id, false); }}>Uncheck</button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className="edit" onClick={() => (editing ? stopEdit() : setEditIds((ids) => [...ids, r.id]))}>{editing ? "✕ Close" : "✏️ Edit"}</button>
+                    <button type="button" className="check" disabled={editing} onClick={() => onCheck(r.id, true)}>✔ Mark checked</button>
+                  </>
+                )}
+              </div>
+
               <footer>
                 <span>{[r.courier, r.trackingNo].filter(Boolean).join(" · ") || "Not sent to courier"}</span>
-                <button type="button" onClick={() => onOpenInSheet(r.id)}>Edit in sheet ↗</button>
+                <button type="button" onClick={() => onOpenInSheet(r.id)}>Open in sheet ↗</button>
               </footer>
             </article>
           );

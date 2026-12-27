@@ -7,7 +7,7 @@ import { BD_DISTRICTS, detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
 import HistoryRestoreButton from "@/components/HistoryRestoreButton";
 import FormulaBar from "@/components/FormulaBar";
-import OrderSheetModern from "@/components/OrderSheetModern";
+import OrderSheetModern, { CHECKED_KEY } from "@/components/OrderSheetModern";
 import CustomerHistoryModal, { DUP_COLORS, type DupColor, type HistoryOrder } from "@/components/CustomerHistoryModal";
 import CondFormatPanel from "@/components/CondFormatPanel";
 import { condMatches, type CondRule } from "@/lib/cond-format";
@@ -382,7 +382,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
     <tr style={{ background: rowBg }}>
       <td style={{ position: "sticky", left: 0, zIndex: 2, background: rowBg, textAlign: "center", padding: 0, height: 30, borderRight: "1px solid #d1d5db", borderBottom: "1px solid #d1d5db" }}>
         <input type="checkbox" checked={checked} onChange={() => onToggleCheck(r.id)} />
-        <div style={{ fontSize: 10, fontWeight: 600, color: "#475569", lineHeight: 1.1 }} title="Row number used in formulas (fixed, does not change when you sort or filter)">{rowNo}</div>
+        <div style={{ fontSize: 10, fontWeight: 600, color: "#475569", lineHeight: 1.1 }} title="Row number used in formulas (fixed, does not change when you sort or filter)">{rowNo}{rowMeta?.[CHECKED_KEY] && <span title={`Checked by ${rowMeta[CHECKED_KEY].noteBy}`} style={{ color: "#059669" }}> ✔</span>}</div>
       </td>
       {columns.map((c, cIdx) => {
         const stickyStyle = c.stickyLeft !== undefined
@@ -2051,6 +2051,9 @@ export default function OrderSheetClient({
           onUpdate={updateCell}
           onOpenDup={setDupPopupPhone10}
           onOpenInSheet={openInSheet}
+          meta={meta}
+          onSaveFields={(id, changes) => applyBatchUpdates(changes.map((c) => ({ id, ...c })))}
+          onCheck={(id, checked) => saveMeta([{ id, key: CHECKED_KEY, note: checked ? "Checked" : "" }])}
         />
       ) : (
       <>

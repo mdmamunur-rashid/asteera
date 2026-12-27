@@ -1055,3 +1055,21 @@ table input, table select {
 .om-map iframe { display: block; width: 100%; height: 230px; border: 0; }
 .om-map > div { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; font-size: 12px; }
 .om-map button { border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.om-flags { display: inline-flex; gap: 3px; padding: 3px; background: #eceae4; border-radius: 999px; margin-bottom: 10px; max-width: 100%; overflow-x: auto; }
+.om-flags button { flex: none; border: 0; background: transparent; border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 700; color: var(--muted); cursor: pointer; }
+.om-flags button.on { background: #fff; color: var(--text); box-shadow: var(--shadow-xs); }
+.om-card.done { border-color: #86efac; border-top-color: #16a34a; background: #f0fdf4; }
+.om-card .om-status:disabled, .om-card .om-note:disabled { cursor: not-allowed; opacity: .75; }
+.om-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.om-form label { display: block; margin: 0; min-width: 0; }
+.om-form label span { display: block; font-size: 10px; color: var(--muted); }
+.om-form input, .om-form select { width: 100%; margin: 0; font-size: 12px; padding: 5px 8px; }
+.om-form .wide { grid-column: 1 / -1; }
+.om-form-actions { display: flex; gap: 6px; }
+.om-final { display: flex; gap: 6px; align-items: center; justify-content: space-between; margin-top: auto; }
+.om-final span { font-size: 11px; color: #166534; min-width: 0; }
+.om-final button { border: 0; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.om-final .edit { background: #f1f5f9; color: #334155; }
+.om-final .check { flex: 1; background: #16a34a; color: #fff; }
+.om-final .check:disabled { opacity: .45; cursor: not-allowed; }
+.om-final .undo { flex: none; background: #fff; color: #b91c1c; border: 1px solid #fecaca; }
