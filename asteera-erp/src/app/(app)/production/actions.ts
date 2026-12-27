@@ -169,8 +169,9 @@ export async function saveSupplier(f: FormData) {
 
   if (bill && supplierId) await db.update(schema.ledgerEntries).set({ supplierId }).where(eq(schema.ledgerEntries.ref, ref));
   else if (bill) await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, ref));
-  else if (supplierId && row.status === "Done" && !(row.workId && await isFlowWork(row.workId))) {
-    const qty = row.stage === "sew" ? row.receivedQty || row.qty : row.billQty;
+  else if (supplierId && (row.status === "Done" || (!row.stage && row.receivedQty > 0))) {
+    // A single work is billed for what has been received, in goj or pieces as its rate is.
+    const qty = row.stage === "sew" ? row.receivedQty || row.qty : row.stage ? row.billQty : (row.receivedQty || row.qty) * (row.billQty / row.qty);
     const description = row.stage ? `${row.type} batch #${id}` : `${row.type} work #${id}`;
     await upsertLedger(ref, row.date, supplierId, row.sku, description, qty, row.rate, qty * row.rate);
   }

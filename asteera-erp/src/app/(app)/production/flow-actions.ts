@@ -18,7 +18,16 @@ const url = (back: string, key: "ok" | "error", message: string) =>
   `/production?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(back)), [key]: message })}`;
 
 function refresh() {
-  for (const p of ["/production", "/production/daily-sewing", "/production/garments", "/purchases", "/inventory"]) revalidatePath(p);
+  for (const p of ["/production", "/production/daily-sewing", "/production/garments", "/purchases", "/inventory", "/ledger"]) revalidatePath(p);
+}
+
+/** Creates or updates a work's bill in the Supplier Ledger; the amount already paid is left alone. */
+async function writeBill(
+  tx: Pick<typeof db, "insert">, w: { id: number; type: string; sku: string }, supplierId: number, date: string, qty: number, rate: number,
+) {
+  const set = { date, supplierId, qty, unitCost: rate, totalDue: qty * rate, description: `${w.type} work #${w.id}` };
+  await tx.insert(schema.ledgerEntries).values({ ref: `PRD-W-${w.id}`, sku: w.sku, ...set })
+    .onConflictDoUpdate({ target: schema.ledgerEntries.ref, set });
 }
 
 /** One work's "Source fabric" and "Follows to" ticks. */
@@ -73,7 +82,7 @@ export async function receiveWork(f: FormData) {
     const { works, receipts } = await loadFlow(tx);
     const w = works.find((x) => x.id === id);
     if (!w) return { error: "Work not found" };
-    const [row] = Array.from(await tx.execute(sql`SELECT rate, fabric_per_unit, received_qty, date::text AS date FROM production_works WHERE id = ${id}`)) as Record<string, unknown>[];
+    const [row] = Array.from(await tx.execute(sql`SELECT rate, fabric_per_unit, supplier_id, date::text AS date FROM production_works WHERE id = ${id}`)) as Record<string, unknown>[];
     const got = receipts.filter((r) => r.workId === id).reduce((s, r) => s + r.qty, 0);
     if (got + qty > w.qty + 0.001) return { error: `Only ${w.qty - got} left to receive` };
 
@@ -104,6 +113,10 @@ export async function receiveWork(f: FormData) {
     const all = got + qty >= w.qty - 0.001;
     await tx.execute(sql`UPDATE production_works SET received_qty = ${got + qty}, received_date = ${today()}::date,
       status = ${all ? "Done" : "In Progress"} WHERE id = ${id}`);
+    // The work's supplier bill covers everything received so far.
+    if (row.supplier_id) {
+      await writeBill(tx, w, Number(row.supplier_id), String(row.date), (got + qty) * (fabric > 0 ? fabric : 1), Number(row.rate));
+    }
     return { w, finished, poId };
   });
 
@@ -130,12 +143,21 @@ export async function undoReceive(f: FormData) {
     if (!last.finished && (pools(works, rest).get(poolKey(w.type, w.sku)) ?? 0) < 0) {
       return { error: "These pieces are already used by a later work. Delete that work first." };
     }
+    // Bring the supplier bill down to what is still received; money already paid on it blocks that.
+    const ref = `PRD-W-${id}`;
+    const [bill] = await tx.select().from(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, ref));
+    const left = rest.filter((r) => r.workId === id).reduce((s, r) => s + r.qty, 0);
+    const [own] = Array.from(await tx.execute(sql`SELECT fabric_per_unit FROM production_works WHERE id = ${id}`)) as Record<string, unknown>[];
+    const billQty = left * (Number(own?.fabric_per_unit) || 1);
+    if (bill && bill.amountPaid > billQty * bill.unitCost + 0.001) return { error: "This work's supplier bill is already paid for these pieces. Remove the payment first." };
     if (last.poId) {
       const [po] = await tx.select().from(schema.purchaseOrders).where(eq(schema.purchaseOrders.id, last.poId));
       if (po && po.paid > 0) return { error: `${po.poNo} already has a payment, so it cannot be removed` };
       await tx.delete(schema.purchaseLines).where(eq(schema.purchaseLines.poId, last.poId));
       await tx.delete(schema.purchaseOrders).where(eq(schema.purchaseOrders.id, last.poId));
     }
+    if (bill && left <= 0) await tx.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, ref));
+    else if (bill) await tx.update(schema.ledgerEntries).set({ qty: billQty, totalDue: billQty * bill.unitCost }).where(eq(schema.ledgerEntries.ref, ref));
     await tx.execute(sql`DELETE FROM production_receipts WHERE id = ${last.id}`);
     const got = rest.filter((r) => r.workId === id).reduce((s, r) => s + r.qty, 0);
     await tx.execute(sql`UPDATE production_works SET received_qty = ${got}, received_date = ${got > 0 ? last.date : null}::date,
