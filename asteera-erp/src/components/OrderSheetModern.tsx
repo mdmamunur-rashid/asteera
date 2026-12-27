@@ -1,0 +1,254 @@
+"use client";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import type { OrderSheetRow } from "@/components/OrderSheetClient";
+import type { DupColor } from "@/components/CustomerHistoryModal";
+import { ORDER_STATUSES } from "@/lib/util";
+
+/** "App" view of the order sheet: the same rows and auto-save, shown as colour-coded cards. */
+
+const PAGE = 60;
+
+const TONES: Record<string, [string, string]> = {
+  // status: [accent, soft background]
+  "New": ["#2563eb", "#eff6ff"],
+  "Confirmed": ["#4f46e5", "#eef2ff"],
+  "Ready to Bill": ["#7c3aed", "#f5f3ff"],
+  "Billed": ["#c026d3", "#fdf4ff"],
+  "In Courier": ["#d97706", "#fffbeb"],
+  "Delivered": ["#059669", "#ecfdf5"],
+  "Partial Delivery": ["#65a30d", "#f7fee7"],
+  "Returned": ["#dc2626", "#fef2f2"],
+  "Exchange": ["#db2777", "#fdf2f8"],
+  "Exchange Resolved": ["#0d9488", "#f0fdfa"],
+  "Hold": ["#a16207", "#fefce8"],
+  "Cancelled": ["#64748b", "#f1f5f9"],
+};
+// Courier stage statuses mirrored from Pathao share one tone.
+const toneOf = (s: string): [string, string] => TONES[s || "New"] ?? ["#0891b2", "#ecfeff"];
+
+/** First phone number in the cell as 8801XXXXXXXXX, or "" when there is none. */
+function intlPhone(phone: string): string {
+  const first = String(phone).split(/[,/;|]+/)[0]?.replace(/\D/g, "") ?? "";
+  const ten = first.slice(-10);
+  return ten.length === 10 && ten.startsWith("1") ? `880${ten}` : "";
+}
+
+const money = (n: number) => `৳${new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 }).format(Number(n) || 0)}`;
+
+type MapAt = { id: number; query: string; x: number; y: number };
+
+export default function OrderSheetModern({
+  rows,
+  selectedIds,
+  dupCounts,
+  dupColors,
+  dupColoursOn,
+  dirtyIds,
+  onToggle,
+  onUpdate,
+  onOpenDup,
+  onOpenInSheet,
+}: {
+  rows: OrderSheetRow[];
+  selectedIds: number[];
+  dupCounts: Map<string, number>;
+  dupColors: Map<string, DupColor>;
+  dupColoursOn: boolean;
+  dirtyIds: Set<number>;
+  onToggle: (id: number) => void;
+  onUpdate: (id: number, key: keyof OrderSheetRow, val: string) => void;
+  onOpenDup: (p10: string) => void;
+  onOpenInSheet: (id: number) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<string | null>(null);
+  const [limit, setLimit] = useState(PAGE);
+  const [map, setMap] = useState<MapAt | null>(null);
+  const [copied, setCopied] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const more = useRef<HTMLDivElement>(null);
+
+  const searched = useMemo(() => {
+    const text = q.trim().toLowerCase();
+    if (!text) return rows;
+    return rows.filter((r) =>
+      [r.queryNo, r.invoiceNo, r.websiteOrderNo, r.customerName, r.phone, r.address, r.district, r.productNameList, r.productSku, r.trackingNo, r.note, r.pageName]
+        .some((v) => String(v ?? "").toLowerCase().includes(text)));
+  }, [rows, q]);
+
+  const counts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of searched) m.set(r.status || "New", (m.get(r.status || "New") ?? 0) + 1);
+    const known = Object.keys(TONES);
+    return [...m].sort((a, b) => (known.indexOf(a[0]) + 1 || 99) - (known.indexOf(b[0]) + 1 || 99));
+  }, [searched]);
+
+  const list = status === null ? searched : searched.filter((r) => (r.status || "New") === status);
+  const shown = list.slice(0, limit);
+  const codTotal = list.reduce((s, r) => s + (Number(r.cod) || 0), 0);
+
+  useEffect(() => { setLimit(PAGE); }, [q, status]);
+
+  // Draws more cards as the bottom comes into view.
+  useEffect(() => {
+    const el = more.current;
+    if (!el) return;
+    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) setLimit((n) => n + PAGE); }, { rootMargin: "600px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [list.length, limit]);
+
+  const cancelTimer = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
+  useEffect(() => cancelTimer, []);
+
+  function placeMap(el: HTMLElement, r: OrderSheetRow): MapAt {
+    const box = el.getBoundingClientRect();
+    const w = 320, h = 270;
+    const x = Math.max(8, Math.min(box.left, window.innerWidth - w - 8));
+    const y = box.bottom + h + 8 > window.innerHeight ? Math.max(8, box.top - h - 6) : box.bottom + 6;
+    const parts = [r.address, String(r.district || ""), "Bangladesh"].filter((v) => v.trim() !== "");
+    return { id: r.id, query: parts.join(", "), x, y };
+  }
+
+  // A short pause before opening, so sweeping the mouse across cards does not load maps.
+  const hoverMap = (el: HTMLElement, r: OrderSheetRow) => {
+    cancelTimer();
+    timer.current = setTimeout(() => setMap(placeMap(el, r)), 350);
+  };
+  const leaveMap = () => {
+    cancelTimer();
+    timer.current = setTimeout(() => setMap(null), 250);
+  };
+
+  // The popup is placed once, so it closes when the page scrolls under it.
+  useEffect(() => {
+    if (!map) return;
+    const close = () => setMap(null);
+    window.addEventListener("scroll", close, true);
+    return () => window.removeEventListener("scroll", close, true);
+  }, [map]);
+
+  return (
+    <div className="om">
+      <div className="om-top">
+        <input className="om-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔎 Search name, phone, address, invoice, product…" />
+        <div className="om-total"><b>{list.length}</b> orders · COD <b>{money(codTotal)}</b></div>
+      </div>
+
+      <div className="om-chips">
+        <button type="button" className={`om-chip ${status === null ? "on" : ""}`} style={{ "--c": "#0f4c46", "--s": "#e6f2f0" } as React.CSSProperties} onClick={() => setStatus(null)}>
+          All <span>{searched.length}</span>
+        </button>
+        {counts.map(([s, n]) => {
+          const [c, soft] = toneOf(s);
+          return (
+            <button key={s} type="button" className={`om-chip ${status === s ? "on" : ""}`} style={{ "--c": c, "--s": soft } as React.CSSProperties} onClick={() => setStatus(status === s ? null : s)}>
+              {s} <span>{n}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="om-grid">
+        {shown.map((r) => {
+          const [c, soft] = toneOf(r.status);
+          const tel = intlPhone(r.phone);
+          const p10 = String(r.phone).replace(/\D/g, "").slice(-10);
+          const dup = dupCounts.get(p10) ?? 0;
+          const color = dupColors.get(p10);
+          const statusOptions = ORDER_STATUSES.includes(r.status) ? ORDER_STATUSES : [r.status, ...ORDER_STATUSES].filter(Boolean);
+          return (
+            <article key={r.id} className={`om-card ${dirtyIds.has(r.id) ? "dirty" : ""}`} style={{ "--c": c, "--s": soft } as React.CSSProperties}>
+              <header>
+                <label className="om-ref">
+                  <input type="checkbox" checked={selectedIds.includes(r.id)} onChange={() => onToggle(r.id)} />
+                  <b>{r.invoiceNo || `Q ${r.queryNo || r.id}`}</b>
+                </label>
+                <select className="om-status" value={r.status || "New"} onChange={(e) => onUpdate(r.id, "status", e.target.value)} aria-label="Order status">
+                  {statusOptions.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </header>
+              <div className="om-meta">{[r.date, r.pageName, r.initiateBy].filter(Boolean).join(" · ")}</div>
+
+              <div className="om-who">
+                <span className="om-avatar">{(r.customerName || "?").trim().charAt(0).toUpperCase()}</span>
+                <div>
+                  <b>{r.customerName || "No name"}</b>
+                  <div className="om-phone">
+                    {r.phone || "No phone"}
+                    {dup > 1 && (
+                      <button type="button" className="om-dup" title={`${dup} orders from this number`} onClick={() => onOpenDup(p10)} style={dupColoursOn && color ? { background: color.bg, borderColor: color.fg, color: color.fg } : undefined}>×{dup}</button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="om-address">{[r.address, r.district].filter(Boolean).join(" — ") || "No address"}</div>
+
+              <div className="om-actions">
+                {tel && <a className="om-act call" href={`tel:+${tel}`}>📞 Call</a>}
+                {tel && <a className="om-act wa" href={`https://wa.me/${tel}`} target="_blank" rel="noreferrer">💬 WhatsApp</a>}
+                {r.address && (
+                  <button
+                    type="button"
+                    className="om-act loc"
+                    onMouseEnter={(e) => hoverMap(e.currentTarget, r)}
+                    onMouseLeave={leaveMap}
+                    onClick={(e) => { cancelTimer(); setMap(placeMap(e.currentTarget, r)); }}
+                  >📍 Map</button>
+                )}
+                {(r.phone || r.address) && (
+                  <button
+                    type="button"
+                    className="om-act"
+                    title="Copy name, phone and address"
+                    onClick={() => { void navigator.clipboard?.writeText([r.customerName, r.phone, r.address].filter(Boolean).join("\n")).then(() => { setCopied(r.id); setTimeout(() => setCopied(0), 1500); }); }}
+                  >{copied === r.id ? "✓ Copied" : "📋 Copy"}</button>
+                )}
+              </div>
+
+              <div className="om-product">
+                {r.productNameList || r.productSku || "No product"}
+                {(r.size || r.productQty) && <small>{[r.size && `Size ${r.size}`, r.productQty && `Qty ${r.productQty}`].filter(Boolean).join(" · ")}</small>}
+              </div>
+
+              <div className="om-money">
+                <div><span>Price</span><b>{money(r.total)}</b></div>
+                <div><span>Delivery</span><b>{money(r.deliveryCharge)}</b></div>
+                <div><span>Paid</span><b>{money(r.paid)}</b></div>
+                <div className="cod"><span>COD</span><b>{money(r.cod)}</b></div>
+              </div>
+
+              <input
+                key={String(r.note)}
+                className="om-note"
+                defaultValue={r.note}
+                placeholder="Add a note…"
+                onBlur={(e) => { if (e.target.value !== r.note) onUpdate(r.id, "note", e.target.value); }}
+                onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+              />
+
+              <footer>
+                <span>{[r.courier, r.trackingNo].filter(Boolean).join(" · ") || "Not sent to courier"}</span>
+                <button type="button" onClick={() => onOpenInSheet(r.id)}>Edit in sheet ↗</button>
+              </footer>
+            </article>
+          );
+        })}
+      </div>
+
+      {list.length === 0 && <div className="om-empty">No orders match.</div>}
+      {shown.length < list.length && <div ref={more} className="om-empty">Loading more…</div>}
+
+      {map && (
+        <div className="om-map" style={{ left: map.x, top: map.y }} onMouseEnter={cancelTimer} onMouseLeave={leaveMap}>
+          <iframe key={map.id} title="Customer location" loading="lazy" referrerPolicy="no-referrer" src={`https://maps.google.com/maps?q=${encodeURIComponent(map.query)}&z=14&output=embed`} />
+          <div>
+            <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(map.query)}`} target="_blank" rel="noreferrer">Open in Google Maps ↗</a>
+            <button type="button" onClick={() => setMap(null)}>Close</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

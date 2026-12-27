@@ -7,6 +7,7 @@ import { BD_DISTRICTS, detectDistrict } from "@/lib/bd-districts";
 import { ALL_STATUSES, ORDER_STATUSES } from "@/lib/util";
 import HistoryRestoreButton from "@/components/HistoryRestoreButton";
 import FormulaBar from "@/components/FormulaBar";
+import OrderSheetModern from "@/components/OrderSheetModern";
 import CustomerHistoryModal, { DUP_COLORS, type DupColor, type HistoryOrder } from "@/components/CustomerHistoryModal";
 import CondFormatPanel from "@/components/CondFormatPanel";
 import { condMatches, type CondRule } from "@/lib/cond-format";
@@ -660,6 +661,11 @@ export default function OrderSheetClient({
     try { localStorage.setItem("sheetDupColours", on ? "off" : "on"); } catch { /* not remembered */ }
     return !on;
   });
+  // Two looks of the same data: the spreadsheet, or colour-coded cards ("app"). Remembered per browser.
+  const [view, setView] = useState<"sheet" | "app">("sheet");
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  useEffect(() => { try { if (localStorage.getItem("sheetView") === "app") setView("app"); } catch { /* sheet */ } }, []);
   const [sel, setSel] = useState<SelRange | null>(null);
   const [editing, setEditing] = useState<{ r: number; c: number } | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
@@ -1138,7 +1144,7 @@ export default function OrderSheetClient({
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "f" || e.key.toLowerCase() === "h")) {
+      if (viewRef.current === "sheet" && (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "f" || e.key.toLowerCase() === "h")) {
         e.preventDefault();
         setFind((p) => ({ ...p, open: true, replaceMode: e.key.toLowerCase() === "h" ? true : p.replaceMode }));
         setTimeout(() => document.getElementById("sheet-find-input")?.focus(), 30);
@@ -1646,6 +1652,26 @@ export default function OrderSheetClient({
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }, []);
 
+  const switchView = (next: "sheet" | "app") => {
+    setView(next);
+    setSel(null);
+    setEditing(null);
+    setColMenu(null);
+    setCondOpen(false);
+    setFind((p) => ({ ...p, open: false }));
+    try { localStorage.setItem("sheetView", next); } catch { /* not remembered */ }
+  };
+
+  /** Back to the spreadsheet with that order's row selected. */
+  const openInSheet = (id: number) => {
+    const at = filteredRows.findIndex((r) => r.id === id);
+    switchView("sheet");
+    if (at < 0) return;
+    setShown((n) => Math.max(n, at + 30));
+    setSel({ r1: at, c1: 0, r2: at, c2: 0 });
+    setTimeout(() => revealCell(at, 0), 150);
+  };
+
   function exportCsv() {
     const headers = COLUMNS.map((c) => c.label);
     const esc = (v: unknown) => {
@@ -1786,9 +1812,9 @@ export default function OrderSheetClient({
       ref={gridRef}
       data-sheet="1"
       tabIndex={0}
-      onKeyDown={handleGridKeyDown}
+      onKeyDown={view === "sheet" ? handleGridKeyDown : undefined}
       onPaste={(e) => {
-        if (editing) return;
+        if (editing || view !== "sheet") return;
         const active = document.activeElement as HTMLElement | null;
         if (active && (active.tagName === "INPUT" || active.tagName === "SELECT" || active.tagName === "TEXTAREA")) return;
         const text = e.clipboardData?.getData("text/plain") ?? "";
@@ -1878,9 +1904,13 @@ export default function OrderSheetClient({
       )}
       <div className="toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
 
+        <div className="om-switch" role="group" aria-label="Order sheet view">
+          <button type="button" className={view === "sheet" ? "on" : ""} aria-pressed={view === "sheet"} onClick={() => switchView("sheet")}>▦ Sheet</button>
+          <button type="button" className={view === "app" ? "on" : ""} aria-pressed={view === "app"} onClick={() => switchView("app")}>✨ App</button>
+        </div>
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", marginLeft: "auto", position: "relative" }}>
-        {hiddenCols.map((c) => (
+        {view === "sheet" && hiddenCols.map((c) => (
           <button
             key={String(c.key)}
             type="button"
@@ -2009,6 +2039,21 @@ export default function OrderSheetClient({
           )}
         </div>
       )}
+      {view === "app" ? (
+        <OrderSheetModern
+          rows={filteredRows}
+          selectedIds={selectedIds}
+          dupCounts={phoneCounts}
+          dupColors={phoneColors}
+          dupColoursOn={dupColoursOn}
+          dirtyIds={dirtyIds}
+          onToggle={toggleOne}
+          onUpdate={updateCell}
+          onOpenDup={setDupPopupPhone10}
+          onOpenInSheet={openInSheet}
+        />
+      ) : (
+      <>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
       <div style={{ flex: "1 1 300px", minWidth: 0 }}>
       {(() => {
@@ -2264,6 +2309,8 @@ export default function OrderSheetClient({
           </div>
         );
       })()}
+      </>
+      )}
 
       {pasteModalOpen && (
         <div
