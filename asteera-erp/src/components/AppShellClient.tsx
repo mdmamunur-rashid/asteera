@@ -94,7 +94,7 @@ export default function AppShellClient({
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [sysStats, setSysStats] = useState<SystemStats | null>(null);
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(() => pathname.startsWith("/sheet-edit"));
+  const [collapsed, setCollapsed] = useState(false); // the menu is hidden only by the Focus button
   const [searchQ, setSearchQ] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchResults, setSearchResults] = useState<QuickSearchItem[]>([]);
@@ -114,9 +114,6 @@ export default function AppShellClient({
   useEffect(() => {
     setOpen(false);
     setMobileSearchOpen(false);
-    if (pathname.startsWith("/sheet-edit")) {
-      setCollapsed(true);
-    }
   }, [pathname]);
 
   useEffect(() => {
