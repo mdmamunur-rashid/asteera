@@ -142,6 +142,7 @@ export default function OrderSheetModern({
   meta,
   onSaveFields,
   onCheck,
+  tools,
 }: {
   layout: "cards" | "rows";
   rows: OrderSheetRow[];
@@ -157,6 +158,7 @@ export default function OrderSheetModern({
   meta: MetaMap;
   onSaveFields: (id: number, changes: Change[]) => void;
   onCheck: (id: number, checked: boolean) => void;
+  tools: React.ReactNode;
 }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<string | null>(null);
@@ -165,6 +167,16 @@ export default function OrderSheetModern({
   const [copied, setCopied] = useState(0);
   const [editIds, setEditIds] = useState<number[]>([]);
   const [editAll, setEditAll] = useState(false);
+  // True once the list is scrolled past the top: the sticky bar then also carries the main buttons.
+  const [stuck, setStuck] = useState(false);
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = top.current;
+    if (!el) return;
+    const io = new IntersectionObserver((e) => setStuck(!e[0].isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
   // Opens on what is still left to check; another choice is remembered per browser.
   const [flag, setFlag] = useState<"todo" | "done" | "all">("todo");
   useEffect(() => { try { const v = localStorage.getItem("sheetCheckFilter"); if (v === "done" || v === "all") setFlag(v); } catch { /* unchecked only */ } }, []);
@@ -242,6 +254,8 @@ export default function OrderSheetModern({
 
   return (
     <div className="om">
+      <div ref={top} style={{ height: 1 }} />
+      <div className={`om-stick ${stuck ? "stuck" : ""}`}>
       <div className="om-top">
         <input className="om-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔎 Search name, phone, address, invoice, product…" />
         <div className="om-total"><b>{list.length}</b> orders · COD <b>{money(codTotal)}</b></div>
@@ -252,6 +266,19 @@ export default function OrderSheetModern({
           title="Open every unchecked order for typing"
           onClick={() => { setEditAll((v) => !v); setEditIds([]); }}
         >{editAll ? "✓ Done editing" : "✏️ Edit all"}</button>
+        {stuck && (
+          <div className="om-tools">
+            {tools}
+            <button type="button" className="btn secondary" title="Back to top" onClick={() => top.current?.scrollIntoView({ behavior: "smooth", block: "center" })}>↑ Top</button>
+          </div>
+        )}
+      </div>
+
+      <div className="om-filters">
+      <div className="om-flags">
+        {([["todo", `⚑ Unchecked (${byStatus.length - doneCount})`], ["done", `✔ Checked (${doneCount})`], ["all", `All (${byStatus.length})`]] as const).map(([k, label]) => (
+          <button key={k} type="button" className={flag === k ? "on" : ""} aria-pressed={flag === k} onClick={() => pickFlag(k)}>{label}</button>
+        ))}
       </div>
 
       <div className="om-chips">
@@ -268,10 +295,7 @@ export default function OrderSheetModern({
         })}
       </div>
 
-      <div className="om-flags">
-        {([["todo", `⚑ Unchecked (${byStatus.length - doneCount})`], ["done", `✔ Checked (${doneCount})`], ["all", `All (${byStatus.length})`]] as const).map(([k, label]) => (
-          <button key={k} type="button" className={flag === k ? "on" : ""} aria-pressed={flag === k} onClick={() => pickFlag(k)}>{label}</button>
-        ))}
+      </div>
       </div>
 
       <div className={`om-grid ${layout === "rows" ? "om-list" : ""}`}>

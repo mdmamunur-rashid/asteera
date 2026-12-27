@@ -1827,71 +1827,55 @@ export default function OrderSheetClient({
       {/* The main actions are shown in the page's top bar, just before Generate Bill. */}
       {actionSlot && createPortal(
         <>
-          <button
-            type="button"
-            className="btn"
-            disabled={changedRows.length === 0 || saveStatus === "saving"}
-            onClick={() => void saveNow(changedRows)}
-          >
-            {saveStatus === "saving"
-              ? "Saving..."
-              : changedRows.length > 0
-                ? `Save Changes (${changedRows.length})`
-                : saveStatus === "saved"
-                  ? "All Changes Saved ✓"
-                  : "Saved ✓"}
-          </button>
-
-          {saveStatus === "error" && (
-            <span className="badge bad">Auto-save failed — click Save Changes</span>
+          {changedRows.length > 0 || saveStatus === "saving" ? (
+            <button type="button" className="btn" disabled={saveStatus === "saving"} onClick={() => void saveNow(changedRows)}>
+              {saveStatus === "saving" ? "Saving…" : `Save (${changedRows.length})`}
+            </button>
+          ) : (
+            <span className="os-saved" title="Changes are saved automatically">✓ Saved</span>
           )}
 
-          <button
-            type="button"
-            className="btn secondary"
-            disabled={selectedIds.length === 0}
-            onClick={() => {
-              if (selectedIds.length > 0) window.location.assign(`/sales/bulk-print?ids=${selectedIds.join(",")}`);
-            }}
-          >
-            Bulk Print ({selectedIds.length})
-          </button>
+          {saveStatus === "error" && (
+            <span className="badge bad">Auto-save failed — click Save</span>
+          )}
 
-          <form
-            action={bulkAction}
-            style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: 0 }}
-          >
-            <input type="hidden" name="returnTo" value="/sheet-edit?tab=orders" />
-            {selectedIds.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
-            <select name="bulkAction" defaultValue="">
-              <option value="">Bulk Actions ({selectedIds.length} selected)...</option>
-              <option value="print">Bulk Print Selected</option>
-              <option value="steadfast">Steadfast Bulk Order</option>
-              <option value="pathao">Pathao Bulk Order</option>
-              {ORDER_STATUSES.map((s) => <option key={s} value={s}>Set Status: {s}</option>)}
-            </select>
-            <button className="btn secondary" disabled={selectedIds.length === 0}>Apply</button>
-          </form>
-
-          <form
-            action={bulkAction}
-            onSubmit={(e) => {
-              if (!window.confirm(`Permanently delete ${selectedIds.length} order(s)? This cannot be undone. Parcels already sent to a courier are not cancelled.`)) e.preventDefault();
-            }}
-            style={{ margin: 0 }}
-          >
-            <input type="hidden" name="returnTo" value="/sheet-edit?tab=orders" />
-            <input type="hidden" name="bulkAction" value="delete" />
-            {selectedIds.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
-            <button className="btn danger" disabled={selectedIds.length === 0}>🗑 Delete Selected ({selectedIds.length})</button>
-          </form>
+          {selectedIds.length > 0 && (
+            <div className="os-selected">
+              <button type="button" className="os-count" title="Clear the selection" onClick={() => setSelectedIds([])}>{selectedIds.length} selected ✕</button>
+              <button type="button" className="btn secondary" onClick={() => window.location.assign(`/sales/bulk-print?ids=${selectedIds.join(",")}`)}>🖨 Print</button>
+              <form action={bulkAction} style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: 0 }}>
+                <input type="hidden" name="returnTo" value="/sheet-edit?tab=orders" />
+                {selectedIds.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
+                <select name="bulkAction" defaultValue="">
+                  <option value="">Bulk action…</option>
+                  <option value="print">Bulk Print Selected</option>
+                  <option value="steadfast">Steadfast Bulk Order</option>
+                  <option value="pathao">Pathao Bulk Order</option>
+                  {ORDER_STATUSES.map((s) => <option key={s} value={s}>Set Status: {s}</option>)}
+                </select>
+                <button className="btn secondary">Apply</button>
+              </form>
+              <form
+                action={bulkAction}
+                onSubmit={(e) => {
+                  if (!window.confirm(`Permanently delete ${selectedIds.length} order(s)? This cannot be undone. Parcels already sent to a courier are not cancelled.`)) e.preventDefault();
+                }}
+                style={{ margin: 0 }}
+              >
+                <input type="hidden" name="returnTo" value="/sheet-edit?tab=orders" />
+                <input type="hidden" name="bulkAction" value="delete" />
+                {selectedIds.map((id) => <input key={id} type="hidden" name="ids" value={id} />)}
+                <button className="btn danger">🗑 Delete</button>
+              </form>
+            </div>
+          )}
 
           <button type="button" className="btn secondary" onClick={() => { setAppendError(""); setPasteModalOpen(true); }}>
-            + Paste / Append Rows
+            + Paste rows
           </button>
-          <button type="button" className="btn secondary" onClick={exportCsv}>Export All</button>
+          <button type="button" className="btn secondary" onClick={exportCsv}>⬇ Export</button>
           {undoStack.length > 0 && (
-            <button type="button" className="btn secondary" onClick={undo}>Undo (Ctrl+Z)</button>
+            <button type="button" className="btn secondary" title="Ctrl+Z in Sheet view" onClick={undo}>↶ Undo</button>
           )}
           {hasFilters && (
             <button type="button" className="btn danger" onClick={() => { setFilters({}); setShown(CHUNK); }}>
@@ -2053,6 +2037,25 @@ export default function OrderSheetClient({
           onUpdate={updateCell}
           onOpenDup={setDupPopupPhone10}
           onOpenInSheet={openInSheet}
+          tools={
+            <>
+              <div className="om-switch" role="group" aria-label="Order sheet view">
+                <button type="button" onClick={() => switchView("sheet")} title="Sheet view">▦</button>
+                <button type="button" className={view === "app" ? "on" : ""} onClick={() => switchView("app")} title="Cards view">✨</button>
+                <button type="button" className={view === "rows" ? "on" : ""} onClick={() => switchView("rows")} title="Rows view">☰</button>
+              </div>
+              {changedRows.length > 0 || saveStatus === "saving" ? (
+                <button type="button" className="btn" disabled={saveStatus === "saving"} onClick={() => void saveNow(changedRows)}>{saveStatus === "saving" ? "Saving…" : `Save (${changedRows.length})`}</button>
+              ) : (
+                <span className="os-saved">✓ Saved</span>
+              )}
+              {undoStack.length > 0 && <button type="button" className="btn secondary" onClick={undo}>↶ Undo</button>}
+              <button type="button" className={`btn ${attentionCount ? "danger" : "secondary"}`} onClick={() => setDupListOpen(true)} title="Customers with more than one order">🔍 {dupGroups.length}</button>
+              {selectedIds.length > 0 && (
+                <button type="button" className="btn secondary" onClick={() => window.location.assign(`/sales/bulk-print?ids=${selectedIds.join(",")}`)}>🖨 Print {selectedIds.length}</button>
+              )}
+            </>
+          }
           meta={meta}
           onSaveFields={(id, changes) => applyBatchUpdates(changes.map((c) => ({ id, ...c })))}
           onCheck={(id, checked) => saveMeta([{ id, key: CHECKED_KEY, note: checked ? "Checked" : "" }])}
