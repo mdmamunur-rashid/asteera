@@ -12,6 +12,8 @@ import { deleteSkuWorkRates, getSkuWorkRates, setSkuWorkRate } from "@/lib/sku-w
 import { requireProduction } from "@/lib/production-access";
 import { fieldsFor, unitPrice, workName, workRows, workTypes, type WorkRow } from "@/lib/work-rows";
 import { sql } from "drizzle-orm";
+import { FINISH, STORE, averageCosts, flowEdges, poolKey, pools, sourcesOf, storeGoj, type Costs } from "@/lib/flow";
+import { ensureFlowTables, getFlowConfig, loadFlow, setSkuSupplier } from "@/lib/flow-data";
 
 /** Back to the production log with the filters the user had. */
 const logUrl = (query: string) => (query ? `/production?${new URLSearchParams(query)}` : "/production");
@@ -41,14 +43,51 @@ export async function createWork(f: FormData) {
   const use = fieldsFor(await getFieldSettings(), type);
   const supplierId = use.supplier ? Number(f.get("supplierId")) || null : null;
   const worker = use.worker ? str(f, "worker") : "";
+  const source = str(f, "source");
+  const fail = (message: string): never => redirect(`/production?${new URLSearchParams({ work: type, error: message })}`);
+  if (type === STORE || type === FINISH) fail(`"${type}" is a reserved name`);
+  if (!sourcesOf(flowEdges([type], await getFlowConfig()), type).includes(source)) fail("Choose the source fabric");
+  await ensureFlowTables();
   // The rate is never taken from the form.
   const [ref] = (await db.select().from(schema.skuProductionRefs)).filter((r) => r.sku.trim().toLowerCase() === sku.trim().toLowerCase());
   const own = (await getSkuWorkRates())[sku.trim().toLowerCase()];
   const price = unitPrice(type, { sewUnitCost: ref?.sewUnitCost ?? 0, printRate: ref?.printRate ?? 0, fabricPerUnit: ref?.fabricPerUnit ?? 0, works: own }, use.rate, use.perGoj);
   // Sewing and printing are paid work: refuse rather than record a ৳0 bill.
   if ((type === "Sewing" || type === "Printing") && price.missing) redirect(`/production?${new URLSearchParams({ work: type, error: `${price.missing} (${sku}). Add it there first.` })}`);
-  const [added] = Array.from(await db.execute(sql`INSERT INTO production_works (date, work_type, sku, item_name, supplier_id, qty, rate, fabric_per_unit)
-    VALUES (${str(f, "date") || today()}, ${type}, ${sku}, ${item?.name ?? ""}, ${supplierId}, ${qty}, ${price.rate}, ${price.goj ? price.perPiece : 0}) RETURNING id`)) as Record<string, unknown>[];
+  // Check what the source still holds and take it in one step, so two people cannot take the same cloth.
+  const result = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('production-flow'))`);
+    const { works, receipts, counts, purchases } = await loadFlow(tx);
+    const key = poolKey(source, sku);
+    let fabricId = ref?.fabricId ?? 0;
+    let gpp = ref?.fabricPerUnit ?? 0;
+    let costsIn: Costs = {};
+    if (source === STORE) {
+      if (!fabricId || !(gpp > 0)) return { error: `Set the fabric and goj per piece for ${sku} in SKU Fabric Need first` };
+      const have = storeGoj(fabricId, purchases, works, counts.get(fabricId));
+      if (qty * gpp > have + 0.001) return { error: `Only ${have} goj in the store: enough for ${Math.max(0, Math.floor(have / gpp))} pcs` };
+      const priced = purchases.filter((p) => p.fabricId === fabricId && p.unitPrice > 0);
+      const goj = priced.reduce((s, p) => s + p.qty, 0);
+      const perGoj = goj > 0 ? priced.reduce((s, p) => s + p.qty * p.unitPrice, 0) / goj : 0;
+      costsIn = { Fabric: perGoj * gpp };
+    } else {
+      const have = pools(works, receipts).get(key) ?? 0;
+      if (qty > have + 0.001) return { error: `Only ${have} pcs of ${sku} are ready from ${source}` };
+      const byId = new Map(works.map((w) => [w.id, w]));
+      const lots = receipts.filter((r) => !r.finished && byId.has(r.workId) && poolKey(byId.get(r.workId)!.type, byId.get(r.workId)!.sku) === key);
+      costsIn = averageCosts(lots);
+      const from = byId.get(lots.at(-1)?.workId ?? 0);
+      fabricId = from?.fabricId ?? fabricId;
+      gpp = from?.gojPerPiece ?? gpp;
+    }
+    const [row] = Array.from(await tx.execute(sql`INSERT INTO production_works (date, work_type, sku, item_name, supplier_id, qty, rate, fabric_per_unit)
+      VALUES (${str(f, "date") || today()}, ${type}, ${sku}, ${item?.name ?? ""}, ${supplierId}, ${qty}, ${price.rate}, ${price.goj ? price.perPiece : 0}) RETURNING id`)) as Record<string, unknown>[];
+    await tx.execute(sql`INSERT INTO production_flow (work_id, source, fabric_id, goj_per_piece, costs_in)
+      VALUES (${Number(row.id)}, ${source}, ${fabricId}, ${gpp}, ${JSON.stringify(costsIn)})`);
+    return { id: Number(row.id) };
+  });
+  if ("error" in result) fail(result.error ?? "Could not add the work");
+  const added = { id: (result as { id: number }).id };
   if (worker) await setWorker(`w${added.id}`, worker);
   for (const r of await rowsOf("work", Number(added.id))) await logWork(session.name, "Added", r, describe(r, await supplierName(r.supplierId)));
   revalidatePath("/production");
@@ -96,6 +135,7 @@ export async function addWorkType(f: FormData) {
   const session = await requireProduction("production-log");
   const type = workName(str(f, "newWork")).slice(0, 40);
   if (!type) redirect("/production?error=Type+a+work+name");
+  if (type === STORE || type === FINISH) redirect("/production?error=That+name+is+reserved");
   if (!workTypes(await getWorks(), await getFieldSettings()).includes(type)) {
     await setFields(type, f.get("useSupplier") === "1", f.get("useWorker") === "1", Math.max(0, num(f, "newRate")), str(f, "newBasis") !== "qty");
     await logWork(session.name, "Added", { key: "", type, sku: "" }, "New work");
@@ -129,7 +169,7 @@ export async function saveSupplier(f: FormData) {
 
   if (bill && supplierId) await db.update(schema.ledgerEntries).set({ supplierId }).where(eq(schema.ledgerEntries.ref, ref));
   else if (bill) await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, ref));
-  else if (supplierId && row.status === "Done") {
+  else if (supplierId && row.status === "Done" && !(row.workId && await isFlowWork(row.workId))) {
     const qty = row.stage === "sew" ? row.receivedQty || row.qty : row.billQty;
     const description = row.stage ? `${row.type} batch #${id}` : `${row.type} work #${id}`;
     await upsertLedger(ref, row.date, supplierId, row.sku, description, qty, row.rate, qty * row.rate);
@@ -142,12 +182,47 @@ export async function saveSupplier(f: FormData) {
   redirect(logUrl(back));
 }
 
+async function isFlowWork(id: number): Promise<boolean> {
+  await ensureFlowTables();
+  return Array.from(await db.execute(sql`SELECT 1 FROM production_flow WHERE work_id = ${id}`)).length > 0;
+}
+
+/** Deletes a work with its receipts and automatic purchase orders, unless that would take away something in use. */
+async function removeFromFlow(id: number): Promise<string> {
+  await ensureFlowTables();
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('production-flow'))`);
+    const { works, receipts } = await loadFlow(tx);
+    const w = works.find((x) => x.id === id);
+    if (w) {
+      const rest = receipts.filter((r) => r.workId !== id);
+      if ((pools(works.filter((x) => x.id !== id), rest).get(poolKey(w.type, w.sku)) ?? 0) < 0) {
+        return "A later work already uses these pieces. Delete that one first.";
+      }
+      const poIds = receipts.filter((r) => r.workId === id && r.poId).map((r) => r.poId!);
+      for (const poId of poIds) {
+        const [po] = await tx.select().from(schema.purchaseOrders).where(eq(schema.purchaseOrders.id, poId));
+        if (po && po.paid > 0) return `${po.poNo} already has a payment, so this work cannot be deleted`;
+      }
+      for (const poId of poIds) {
+        await tx.delete(schema.purchaseLines).where(eq(schema.purchaseLines.poId, poId));
+        await tx.delete(schema.purchaseOrders).where(eq(schema.purchaseOrders.id, poId));
+      }
+      await tx.execute(sql`DELETE FROM production_receipts WHERE work_id = ${id}`);
+      await tx.execute(sql`DELETE FROM production_flow WHERE work_id = ${id}`);
+    }
+    await tx.execute(sql`DELETE FROM production_works WHERE id = ${id}`);
+    return "";
+  });
+}
+
 /** Status of a single work; "Done" writes the supplier's bill (amount paid preserved). */
 export async function updateWork(f: FormData) {
   const session = await requireProduction("production-log");
   const id = Number(f.get("id")), status = str(f, "status");
   if (!STAGE_STATUSES.includes(status)) redirect("/production?error=Invalid+status");
   await ensureWorksTable();
+  if (await isFlowWork(id)) redirect("/production?error=Use+Receive+for+this+work");
   const done = status === "Done";
   const [before] = await rowsOf("work", id);
   const [w] = Array.from(await db.execute(sql`UPDATE production_works
@@ -173,7 +248,8 @@ export async function deleteWork(f: FormData) {
   if (id > 0) {
     await ensureWorksTable();
     const gone = await rowsOf("work", id);
-    await db.execute(sql`DELETE FROM production_works WHERE id = ${id}`);
+    const problem = await removeFromFlow(id);
+    if (problem) redirect(`/production?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(str(f, "back"))), error: problem })}`);
     for (const r of gone) await logWork(session.name, "Deleted", r, describe(r, await supplierName(r.supplierId)));
     await setWorker(`w${id}`, "");
     await db.delete(schema.ledgerEntries).where(eq(schema.ledgerEntries.ref, `PRD-W-${id}`));
@@ -308,6 +384,7 @@ export async function saveSkuProdRef(f: FormData) {
     target: schema.skuProductionRefs.sku,
     set: { fabricId, fabricPerUnit, printRate, sewUnitCost, notes },
   });
+  if (f.has("finishedSupplierId")) await setSkuSupplier(sku, Number(f.get("finishedSupplierId")) || 0);
   for (const [name, value] of f.entries()) {
     if (name.startsWith("workRate:")) await setSkuWorkRate(sku, name.slice("workRate:".length), Number(value) || 0);
   }
@@ -322,7 +399,7 @@ export async function deleteSkuProdRef(f: FormData) {
   const id = Number(f.get("id"));
   if (id > 0) {
     const [gone] = await db.delete(schema.skuProductionRefs).where(eq(schema.skuProductionRefs.id, id)).returning({ sku: schema.skuProductionRefs.sku });
-    if (gone) await deleteSkuWorkRates(gone.sku);
+    if (gone) { await deleteSkuWorkRates(gone.sku); await setSkuSupplier(gone.sku, 0); }
   }
   revalidatePath("/production/fabric-need");
   revalidatePath("/production");

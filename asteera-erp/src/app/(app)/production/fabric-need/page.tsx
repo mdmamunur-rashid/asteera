@@ -2,6 +2,7 @@ import { asc, desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getFieldSettings } from "@/lib/production-fields";
 import { getWorks } from "@/lib/production-works";
+import { getSkuSuppliers } from "@/lib/flow-data";
 import { getSkuWorkRates } from "@/lib/sku-work-rates";
 import { fmt } from "@/lib/util";
 import { STAGE_WORKS, fieldsFor, workTypes } from "@/lib/work-rows";
@@ -14,7 +15,7 @@ export default async function SkuFabricNeedPage({
 }: {
   searchParams: Promise<{ ok?: string; error?: string }>;
 }) {
-  const [{ ok, error }, items, refs, fabrics, batches, works, settings, ownRates] = await Promise.all([
+  const [{ ok, error }, items, refs, fabrics, batches, works, settings, ownRates, finishers, sups] = await Promise.all([
     searchParams,
     db.select().from(schema.items).orderBy(asc(schema.items.sku)),
     db.select().from(schema.skuProductionRefs).orderBy(asc(schema.skuProductionRefs.sku)),
@@ -23,6 +24,8 @@ export default async function SkuFabricNeedPage({
     getWorks(),
     getFieldSettings(),
     getSkuWorkRates(),
+    getSkuSuppliers(),
+    db.select().from(schema.suppliers).orderBy(asc(schema.suppliers.name)),
   ]);
   const per = (type: string) => (fieldsFor(settings, type).perGoj ? "goj" : "qty");
   // Every work added in the Production Log gets its own rate field here.
@@ -62,6 +65,12 @@ export default async function SkuFabricNeedPage({
           {extraWorks.map((t) => (
             <label key={t}>{t} Rate (৳)<input type="number" step="any" min="0" name={`workRate:${t}`} placeholder={settings[t]?.rate ? `${settings[t].rate}` : ""} /></label>
           ))}
+          <label>Finished-goods supplier
+            <select name="finishedSupplierId" defaultValue="">
+              <option value="">— gets the automatic PO —</option>
+              {sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </label>
           <label>Notes<input name="notes" placeholder="Optional..." /></label>
           <button className="btn">Save Reference</button>
         </form>
@@ -79,6 +88,7 @@ export default async function SkuFabricNeedPage({
               <th>Print Rate / {per("Printing")} (৳)</th>
               <th>Sewing Rate / {per("Sewing")} (৳)</th>
               {extraWorks.map((t) => <th key={t}>{t} (৳)</th>)}
+              <th>Finished-goods supplier</th>
               <th>Notes</th>
               <th>Save / Delete</th>
             </tr>
@@ -108,6 +118,12 @@ export default async function SkuFabricNeedPage({
                   {extraWorks.map((t) => (
                     <td key={t}><input form={formId} type="number" step="any" min="0" name={`workRate:${t}`} aria-label={`${t} rate for ${r.sku}`} defaultValue={ownRates[r.sku.trim().toLowerCase()]?.[t] ?? ""} placeholder={settings[t]?.rate ? `${settings[t].rate}` : ""} style={{ width: 85, padding: "4px 6px", fontSize: 12 }} /></td>
                   ))}
+                  <td>
+                    <select form={formId} name="finishedSupplierId" key={finishers[r.sku.trim().toLowerCase()] ?? 0} defaultValue={finishers[r.sku.trim().toLowerCase()] ?? ""} aria-label={`Finished-goods supplier for ${r.sku}`} style={{ padding: "4px 6px", fontSize: 12 }}>
+                      <option value="">—</option>
+                      {sups.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </select>
+                  </td>
                   <td><input form={formId} name="notes" defaultValue={r.notes} style={{ width: 130, padding: "4px 6px", fontSize: 12 }} /></td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     <button form={formId} className="btn secondary" style={{ padding: "4px 10px", fontSize: 12, marginRight: 6 }}>Save</button>
@@ -120,7 +136,7 @@ export default async function SkuFabricNeedPage({
               );
             })}
             {refs.length === 0 && (
-              <tr><td colSpan={8 + extraWorks.length} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>No SKU references saved yet. Add one above to fill rates automatically in the Production Log.</td></tr>
+              <tr><td colSpan={9 + extraWorks.length} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>No SKU references saved yet. Add one above to fill rates automatically in the Production Log.</td></tr>
             )}
           </tbody>
         </table>

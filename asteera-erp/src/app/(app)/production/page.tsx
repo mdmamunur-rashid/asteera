@@ -12,6 +12,9 @@ import { getSkuWorkRates } from "@/lib/sku-work-rates";
 import { getWorkers, getWorks } from "@/lib/production-works";
 import { STAGE_WORKS, fieldsFor, filterRows, readFilter, workRows, workTypes, type SkuRate, type WorkFilter, type WorkRow } from "@/lib/work-rows";
 import { fmt, STAGE_STATUSES, today } from "@/lib/util";
+import { FINISH, STORE, flowEdges, nextOf, pools, sourcesOf, storeGoj } from "@/lib/flow";
+import { getFlowConfig, loadFlow } from "@/lib/flow-data";
+import { receiveWork, saveFabricCount, saveFlow, undoReceive } from "./flow-actions";
 import { addWorkType, createWork, deleteBatch, deleteWork, saveFieldSettings, saveSupplier, saveWorker, updateStage, updateWork } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +47,14 @@ export default async function Production({ searchParams }: { searchParams: Promi
     db.select().from(schema.skuProductionRefs),
     getSkuWorkRates(),
   ]);
-  const types = workTypes(works, settings);
+  const types = [...new Set([...workTypes(works, settings), "Embroidery"])];
+  const [flow, flowCfg, fabricList] = await Promise.all([loadFlow(), getFlowConfig(), db.select().from(schema.fabrics).orderBy(asc(schema.fabrics.name))]);
+  const edges = flowEdges(types, flowCfg);
+  const flowById = new Map(flow.works.map((w) => [w.id, w]));
+  const store = Object.fromEntries(fabricList.map((x) => [x.id, { name: x.name, goj: storeGoj(x.id, flow.purchases, flow.works, flow.counts.get(x.id)) }]));
+  const ready = Object.fromEntries(pools(flow.works, flow.receipts));
+  const skuFabric = Object.fromEntries(refs.map((r) => [r.sku.trim().toLowerCase(), r.fabricId ?? 0]));
+  const waiting = Object.entries(ready).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
   const skuRates: Record<string, SkuRate> = Object.fromEntries(refs.map((r) => [r.sku.trim().toLowerCase(), { sewUnitCost: r.sewUnitCost, printRate: r.printRate, fabricPerUnit: r.fabricPerUnit, works: ownRates[r.sku.trim().toLowerCase()] }]));
   const names = [...new Set(workers.values())].sort();
   const rows = filterRows(workRows(batches, works, workers), filter);
@@ -64,6 +74,33 @@ export default async function Production({ searchParams }: { searchParams: Promi
       {error && <div className="err">{error}</div>}
       {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
       <WorkTabs types={types} active={work} path="/production" keep={keep} />
+      <details className="card">
+        <summary><b>🧵 Available now: fabric in store and pieces ready</b></summary>
+        <div style={{ overflowX: "auto", marginTop: 10 }}>
+          <table>
+            <thead><tr><th>Fabric</th><th>In store (goj)</th><th>Counted balance</th></tr></thead>
+            <tbody>{fabricList.map((x) => (
+              <tr key={x.id}>
+                <td><b>{x.name}</b></td>
+                <td>{fmt(store[x.id].goj)} {!flow.counts.has(x.id) && <span className="badge warn">Not counted yet</span>}</td>
+                <td>
+                  <form action={saveFabricCount} className="toolbar" style={{ marginBottom: 0, flexWrap: "nowrap" }}>
+                    <input type="hidden" name="fabricId" value={x.id} />
+                    <input type="number" step="any" min="0" name="goj" required placeholder="Real goj now" style={{ width: 120 }} />
+                    <button className="btn secondary">Save count</button>
+                  </form>
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <h4 style={{ margin: "12px 0 6px" }}>Pieces ready for the next work</h4>
+        {waiting.length === 0 ? <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>Nothing waiting.</p> : (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {waiting.map(([k, n]) => <span key={k} className="badge info">{k.split("|")[1].toUpperCase()} × {fmt(n)} after {k.split("|")[0]}</span>)}
+          </div>
+        )}
+      </details>
       {!work && (
         <details className="card">
           <summary><b>⚙ Works: add new, supplier / worker on or off</b></summary>
@@ -94,12 +131,30 @@ export default async function Production({ searchParams }: { searchParams: Promi
             </table>
             <button className="btn" style={{ marginTop: 8 }}>Save</button>
           </form>
+          <h4 style={{ margin: "16px 0 4px" }}>Fabric flow</h4>
+          <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 0 }}>Where each work takes its cloth from, and where it goes next. A link ticked on one work shows on the other.</p>
+          {types.map((t) => (
+            <form key={`${t}-${sourcesOf(edges, t)}-${nextOf(edges, t)}`} action={saveFlow} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 10, marginBottom: 8 }}>
+              <input type="hidden" name="type" value={t} />
+              <b>{t}</b>
+              {([["from", "Source fabric", [STORE, ...types.filter((o) => o !== t)], sourcesOf(edges, t)], ["to", "Follows to", [...types.filter((o) => o !== t), FINISH], nextOf(edges, t)]] as const).map(([name, label, options, ticked]) => (
+                <div key={name} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginTop: 6 }}>
+                  <span style={{ minWidth: 100, fontSize: 13, color: "var(--muted)" }}>{label}</span>
+                  {options.map((o) => (
+                    <label key={o} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><input type="checkbox" name={name} value={o} defaultChecked={ticked.includes(o)} /> {o}</label>
+                  ))}
+                </div>
+              ))}
+              <button className="btn secondary" style={{ marginTop: 8 }}>Save {t}</button>
+            </form>
+          ))}
         </details>
       )}
       <details className="card" key={work} open>
         <summary><b>+ Add {work ? `${work} work` : "work"}</b></summary>
         <form action={createWork} className="form form-top" style={{ marginTop: 12 }}>
           <AddWorkFields work={work} types={types} settings={settings} skuRates={skuRates}
+            edges={edges} fabrics={store} skuFabric={skuFabric} ready={ready}
             skus={items.map((i) => ({ key: `${i.sku}-${i.size}`, sku: i.sku, name: i.name }))}
             supplier={(
               <label>Supplier
@@ -119,7 +174,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
           <thead><tr><th>Batch</th><th>Date</th><th>Work</th><th>SKU</th><th>Qty</th><th>Supplier</th><th>Worker</th><th>Rate × Qty / goj</th><th>Total cost (৳)</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.key}>
-              <td>{r.batchId ? `#${r.batchId}` : "—"}</td><td>{r.date}</td><td><b>{r.type}</b></td>
+              <td>{r.batchId ? `#${r.batchId}` : "—"}</td><td>{r.date}</td><td><b>{r.type}</b>{r.workId && flowById.has(r.workId) && <><br /><small>from {flowById.get(r.workId)!.source}</small></>}</td>
               <td>{r.sku}<br /><small>{r.itemName}</small></td><td>{fmt(r.qty)}</td>
               <td>
                 {!fieldsFor(settings, r.type).supplier ? "—" : <form action={saveSupplier} className="toolbar" style={{ marginBottom: 0, flexWrap: "nowrap" }}>
@@ -141,7 +196,34 @@ export default async function Production({ searchParams }: { searchParams: Promi
                 </form>}
               </td>
               <td>{fmt(r.rate)} × {fmt(r.billQty)}{r.perGoj ? " goj" : " pcs"}</td><td>{fmt(r.amount)}</td>
-              <td><span className={`badge ${r.status === "Done" ? "ok" : ""}`}>{r.status}</span><StatusForm row={r} back={back} /></td>
+              <td>
+                <span className={`badge ${r.status === "Done" ? "ok" : ""}`}>{r.status}</span>
+                {r.workId && flowById.has(r.workId) ? (() => {
+                  const next = nextOf(edges, r.type);
+                  const left = Math.round((r.qty - r.receivedQty) * 100) / 100;
+                  return (
+                    <>
+                      <small style={{ display: "block" }}>Received {fmt(r.receivedQty)} of {fmt(r.qty)}</small>
+                      {left > 0 && (
+                        <form action={receiveWork} className="toolbar" style={{ marginBottom: 0, flexWrap: "nowrap" }}>
+                          <input type="hidden" name="id" value={r.workId} />
+                          <input type="hidden" name="back" value={back} />
+                          <input type="number" step="any" min="0.01" max={left} name="qty" key={left} defaultValue={left} aria-label="Received quantity" style={{ width: 70 }} />
+                          {next.includes(FINISH) && next.length > 1 && <label style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 12 }}><input type="checkbox" name="finish" /> Finish</label>}
+                          <button className="btn secondary">Receive</button>
+                        </form>
+                      )}
+                      {r.receivedQty > 0 && (
+                        <form action={undoReceive} style={{ margin: 0 }}>
+                          <input type="hidden" name="id" value={r.workId} />
+                          <input type="hidden" name="back" value={back} />
+                          <button className="link" style={{ fontSize: 12 }}>Undo last receive</button>
+                        </form>
+                      )}
+                    </>
+                  );
+                })() : <StatusForm row={r} back={back} />}
+              </td>
               <td>
                 <Link href={`/production/history?key=${r.key}`}>History</Link>
                 <form action={r.stage ? deleteBatch : deleteWork} style={{ margin: 0 }}>

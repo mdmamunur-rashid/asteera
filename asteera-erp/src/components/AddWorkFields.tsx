@@ -1,14 +1,17 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import ChoiceInput from "./ChoiceInput";
+import { STORE, poolKey, sourcesOf, type Edge } from "@/lib/flow";
 import { fieldsFor, unitPrice, type FieldSettings, type SkuRate } from "@/lib/work-rows";
 
 /**
  * The parts of the add-work form that depend on the kind of work and SKU. Rate and total cost are worked out here for
  * display only; the server works them out again when saving.
  */
-export default function AddWorkFields({ work, types, settings, skuRates, skus, supplier, worker, children }: {
+export default function AddWorkFields({ work, types, settings, skuRates, skus, supplier, worker, children, edges, fabrics, skuFabric, ready }: {
   work: string; types: string[]; settings: FieldSettings; skuRates: Record<string, SkuRate>; skus: { key: string; sku: string; name: string }[];
+  /** Allowed steps, store balances, each SKU's fabric and the pieces ready after each work. */
+  edges: Edge[]; fabrics: Record<number, { name: string; goj: number }>; skuFabric: Record<string, number>; ready: Record<string, number>;
   supplier: ReactNode; worker: ReactNode; children: ReactNode;
 }) {
   const [picked, setPicked] = useState("");
@@ -20,6 +23,12 @@ export default function AddWorkFields({ work, types, settings, skuRates, skus, s
   const pieces = Number(qty) || 0;
   const total = pieces * price.perPiece * price.rate;
   const fabricPerPiece = skuRates[sku.trim().toLowerCase()]?.fabricPerUnit ?? 0;
+  const fabric = fabrics[skuFabric[sku.trim().toLowerCase()] ?? 0];
+  const sources = sourcesOf(edges, type).map((from) => {
+    if (from !== STORE) return { from, label: `${from} — ${ready[poolKey(from, sku)] ?? 0} pcs ready` };
+    const pcs = fabric && fabricPerPiece > 0 ? Math.max(0, Math.floor(fabric.goj / fabricPerPiece)) : 0;
+    return { from, label: fabric ? `Store: ${fabric.name} — ${fabric.goj} goj (${pcs} pcs)` : "Fabric store" };
+  });
   const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
   return (
     <>
@@ -30,6 +39,13 @@ export default function AddWorkFields({ work, types, settings, skuRates, skus, s
       <label>SKU / work detail
         <input name="sku" list="work-skus" required maxLength={60} value={sku} onChange={(e) => setSku(e.target.value)} />
         <datalist id="work-skus">{skus.map((i) => <option key={i.key} value={i.sku}>{i.name}</option>)}</datalist>
+      </label>
+      <label>Source fabric
+        <select name="source" required key={type} defaultValue="">
+          <option value="" disabled>{type ? "Choose…" : "Choose the work first"}</option>
+          {sources.map((s) => <option key={s.from} value={s.from}>{s.label}</option>)}
+        </select>
+        {type && sources.length === 0 && <small style={{ color: "#b91c1c" }}>No source ticked for {type} in ⚙ Works</small>}
       </label>
       <label>Qty<input type="number" step="any" name="qty" required value={qty} onChange={(e) => setQty(e.target.value)} /></label>
       <label>Needed fabric (goj)

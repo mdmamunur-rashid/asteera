@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { ensureFlowTables } from "@/lib/flow-data";
 import { ensureWorkersTable, ensureWorksTable } from "@/lib/production-works";
 import { canAccess, requireSession } from "@/lib/auth";
 import { normalizeLogoUrl, setSetting } from "@/lib/settings";
@@ -108,7 +109,12 @@ export async function resetStockLedgerSuppliers(f: FormData) {
   }
   await ensureWorksTable();
   await ensureWorkersTable();
+  await ensureFlowTables();
   await db.transaction(async (tx) => {
+    await tx.execute(sql`DELETE FROM production_flow`);
+    await tx.execute(sql`DELETE FROM production_receipts`);
+    await tx.execute(sql`DELETE FROM fabric_counts`);
+    await tx.execute(sql`DELETE FROM sku_suppliers`);
     await tx.execute(sql`DELETE FROM production_works`);
     await tx.execute(sql`DELETE FROM production_workers`);
     await tx.delete(schema.purchaseLines);
