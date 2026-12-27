@@ -343,8 +343,8 @@ export default function OrderSheetModern({
               <div className="om-address">{[r.address, r.district].filter(Boolean).join(" — ") || "No address"}</div>
 
               <div className="om-actions">
-                {tel && <a className="om-act call" href={`tel:+${tel}`}>📞 Call</a>}
-                {tel && <a className="om-act wa" href={`https://wa.me/${tel}`} target="_blank" rel="noreferrer">💬 WhatsApp</a>}
+                {tel && <a className="om-act call" href={`tel:+${tel}`} title="Call">📞<span className="om-lbl"> Call</span></a>}
+                {tel && <a className="om-act wa" href={`https://wa.me/${tel}`} target="_blank" rel="noreferrer" title="WhatsApp">💬<span className="om-lbl"> WhatsApp</span></a>}
                 {r.address && (
                   <button
                     type="button"
@@ -352,7 +352,7 @@ export default function OrderSheetModern({
                     onMouseEnter={(e) => hoverMap(e.currentTarget, r)}
                     onMouseLeave={leaveMap}
                     onClick={(e) => { cancelTimer(); setMap(placeMap(e.currentTarget, r)); }}
-                  >📍 Map</button>
+                  >📍<span className="om-lbl"> Map</span></button>
                 )}
                 {(r.phone || r.address) && (
                   <button
@@ -360,7 +360,7 @@ export default function OrderSheetModern({
                     className="om-act"
                     title="Copy name, phone and address"
                     onClick={() => { void navigator.clipboard?.writeText([r.customerName, r.phone, r.address].filter(Boolean).join("\n")).then(() => { setCopied(r.id); setTimeout(() => setCopied(0), 1500); }); }}
-                  >{copied === r.id ? "✓ Copied" : "📋 Copy"}</button>
+                  >{copied === r.id ? "✓" : "📋"}<span className="om-lbl">{copied === r.id ? " Copied" : " Copy"}</span></button>
                 )}
               </div>
 

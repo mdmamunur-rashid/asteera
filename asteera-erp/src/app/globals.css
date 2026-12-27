@@ -1120,3 +1120,17 @@ table input, table select {
   .om-stick { top: 50px; }
   .om-filters { flex-direction: column; align-items: stretch; gap: 6px; }
 }
+/* Rows view on a wide screen: everything on one line, action buttons as icons. */
+@container (min-width: 1300px) {
+  .om-list .om-card { gap: 2px 12px;
+    grid-template-columns: minmax(150px, .8fr) minmax(130px, .9fr) minmax(150px, 1.4fr) minmax(130px, 1fr) 212px minmax(130px, 1fr) auto auto;
+    grid-template-areas: "head who addr prod money note acts final" "meta who addr prod money foot acts final"; }
+  .om-list .om-card.editing { grid-template-areas: "head form form form form form form form" "meta form form form form form form form" "note form form form form form form form" "foot form form form form form form form" "final form form form form form form form"; }
+  .om-list .om-card header { flex-direction: column; align-items: flex-start; gap: 3px; }
+  .om-list .om-actions { flex-wrap: nowrap; }
+  .om-list .om-actions .om-lbl { display: none; }
+  .om-list .om-actions .om-act { padding: 6px 9px; font-size: 14px; }
+  .om-list .om-final { flex-wrap: wrap; justify-content: flex-end; max-width: 210px; }
+  .om-list .om-final .check { flex: none; }
+  .om-list .om-card.editing .om-final { justify-content: flex-start; }
+}
