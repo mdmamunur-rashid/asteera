@@ -2030,6 +2030,8 @@ export default function OrderSheetClient({
           rows={filteredRows}
           selectedIds={selectedIds}
           dupCounts={phoneCounts}
+          dupSerials={dupSerials}
+          dupInfos={dupInfos}
           dupColors={phoneColors}
           dupColoursOn={dupColoursOn}
           dirtyIds={dirtyIds}

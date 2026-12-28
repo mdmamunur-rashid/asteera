@@ -117,6 +117,8 @@ export default function OrderSheetModern({
   rows,
   selectedIds,
   dupCounts,
+  dupSerials,
+  dupInfos,
   dupColors,
   dupColoursOn,
   dirtyIds,
@@ -133,6 +135,9 @@ export default function OrderSheetModern({
   rows: OrderSheetRow[];
   selectedIds: number[];
   dupCounts: Map<string, number>;
+  /** Each order's place among the orders of its number (1 = oldest), and that number's order list. */
+  dupSerials: Map<number, number>;
+  dupInfos: Map<string, string>;
   dupColors: Map<string, DupColor>;
   dupColoursOn: boolean;
   dirtyIds: Set<number>;
@@ -330,7 +335,7 @@ export default function OrderSheetModern({
                   <div className="om-phone">
                     {r.phone || "No phone"}
                     {dup > 1 && (
-                      <button type="button" className="om-dup" title={`${dup} orders from this number`} onClick={() => onOpenDup(p10)} style={dupColoursOn && color ? { background: color.bg, borderColor: color.fg, color: color.fg } : undefined}>×{dup}</button>
+                      <button type="button" className="om-dup" title={`Order ${dupSerials.get(r.id) ?? 1} of ${dup} from this number:\n${dupInfos.get(p10) ?? ""}`} onClick={() => onOpenDup(p10)} style={dupColoursOn && color ? { background: color.bg, borderColor: color.fg, color: color.fg } : undefined}>{dupSerials.get(r.id) ?? 1}/{dup}</button>
                     )}
                   </div>
                 </div>
