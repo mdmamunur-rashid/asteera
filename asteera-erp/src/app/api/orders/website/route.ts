@@ -97,7 +97,9 @@ export async function POST(req: NextRequest) {
       const customerName = pickStr(raw, "customerName", "customer_name", "name", "billing_name") || "Website Customer";
       const phone = pickStr(raw, "phone", "customer_phone", "billing_phone", "mobile");
       const address = pickStr(raw, "address", "customer_address", "billing_address", "shipping_address");
-      const district = pickStr(raw, "district", "city") || detectDistrict(address);
+      // Some shops send their own district ID (e.g. "1"): only a value with letters is a name.
+      const sent = [pickStr(raw, "district"), pickStr(raw, "city")].find((v) => /\p{L}/u.test(v)) ?? "";
+      const district = sent || detectDistrict(address);
       const rawOrigin = req.headers.get("origin") || req.headers.get("referer") || "";
       let originSite = "";
       try {
