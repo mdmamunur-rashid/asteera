@@ -71,8 +71,32 @@ export function pools(works: FlowWork[], lots: FlowLot[]): Map<string, number> {
 /** A counted balance: cloth bought and taken after the count moves it up and down. */
 export type FabricCount = { fabricId: number; date: string; goj: number; afterPurchaseId: number; afterWorkId: number };
 
-export function storeGoj(fabricId: number, purchases: { id: number; fabricId: number; qty: number }[], works: FlowWork[], count?: FabricCount): number {
+/** Cloth taken by one production entry made before the flow: old batches and single works. */
+export type LegacyUse = { fabricId: number; sku: string; type: string; goj: number };
+
+/** Printing and sewing of the same pieces use the cloth once: per SKU the work that saw the most counts. */
+export function legacyByFabric(uses: LegacyUse[]): Map<number, number> {
+  const perType = new Map<string, number>();
+  for (const u of uses) {
+    const k = `${u.fabricId}|${u.sku.trim().toLowerCase()}|${u.type}`;
+    perType.set(k, (perType.get(k) ?? 0) + u.goj);
+  }
+  const perSku = new Map<string, number>();
+  for (const [k, goj] of perType) {
+    const sku = k.slice(0, k.lastIndexOf("|"));
+    perSku.set(sku, Math.max(perSku.get(sku) ?? 0, goj));
+  }
+  const out = new Map<number, number>();
+  for (const [k, goj] of perSku) {
+    const id = Number(k.split("|")[0]);
+    out.set(id, (out.get(id) ?? 0) + goj);
+  }
+  return out;
+}
+
+/** `legacy` is left out once a fabric is counted: the count already reflects it. */
+export function storeGoj(fabricId: number, purchases: { id: number; fabricId: number; qty: number }[], works: FlowWork[], count?: FabricCount, legacy = 0): number {
   const bought = purchases.filter((p) => p.fabricId === fabricId && p.id > (count?.afterPurchaseId ?? 0)).reduce((s, p) => s + p.qty, 0);
   const taken = works.filter((w) => w.source === STORE && w.fabricId === fabricId && w.id > (count?.afterWorkId ?? 0)).reduce((s, w) => s + w.qty * w.gojPerPiece, 0);
-  return Math.round(((count?.goj ?? 0) + bought - taken) * 1000) / 1000;
+  return Math.round(((count ? count.goj : -legacy) + bought - taken) * 1000) / 1000;
 }

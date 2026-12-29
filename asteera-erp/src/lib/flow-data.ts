@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { getSettingsMap } from "./settings";
 import { ensureWorksTable } from "./production-works";
-import type { Costs, FabricCount, FlowConfig, FlowLot, FlowWork } from "./flow";
+import { legacyByFabric, type Costs, type FabricCount, type FlowConfig, type FlowLot, type FlowWork, type LegacyUse } from "./flow";
 
 export const FLOW_KEY = "production_flow";
 
@@ -56,7 +56,34 @@ export async function loadFlow(conn: Pick<typeof db, "execute"> = db) {
     fabricId: Number(x.fabric_id), date: String(x.date), goj: Number(x.goj) || 0, afterPurchaseId: Number(x.after_purchase_id), afterWorkId: Number(x.after_work_id),
   }]));
   const purchases = p.map((x) => ({ id: Number(x.id), fabricId: Number(x.fabric_id), qty: Number(x.qty) || 0, unitPrice: Number(x.unit_price) || 0 }));
-  return { works, receipts, counts, purchases };
+  return { works, receipts, counts, purchases, legacy: await loadLegacyUse(conn) };
+}
+
+/** Goj per fabric taken by batches and works that are not on the flow. */
+async function loadLegacyUse(conn: Pick<typeof db, "execute">) {
+  const batches = await run(sql`SELECT sku, fabric_id, qty, fabric_per_unit FROM production_batches ORDER BY id`, conn);
+  const refs = await run(sql`SELECT sku, fabric_id, fabric_per_unit FROM sku_production_refs`, conn);
+  const works = await run(sql`SELECT w.work_type, w.sku, w.qty, w.fabric_per_unit FROM production_works w
+    WHERE NOT EXISTS (SELECT 1 FROM production_flow f WHERE f.work_id = w.id)`, conn);
+  const low = (v: unknown) => String(v).trim().toLowerCase();
+  // A SKU's fabric and goj per piece: "SKU Fabric Need" first, else its latest batch.
+  const setup = new Map<string, { fabricId: number; goj: number }>();
+  for (const b of batches) if (Number(b.fabric_id) && Number(b.fabric_per_unit) > 0) setup.set(low(b.sku), { fabricId: Number(b.fabric_id), goj: Number(b.fabric_per_unit) });
+  for (const r of refs) {
+    const was = setup.get(low(r.sku));
+    const fabricId = Number(r.fabric_id) || was?.fabricId || 0, goj = Number(r.fabric_per_unit) || was?.goj || 0;
+    if (fabricId && goj > 0) setup.set(low(r.sku), { fabricId, goj });
+  }
+  const uses: LegacyUse[] = [];
+  const add = (x: Record<string, unknown>, types: string[]) => {
+    const own = setup.get(low(x.sku));
+    const fabricId = Number(x.fabric_id) || own?.fabricId || 0, goj = Number(x.fabric_per_unit) || own?.goj || 0;
+    if (!low(x.sku) || !fabricId || !(goj > 0)) return;
+    for (const type of types) uses.push({ fabricId, sku: String(x.sku), type, goj: goj * (Number(x.qty) || 0) });
+  };
+  for (const b of batches) add(b, ["Sewing", "Printing"]);
+  for (const w of works) add(w, [String(w.work_type)]);
+  return legacyByFabric(uses);
 }
 
 export async function getFlowConfig(): Promise<FlowConfig> {

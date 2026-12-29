@@ -51,7 +51,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
   const [flow, flowCfg, fabricList] = await Promise.all([loadFlow(), getFlowConfig(), db.select().from(schema.fabrics).orderBy(asc(schema.fabrics.name))]);
   const edges = flowEdges(types, flowCfg);
   const flowById = new Map(flow.works.map((w) => [w.id, w]));
-  const store = Object.fromEntries(fabricList.map((x) => [x.id, { name: x.name, goj: storeGoj(x.id, flow.purchases, flow.works, flow.counts.get(x.id)) }]));
+  const store = Object.fromEntries(fabricList.map((x) => [x.id, { name: x.name, goj: storeGoj(x.id, flow.purchases, flow.works, flow.counts.get(x.id), flow.legacy.get(x.id)) }]));
   const ready = Object.fromEntries(pools(flow.works, flow.receipts));
   const skuFabric = Object.fromEntries(refs.map((r) => [r.sku.trim().toLowerCase(), r.fabricId ?? 0]));
   const waiting = Object.entries(ready).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));

@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { STORE, storeGoj } from "@/lib/flow";
+import { loadFlow } from "@/lib/flow-data";
 import { fmt } from "@/lib/util";
 import { createFabric, deleteFabric, updateFabric } from "../production/actions";
 
@@ -12,13 +13,8 @@ export default async function FabricStockPage({
   searchParams: Promise<{ q?: string; edit?: string; ok?: string; error?: string }>;
 }) {
   const { q = "", edit, ok, error } = await searchParams;
-  const [fabrics, bought, used] = await Promise.all([
-    db.select().from(schema.fabrics),
-    db.select({ id: schema.fabricPurchases.fabricId, q: sql<number>`SUM(${schema.fabricPurchases.qty})` }).from(schema.fabricPurchases).groupBy(schema.fabricPurchases.fabricId),
-    db.select({ id: schema.productionBatches.fabricId, q: sql<number>`SUM(${schema.productionBatches.qty}*${schema.productionBatches.fabricPerUnit})` }).from(schema.productionBatches).groupBy(schema.productionBatches.fabricId),
-  ]);
+  const [fabrics, flow] = await Promise.all([db.select().from(schema.fabrics), loadFlow()]);
 
-  const get = (rows: { id: number | null; q: number }[], id: number) => Number(rows.find((r) => r.id === id)?.q ?? 0);
   const filtered = q.trim()
     ? fabrics.filter((f) => f.name.toLowerCase().includes(q.trim().toLowerCase()))
     : fabrics;
@@ -73,16 +69,19 @@ export default async function FabricStockPage({
           </thead>
           <tbody>
             {filtered.map((f) => {
-              const p = get(bought, f.id);
-              const u = get(used, f.id);
-              const r = p - u;
+              const p = flow.purchases.filter((x) => x.fabricId === f.id).reduce((s, x) => s + x.qty, 0);
+              const u = (flow.legacy.get(f.id) ?? 0) + flow.works.filter((w) => w.source === STORE && w.fabricId === f.id).reduce((s, w) => s + w.qty * w.gojPerPiece, 0);
+              const count = flow.counts.get(f.id);
+              const r = storeGoj(f.id, flow.purchases, flow.works, count, flow.legacy.get(f.id));
               return (
                 <tr key={f.id}>
                   <td><b>{f.name}</b></td>
                   <td>{f.unit}</td>
                   <td>{fmt(p)}</td>
                   <td>{fmt(u)}</td>
-                  <td><span className={`badge ${r <= 50 ? "bad" : "ok"}`}>{fmt(r)} {f.unit}</span></td>
+                  <td><span className={`badge ${r <= 50 ? "bad" : "ok"}`}>{fmt(r)} {f.unit}</span>
+                    {count && <small style={{ display: "block", color: "var(--muted)" }}>from the count of {fmt(count.goj)} on {count.date}</small>}
+                  </td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     <Link href={`/fabric-stock?edit=${f.id}`} className="btn secondary" style={{ padding: "4px 10px", fontSize: 12, marginRight: 6 }}>
                       Edit
