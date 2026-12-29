@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { ORDER_STATUSES } from "@/lib/util";
+import { ORDER_STATUSES, isPaidReturn } from "@/lib/util";
 
 export type OrderLookup = {
   id: number;
@@ -74,6 +74,9 @@ function mapCourierStatus(
   if (s === "return" || s.includes("return")) {
     return { status: "Returned", isPrepaid: false };
   }
+  if ((s.includes("partial") || s === "delivery") && hasPayment && isPaidReturn(collected, collectable || matched?.total || 0)) {
+    return { status: "Returned", isPrepaid: false };
+  }
   if (s.includes("partial")) return { status: "Partial Delivery", isPrepaid: false };
   if (s === "delivery" && hasPayment) {
     if (hasCollectableCol && collectable === 0 && collected === 0) {
@@ -145,7 +148,9 @@ export default function CourierCsvClient({
     const statusIdx = findExactOrIncludes(["delivery_status", "order_status", "invoice type", "status"], ["delivery_status", "order_status", "invoice type", "status"]);
     const colIdx = findExactOrIncludes(["collected_amount", "collected", "cod"], ["collected", "cod_amount"]);
     const collectableIdx = findExactOrIncludes(["collectable_amount", "collectable"], ["collectable"]);
-    const feeIdx = findExactOrIncludes(["final_fee", "delivery_fee", "charge", "fee"], ["final_fee", "charge", "fee", "cost"]);
+    // Final_Fee (after discount, with COD) is the real charge. Pathao lists Delivery_Fee before it, so it must be asked for first.
+    const finalIdx = headers.indexOf("final_fee");
+    const feeIdx = finalIdx >= 0 ? finalIdx : findExactOrIncludes(["delivery_fee", "charge", "fee"], ["final_fee", "charge", "fee", "cost"]);
     // Pathao splits the charge into a delivery fee and a COD fee next to the total (Final_Fee).
     const delFeeIdx = headers.findIndex((h) => /delivery[ _]?(fee|charge)/.test(h));
     const codFeeIdx = headers.findIndex((h) => /cod[ _]?(fee|charge)/.test(h));

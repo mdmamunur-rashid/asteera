@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { OrderCost } from "@/lib/order-costs";
-import { fmt } from "@/lib/util";
+import { fmt, isPaidReturn } from "@/lib/util";
 import type { Profit } from "@/lib/profit";
 
 export type PathaoOrder = { id: number; date: string; invoiceNo: string; queryNo: string; status: string; courierPaid: number; deliveryCharge: number };
@@ -11,8 +11,10 @@ export type StockLine = { id: number; sku: string; name: string; size: string; p
  * courier collected (payout + its own cost); nothing while the parcel is still on the way.
  */
 function received(o: PathaoOrder, cost: number): number {
+  const collected = Number(o.courierPaid) !== 0 ? Math.max(0, Math.round((Number(o.courierPaid) + cost) * 100) / 100) : 0;
+  if (o.status === "Returned" || o.status === "Paid Return") return collected;
+  if (o.status === "Partial Delivery" && isPaidReturn(collected, Infinity)) return collected;
   if (["Delivered", "Partial Delivery", "Exchange", "Exchange Resolved"].includes(o.status)) return Number(o.deliveryCharge) || 0;
-  if (o.status === "Returned" && Number(o.courierPaid) > 0) return Math.round((Number(o.courierPaid) + cost) * 100) / 100;
   return 0;
 }
 

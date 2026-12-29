@@ -3,6 +3,7 @@ import { db, schema } from "@/db";
 import { dayOf, type DateBasis } from "./bill-day";
 import { getCostMap } from "./order-costs";
 import { courierSpend, notCsvCourierExpense } from "./courier-spend";
+import { isPaidReturn } from "./util";
 
 /**
  * Profit: sold price − (product cost at P.Price + actual courier cost + extra return cost + expenses).
@@ -59,16 +60,19 @@ export async function computeProfit(from: string, to: string, basis: DateBasis =
   const missing = new Set<string>();
   const bySku = new Map<string, SkuRow>();
   const rows: ProfitRow[] = orders.map((o) => {
-    const spend = courierSpend(costs.get(o.id), o.status === "Returned" || o.status === "Partial Delivery" ? Number(o.returnCost) : 0);
+    // What the courier collected: its payout plus its own charge. The payout is negative when the charge was higher.
+    const collected = Number(o.courierPaid) !== 0 ? Math.max(0, Number(o.courierPaid) + courierSpend(costs.get(o.id)).courier) : 0;
+    const returned = o.status === "Returned" || o.status === "Paid Return"
+      || (o.status === "Partial Delivery" && isPaidReturn(collected, Number(o.total)));
+    const spend = courierSpend(costs.get(o.id), returned || o.status === "Partial Delivery" ? Number(o.returnCost) : 0);
     // What was really sold: a return keeps only what the courier collected; a partial delivery what has been paid.
-    const collected = Number(o.courierPaid) > 0 ? Number(o.courierPaid) + spend.courier : 0;
-    const sales = o.status === "Returned" ? collected
+    const sales = returned ? collected
       : o.status === "Partial Delivery" && collected > 0 ? Math.min(Number(o.total), Number(o.paid) + spend.courier)
       : Number(o.total);
     const parts = o.productSku.trim() ? skuQtys(o.productSku, o.productQty) : linesByOrder.get(o.id) ?? [];
     let product = 0, gap = parts.length === 0;
     // A returned garment is back in stock, so its making cost is counted when it sells again.
-    if (o.status !== "Returned") {
+    if (!returned) {
       for (const [sku, qty] of parts) {
         const unit = units.get(sku.toLowerCase());
         const used = bySku.get(sku.toLowerCase()) ?? { sku, qty: 0, unit: unit ?? 0, known: Boolean(unit) };

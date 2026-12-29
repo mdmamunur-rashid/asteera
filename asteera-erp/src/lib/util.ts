@@ -90,3 +90,7 @@ export function amountToWords(amount: number | null | undefined): string {
   if (rem) parts.push(below1000(rem));
   return `Taka ${parts.join(" ")} Only`;
 }
+
+/** A paid return: the customer paid only the delivery charge (70 or 130) and nothing for the product. */
+export const PAID_RETURN_MAX = 150;
+export const isPaidReturn = (collected: number, orderValue: number) => collected > 0 && collected <= PAID_RETURN_MAX && collected < orderValue;
