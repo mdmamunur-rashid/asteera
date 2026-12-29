@@ -6,6 +6,7 @@ import { db, schema } from "@/db";
 import { canSeeCost, requireSession } from "@/lib/auth";
 import { getStockMap } from "@/lib/queries";
 import { normalizeLogoUrl } from "@/lib/settings";
+import { setNoSize } from "@/lib/sku-size";
 import { num, str } from "@/lib/util";
 
 const back = (msg: string) => redirect(`/inventory?error=${encodeURIComponent(msg)}`);
@@ -24,6 +25,7 @@ export async function createItem(f: FormData) {
   } catch {
     back(`SKU '${sku}' already exists`);
   }
+  await setNoSize(sku, str(f, "hasSize") === "no"); // a disabled Size box sends nothing, so size is stored empty
   revalidatePath("/inventory");
   redirect("/inventory");
 }
@@ -48,6 +50,7 @@ export async function updateItem(f: FormData) {
   } catch {
     redirect(`/inventory/${id}?error=SKU+already+exists`);
   }
+  await setNoSize(sku, str(f, "hasSize") === "no");
   revalidatePath("/inventory");
   redirect(`/inventory/${id}?ok=Item+updated`);
 }

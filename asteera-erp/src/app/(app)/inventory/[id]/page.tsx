@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import ProductImageInput from "@/components/ProductImageInput";
+import SizeFields from "@/components/SizeFields";
+import { getNoSizeSkus } from "@/lib/sku-size";
 import { normalizeLogoUrl } from "@/lib/settings";
 import { updateItem } from "../actions";
 import { canSeeCost, getSession } from "@/lib/auth";
@@ -21,6 +23,7 @@ export default async function EditItemPage({
   const showCost = canSeeCost(await getSession());
   const [item] = await db.select().from(schema.items).where(eq(schema.items.id, id)).limit(1);
   if (!item) notFound();
+  const noSize = (await getNoSizeSkus()).has(item.sku.trim().toLowerCase());
 
   return (
     <>
@@ -36,7 +39,7 @@ export default async function EditItemPage({
           <input type="hidden" name="id" value={item.id} />
           <label>SKU<input name="sku" defaultValue={item.sku} required /></label>
           <label>Name<input name="name" defaultValue={item.name} required /></label>
-          <label>Size<input name="size" defaultValue={item.size} /></label>
+          <SizeFields noSize={noSize} size={item.size} />
           <label>Type<input name="type" defaultValue={item.type} /></label>
           <label>Category<input name="category" defaultValue={item.category} /></label>
           {showCost && <label>Purchase Price<input name="purchasePrice" type="number" step="any" defaultValue={item.purchasePrice} /></label>}

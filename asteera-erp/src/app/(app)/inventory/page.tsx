@@ -2,6 +2,8 @@ import Link from "next/link";
 import { like, or, asc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import ProductImageInput from "@/components/ProductImageInput";
+import SizeFields from "@/components/SizeFields";
+import { getNoSizeSkus } from "@/lib/sku-size";
 import { getStockMap } from "@/lib/queries";
 import { getReturnedBySize } from "@/lib/returned-stock";
 import { normalizeLogoUrl } from "@/lib/settings";
@@ -15,12 +17,13 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const { q, view, error } = await searchParams;
   const showCost = canSeeCost(await getSession());
   const term = q ? `%${q}%` : null;
-  const [items, stock, returned] = await Promise.all([
+  const [items, stock, returned, noSize] = await Promise.all([
     db.select().from(schema.items)
       .where(term ? or(like(schema.items.sku, term), like(schema.items.name, term), like(schema.items.type, term)) : undefined)
       .orderBy(asc(schema.items.sku)).limit(500),
     getStockMap(),
     getReturnedBySize(),
+    getNoSizeSkus(),
   ]);
 
   // Returned quantity per SKU (without size) and per SKU+size.
@@ -43,7 +46,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
         <form action={createItem} className="form" style={{ marginTop: 12 }}>
           <label>SKU<input name="sku" required /></label>
           <label>Name<input name="name" required /></label>
-          <label>Size<input name="size" /></label>
+          <SizeFields />
           <label>Type<input name="type" /></label>
           <label>Category<input name="category" /></label>
           {showCost && <label>Purchase price<input name="purchasePrice" type="number" step="any" /></label>}
@@ -79,7 +82,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
                       <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 11.5 }}>Save</button>
                     </form>
                   </td>
-                  <td><Link href={`/inventory/${i.id}`}><b>{i.sku}</b></Link></td><td>{i.name}</td><td>{i.size}</td>{showCost && <td>{fmt(i.purchasePrice)}</td>}<td>{fmt(i.salePrice)}</td>
+                  <td><Link href={`/inventory/${i.id}`}><b>{i.sku}</b></Link></td><td>{i.name}</td><td>{noSize.has(i.sku.trim().toLowerCase()) ? <span style={{ color: "var(--muted)" }}>No size</span> : i.size}</td>{showCost && <td>{fmt(i.purchasePrice)}</td>}<td>{fmt(i.salePrice)}</td>
                   <td>{fmt(s.purchased)}</td><td>{fmt(s.sold)}</td><td><b>{fmt(s.remaining)}</b></td>
                   <td>
                     {(() => {
