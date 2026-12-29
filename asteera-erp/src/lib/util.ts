@@ -28,7 +28,7 @@ export function sizeWithLetter(size: string | null | undefined): string {
   return (size ?? "").split(/([,/])/).map((part) => NUMERIC_SIZE_LETTERS[part.trim()] ?? part).join("").trim();
 }
 
-export const ORDER_STATUSES = ["New", "Confirmed", "Ready to Bill", "Billed", "In Courier", "Delivered", "Partial Delivery", "Returned", "Exchange", "Exchange Resolved", "Hold", "Cancelled"];
+export const ORDER_STATUSES = ["New", "Confirmed", "Ready to Bill", "Billed", "In Courier", "Delivered", "Partial Delivery", "Returned", "Exchange", "Exchange Resolved", "Hold", "Pickup Failed", "Cancelled"];
 /**
  * Order status written by the Pathao webhook when a merchant picks "Same as Pathao status" for an event.
  * Labels are kept <= 20 chars (orders.status is varchar(20)).

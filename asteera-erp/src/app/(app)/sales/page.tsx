@@ -82,7 +82,7 @@ export default async function Sales({
   return (
     <>
       <h2>
-        Sales / Orders{brand ? ` — ${brand}` : ""}{courier ? ` — ${courier}` : ""}{status === "Hold" ? " — Pickup Failed (Hold)" : ""}
+        Sales / Orders{brand ? ` — ${brand}` : ""}{courier ? ` — ${courier}` : ""}{status === "Hold" ? " — On Hold" : status === "Pickup Failed" ? " — Pickup Failed" : ""}
         {restrictToOwner && <span className="badge info" style={{ fontSize: 11.5 }}>My Submitted Orders ({restrictToOwner})</span>}
       </h2>
 
@@ -123,7 +123,7 @@ export default async function Sales({
         )}
       </div>
 
-      {status === "Hold" && (
+      {status === "Pickup Failed" && (
         <div className="card" style={{ background: "#fef3c7", color: "#92400e", borderLeft: "4px solid #f59e0b" }}>
           <b>Pickup Failed Orders:</b> Re-assign to Pathao / Steadfast directly using <b>Re-send Pathao</b> on each row or <b>Bulk Actions</b> below once the parcel is ready.
         </div>

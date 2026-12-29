@@ -92,6 +92,7 @@ function mapCourierStatus(
   }
   if (!s) return { status: "", isPrepaid: false };
   if (s.includes("deliver") && !s.includes("out for") && !s.includes("assign") && !s.includes("fail")) return { status: "Delivered", isPrepaid: false };
+  if (s.includes("pick") && s.includes("fail")) return { status: "Pickup Failed", isPrepaid: false };
   if (s.includes("hold") || s.includes("fail")) return { status: "Hold", isPrepaid: false };
   if (s.includes("cancel")) return { status: "Cancelled", isPrepaid: false };
   if (s.includes("pick") || s.includes("transit") || s.includes("sort") || s.includes("hub") || s.includes("out for") || s.includes("assign") || s.includes("ship")) {

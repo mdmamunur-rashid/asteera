@@ -296,7 +296,7 @@ export default function SalesTableClient({
                   <td>{o.courier ? <><b>{o.courier}</b><br /><small>{o.trackingNo}</small></> : "—"}</td>
                   <td>
                     {readOnlyStatus ? (
-                      <span className={`badge ${o.status === "Delivered" ? "ok" : o.status === "Returned" || o.status === "Cancelled" || o.status === "Hold" ? "bad" : "info"}`}>
+                      <span className={`badge ${o.status === "Delivered" ? "ok" : o.status === "Returned" || o.status === "Cancelled" || o.status === "Hold" || o.status === "Pickup Failed" ? "bad" : "info"}`}>
                         {o.status || "—"}
                       </span>
                     ) : (
@@ -324,7 +324,7 @@ export default function SalesTableClient({
                           </button>
                         </form>
                       )}
-                      {o.status === "Hold" && resendPathaoAction && (
+                      {(o.status === "Hold" || o.status === "Pickup Failed") && resendPathaoAction && (
                         <form action={resendPathaoAction} style={{ margin: 0 }}>
                           <input type="hidden" name="id" value={o.id} />
                           <input type="hidden" name="returnTo" value={returnTo} />

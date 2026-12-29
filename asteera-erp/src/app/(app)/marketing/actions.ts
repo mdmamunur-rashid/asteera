@@ -46,7 +46,7 @@ export async function sendBulkSms(f: FormData) {
     const seen = new Set<string>();
     for (const o of orders) {
       if (audience === "delivered" && o.status !== "Delivered") continue;
-      if (audience === "pending" && o.status !== "New" && o.status !== "Hold") continue;
+      if (audience === "pending" && o.status !== "New" && o.status !== "Hold" && o.status !== "Pickup Failed") continue;
       const p10 = last10(o.phone);
       if (p10.length === 10 && !seen.has(p10)) {
         seen.add(p10);

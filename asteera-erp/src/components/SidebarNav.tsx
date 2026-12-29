@@ -53,7 +53,7 @@ function SidebarNavInner({ items }: { items: NavItem[] }) {
       return true;
     }
     if (base === "/sales") {
-      return !searchParams.get("brand") && !searchParams.get("courier") && searchParams.get("status") !== "Hold";
+      return !searchParams.get("brand") && !searchParams.get("courier") && !["Hold", "Pickup Failed"].includes(searchParams.get("status") ?? "");
     }
     return true;
   }

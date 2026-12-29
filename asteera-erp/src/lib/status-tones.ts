@@ -11,6 +11,7 @@ export const TONES: Record<string, [string, string]> = {
   "Exchange": ["#db2777", "#fdf2f8"],
   "Exchange Resolved": ["#0d9488", "#f0fdfa"],
   "Hold": ["#a16207", "#fefce8"],
+  "Pickup Failed": ["#ea580c", "#fff7ed"],
   "Cancelled": ["#64748b", "#f1f5f9"],
 };
 // Courier stage statuses mirrored from Pathao share one tone.

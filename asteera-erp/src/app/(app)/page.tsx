@@ -144,7 +144,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <Attention items={[
         { label: "Ready to Bill", count: statusCount("Ready to Bill"), href: "/sales?status=Ready+to+Bill" },
         { label: "Billed, not sent", count: statusCount("Billed"), href: "/courier/dispatch?courier=Pathao" },
-        { label: "Pickup failed / Hold", count: statusCount("Hold"), href: "/sales?status=Hold" },
+        { label: "Pickup failed", count: statusCount("Pickup Failed"), href: "/sales?status=Pickup+Failed" },
+        { label: "On hold", count: statusCount("Hold"), href: "/sales?status=Hold" },
         { label: "Exchanges", count: statusCount("Exchange"), href: "/tasks" },
         { label: "Website pending", count: statusCount(""), href: "/sheet-edit?tab=orders" },
         { label: "Items to reorder", count: low.length, href: "/inventory" },
@@ -185,9 +186,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       </div>
 
-      <div className="noprint dash-wrap" style={accent("#d97706")}>
+      {showCost && <div className="noprint dash-wrap" style={accent("#d97706")}>
         <PathaoBreakdown day={pathaoPeriod} month={pathaoMonth} dayLabel={period} monthLabel={month} costs={costs} />
-      </div>
+      </div>}
 
       {/* Daily order-by-order Profit / Loss (printable) */}
       {showCost && <div className="card" style={{ overflowX: "auto" }}>

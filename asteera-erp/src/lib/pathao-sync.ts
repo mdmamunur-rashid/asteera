@@ -53,7 +53,7 @@ export async function syncPathaoOrder(orderId: number, cfgIn?: Record<string, st
 }
 
 /** Open parcels: with the courier, on hold (a failed delivery can still be delivered), or not yet moved on despite having a consignment. */
-const SYNC_STATUSES = [...IN_COURIER_STATUSES, "Hold", "Confirmed", "Ready to Bill", "Billed"];
+const SYNC_STATUSES = [...IN_COURIER_STATUSES, "Hold", "Pickup Failed", "Confirmed", "Ready to Bill", "Billed"];
 
 type Loc = { city?: number; zone?: number };
 
