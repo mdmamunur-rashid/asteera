@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { ensureSettlementTable } from "./courier-settlements";
 
 /**
  * What the COURIER charges the business per order. Separate from orders.deliveryCharge / orders.returnCost, which are
@@ -41,6 +42,13 @@ function ensureTable(): Promise<void> {
 
 export type OrderCost = { courier: number; ret: number; deliveryFee: number; codCharge: number; feeEstimated: boolean; discount: number; discountChecked: boolean };
 
+/** What the courier really billed per order (every parcel in the payment CSVs). Such orders take no estimate afterwards. */
+async function billedFees(): Promise<Map<number, number>> {
+  await ensureSettlementTable();
+  const rows = Array.from(await db.execute(sql`SELECT order_id, SUM(fee) AS fee FROM courier_settlements GROUP BY order_id HAVING SUM(fee) > 0`)) as Record<string, unknown>[];
+  return new Map(rows.map((r) => [Number(r.order_id), Number(r.fee)]));
+}
+
 /** All saved costs. Returns an empty map (never throws) so screens still load if the table is unavailable. */
 export async function getCostMap(): Promise<Map<number, OrderCost>> {
   const m = new Map<number, OrderCost>();
@@ -53,6 +61,11 @@ export async function getCostMap(): Promise<Map<number, OrderCost>> {
         deliveryFee: Number(r.delivery_fee) || 0, codCharge: Number(r.cod_charge) || 0, feeEstimated: Number(r.fee_estimated) === 1,
         discount: Number(r.pathao_discount) || 0, discountChecked: r.pathao_discount !== null,
       });
+    }
+    for (const [id, fee] of await billedFees()) {
+      const c = m.get(id);
+      if (c) { c.courier = fee; c.feeEstimated = false; }
+      else m.set(id, { courier: fee, ret: 0, deliveryFee: 0, codCharge: 0, feeEstimated: false, discount: 0, discountChecked: false });
     }
   } catch {
     /* ignore */
@@ -77,7 +90,10 @@ export async function fillCourierCosts(): Promise<void> {
 export async function saveOrderCosts(items: { id: number; courier?: number; deliveryFee?: number; codCharge?: number; feeEstimated?: boolean; actualCost?: boolean }[]): Promise<void> {
   if (items.length === 0) return;
   await ensureTable();
+  const billed = await billedFees();
   for (const it of items) {
+    // Once the courier has billed an order, only another payment CSV changes its charges.
+    if (!it.actualCost && billed.has(it.id)) continue;
     // Courier cost = Pathao delivery fee - discount + COD charge (as on Pathao's invoice), unless this save carries the courier's real total (payment CSV).
     const derive = !it.actualCost && (it.deliveryFee !== undefined || it.codCharge !== undefined);
     const before = derive ? await feeParts(it.id) : null;
