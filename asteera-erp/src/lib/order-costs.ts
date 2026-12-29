@@ -40,7 +40,7 @@ function ensureTable(): Promise<void> {
   return ensured;
 }
 
-export type OrderCost = { courier: number; ret: number; deliveryFee: number; codCharge: number; feeEstimated: boolean; discount: number; discountChecked: boolean };
+export type OrderCost = { courier: number; ret: number; deliveryFee: number; codCharge: number; feeEstimated: boolean; discount: number; discountChecked: boolean; billed?: boolean };
 
 /** What the courier really billed per order (every parcel in the payment CSVs). Such orders take no estimate afterwards. */
 async function billedFees(): Promise<Map<number, number>> {
@@ -64,8 +64,8 @@ export async function getCostMap(): Promise<Map<number, OrderCost>> {
     }
     for (const [id, fee] of await billedFees()) {
       const c = m.get(id);
-      if (c) { c.courier = fee; c.feeEstimated = false; }
-      else m.set(id, { courier: fee, ret: 0, deliveryFee: 0, codCharge: 0, feeEstimated: false, discount: 0, discountChecked: false });
+      if (c) { c.courier = fee; c.feeEstimated = false; c.billed = true; }
+      else m.set(id, { courier: fee, ret: 0, deliveryFee: 0, codCharge: 0, feeEstimated: false, discount: 0, discountChecked: false, billed: true });
     }
   } catch {
     /* ignore */

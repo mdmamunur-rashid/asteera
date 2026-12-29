@@ -76,7 +76,7 @@ export async function receiveReturnOrder(f: FormData) {
       await tx.update(schema.orderLines).set({ qty: 0 }).where(eq(schema.orderLines.orderId, id));
       await tx.update(schema.orders).set({
         status: "Returned",
-        returnCost: o.returnCost + returnCost,
+        returnCost,
         total: returnCost,
       }).where(eq(schema.orders.id, id));
     } else {
@@ -90,16 +90,16 @@ export async function receiveReturnOrder(f: FormData) {
         returnedItems.push({ lineId: target.id, itemId: target.itemId, sku: target.sku, qty: actualRet });
         await tx.update(schema.orderLines).set({ qty: newQty }).where(eq(schema.orderLines.id, target.id));
         const newSubtotal = lines.reduce((sum, l) => sum + (l.id === target.id ? newQty : l.qty) * l.price, 0);
-        const newTotal = Math.max(0, newSubtotal + o.deliveryCharge - o.discount + o.returnCost + returnCost);
+        const newTotal = Math.max(0, newSubtotal + o.deliveryCharge - o.discount + returnCost);
         await tx.update(schema.orders).set({
           status: "Partial Delivery",
-          returnCost: o.returnCost + returnCost,
+          returnCost: returnCost,
           total: newTotal,
         }).where(eq(schema.orders.id, id));
       } else {
         await tx.update(schema.orders).set({
           status: "Partial Delivery",
-          returnCost: o.returnCost + returnCost,
+          returnCost,
         }).where(eq(schema.orders.id, id));
       }
     }
