@@ -20,6 +20,7 @@ export default async function FabricCalculation({ searchParams }: { searchParams
 
   const cards: [string, number, string, string][] = [
     ["Purchased", sum((f) => f.purchased), "c-indigo", ""],
+    ["Wasted", sum((f) => f.wasted), "c-rose", ""],
     ["In store", sum((f) => f.store), "c-teal", ""],
     ["At work now", inWorks, "c-amber", "print, sewing, embroidery…"],
     ["Made into garments", sum((f) => f.made), "c-violet", ""],
@@ -53,7 +54,7 @@ export default async function FabricCalculation({ searchParams }: { searchParams
         <table>
           <thead>
             <tr>
-              <th>Fabric</th><th style={num}>Purchased</th><th style={num}>In store</th>
+              <th>Fabric</th><th style={num}>Purchased</th><th style={num}>Wasted</th><th style={num}>In store</th>
               {data.works.map((w) => <th key={w} style={num}>In {w.toLowerCase()}</th>)}
               <th style={num}>Between works</th><th style={num}>Made</th><th style={num}>Sold</th><th style={num}>Returned</th><th style={num}>Ready garments</th>
               {period && <th style={num}>Sold in period</th>}
@@ -64,6 +65,7 @@ export default async function FabricCalculation({ searchParams }: { searchParams
               <tr key={f.fabricId}>
                 <td><b>{f.name}</b> <small style={{ color: "var(--muted)" }}>{f.unit}</small></td>
                 <td style={num}>{cell(f.purchased)}</td>
+                <td style={num}>{cell(f.wasted)}</td>
                 <td style={num}><span className={`badge ${f.store < 0 ? "bad" : "ok"}`}>{n(f.store)}</span></td>
                 {data.works.map((w) => <td key={w} style={num}>{cell(f.at[w] ?? 0)}</td>)}
                 <td style={num}>{cell(f.between)}</td>
@@ -74,11 +76,11 @@ export default async function FabricCalculation({ searchParams }: { searchParams
                 {period && <td style={num}>{cell(f.soldInPeriod)}</td>}
               </tr>
             ))}
-            {shown.length === 0 && <tr><td colSpan={9 + data.works.length} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>No fabrics found. Add them in Fabric Stock.</td></tr>}
+            {shown.length === 0 && <tr><td colSpan={10 + data.works.length} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>No fabrics found. Add them in Fabric Stock.</td></tr>}
           </tbody>
         </table>
         <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 0 }}>
-          Purchased = In store + at each work + Between works + Made. Each piece is counted once, where it is now.
+          Purchased = Wasted + In store + at each work + Between works + Made. Each piece is counted once, where it is now.
           Ready garments = Made − Sold + Returned. A red figure means entries are missing: more was used than bought, or more sold than made.
         </p>
       </div>

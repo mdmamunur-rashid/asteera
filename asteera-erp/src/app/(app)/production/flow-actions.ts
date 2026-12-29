@@ -18,7 +18,7 @@ const url = (back: string, key: "ok" | "error", message: string) =>
   `/production?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(back)), [key]: message })}`;
 
 function refresh() {
-  for (const p of ["/production", "/production/daily-sewing", "/production/garments", "/purchases", "/inventory", "/ledger"]) revalidatePath(p);
+  for (const p of ["/fabric-stock", "/production", "/production/daily-sewing", "/production/garments", "/purchases", "/inventory", "/ledger"]) revalidatePath(p);
 }
 
 /** Creates or updates a work's bill in the Supplier Ledger; the amount already paid is left alone. */
@@ -55,10 +55,10 @@ export async function saveFabricCount(f: FormData) {
   const fabricId = Number(f.get("fabricId")), goj = num(f, "goj");
   if (!(fabricId > 0) || str(f, "goj") === "" || goj < 0) redirect("/production?error=Enter+the+counted+goj");
   await ensureFlowTables();
-  await db.execute(sql`INSERT INTO fabric_counts (fabric_id, date, goj, after_purchase_id, after_work_id)
-    SELECT ${fabricId}::int, ${today()}::date, ${goj}::numeric, COALESCE((SELECT MAX(id) FROM fabric_purchases), 0), COALESCE((SELECT MAX(id) FROM production_works), 0)
+  await db.execute(sql`INSERT INTO fabric_counts (fabric_id, date, goj, after_purchase_id, after_work_id, after_waste_id)
+    SELECT ${fabricId}::int, ${today()}::date, ${goj}::numeric, COALESCE((SELECT MAX(id) FROM fabric_purchases), 0), COALESCE((SELECT MAX(id) FROM production_works), 0), COALESCE((SELECT MAX(id) FROM fabric_wastage), 0)
     ON CONFLICT (fabric_id) DO UPDATE SET date = EXCLUDED.date, goj = EXCLUDED.goj,
-      after_purchase_id = EXCLUDED.after_purchase_id, after_work_id = EXCLUDED.after_work_id`);
+      after_purchase_id = EXCLUDED.after_purchase_id, after_work_id = EXCLUDED.after_work_id, after_waste_id = EXCLUDED.after_waste_id`);
   await logWork(session.name, "Edited", { key: "", type: "Fabric count", sku: "" }, `Fabric #${fabricId} counted: ${goj} goj`);
   refresh();
   redirect("/production?ok=Fabric+count+saved");

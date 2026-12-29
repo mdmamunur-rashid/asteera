@@ -3,6 +3,7 @@ import { db, schema } from "@/db";
 import { STORE, storeGoj } from "@/lib/flow";
 import { loadFlow } from "@/lib/flow-data";
 import { fmt } from "@/lib/util";
+import WastageSection from "@/components/WastageSection";
 import { createFabric, deleteFabric, updateFabric } from "../production/actions";
 
 export const dynamic = "force-dynamic";
@@ -10,9 +11,10 @@ export const dynamic = "force-dynamic";
 export default async function FabricStockPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; edit?: string; ok?: string; error?: string }>;
+  searchParams: Promise<{ q?: string; edit?: string; ok?: string; error?: string; from?: string; to?: string; fabric?: string; wedit?: string }>;
 }) {
-  const { q = "", edit, ok, error } = await searchParams;
+  const { q = "", edit, ok, error, from = "", to = "", fabric, wedit } = await searchParams;
+  const isDate = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
   const [fabrics, flow] = await Promise.all([db.select().from(schema.fabrics), loadFlow()]);
 
   const filtered = q.trim()
@@ -23,9 +25,9 @@ export default async function FabricStockPage({
 
   return (
     <>
-      <h2>Fabric Stock</h2>
-      {error && <div className="err">{error}</div>}
-      {ok && <div className="card" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
+      <h2 className="noprint">Fabric Stock</h2>
+      {error && <div className="err noprint">{error}</div>}
+      {ok && <div className="card noprint" style={{ background: "#d1fae5", color: "#065f46" }}>{ok}</div>}
 
       {editing && (
         <div className="card" style={{ borderLeft: "4px solid var(--primary)" }}>
@@ -42,7 +44,7 @@ export default async function FabricStockPage({
         </div>
       )}
 
-      <div className="toolbar" style={{ justifyContent: "space-between" }}>
+      <div className="toolbar noprint" style={{ justifyContent: "space-between" }}>
         <form className="toolbar" style={{ marginBottom: 0 }}>
           <input name="q" defaultValue={q} placeholder="Search fabric name..." />
           <button className="btn secondary">Search</button>
@@ -55,7 +57,7 @@ export default async function FabricStockPage({
         </form>
       </div>
 
-      <div className="card">
+      <div className="card noprint">
         <table>
           <thead>
             <tr>
@@ -63,6 +65,7 @@ export default async function FabricStockPage({
               <th>Unit</th>
               <th>Purchased / Received</th>
               <th>Used in Production</th>
+              <th>Wasted</th>
               <th>Remaining Stock</th>
               <th>Actions</th>
             </tr>
@@ -72,13 +75,15 @@ export default async function FabricStockPage({
               const p = flow.purchases.filter((x) => x.fabricId === f.id).reduce((s, x) => s + x.qty, 0);
               const u = (flow.legacy.get(f.id) ?? 0) + flow.works.filter((w) => w.source === STORE && w.fabricId === f.id).reduce((s, w) => s + w.qty * w.gojPerPiece, 0);
               const count = flow.counts.get(f.id);
-              const r = storeGoj(f.id, flow.purchases, flow.works, count, flow.legacy.get(f.id));
+              const wasted = flow.waste.filter((w) => w.fabricId === f.id).reduce((s, w) => s + w.goj, 0);
+              const r = storeGoj(f.id, flow.purchases, flow.works, count, flow.legacy.get(f.id), flow.waste);
               return (
                 <tr key={f.id}>
                   <td><b>{f.name}</b></td>
                   <td>{f.unit}</td>
                   <td>{fmt(p)}</td>
                   <td>{fmt(u)}</td>
+                  <td>{fmt(wasted)}</td>
                   <td><span className={`badge ${r <= 50 ? "bad" : "ok"}`}>{fmt(r)} {f.unit}</span>
                     {count && <small style={{ display: "block", color: "var(--muted)" }}>from the count of {fmt(count.goj)} on {count.date}</small>}
                   </td>
@@ -95,11 +100,14 @@ export default async function FabricStockPage({
               );
             })}
             {filtered.length === 0 && (
-              <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>No fabrics found.</td></tr>
+              <tr><td colSpan={7} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>No fabrics found.</td></tr>
             )}
           </tbody>
         </table>
       </div>
+
+      <WastageSection rows={flow.waste} fabrics={[...fabrics].sort((a, b) => a.name.localeCompare(b.name))}
+        from={isDate(from)} to={isDate(to)} fabricId={Number(fabric) || 0} editId={Number(wedit) || 0} />
     </>
   );
 }

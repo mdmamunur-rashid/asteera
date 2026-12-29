@@ -2,6 +2,7 @@ import { eq, inArray, notInArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { billDay } from "./bill-day";
 import { fabricBalance, type Entry, type Moved } from "./fabric-balance";
+import { loadFlow } from "./flow-data";
 import { getFieldSettings } from "./production-fields";
 import { getWorks } from "./production-works";
 import { skuQtys } from "./profit";
@@ -90,9 +91,11 @@ export async function getFabricStock(from: string, to: string) {
 
   const balances = fabricBalance(fabrics.map((f) => f.id), purchased, entries, sold, returned, soldInPeriod, order);
   const names = new Map(fabrics.map((f) => [f.id, f]));
+  const { waste } = await loadFlow();
+  const wastedBy = (id: number) => waste.filter((w) => w.fabricId === id).reduce((s, w) => s + w.goj, 0);
   return {
     works: order,
-    fabrics: balances.map((b) => ({ ...b, name: names.get(b.fabricId)!.name, unit: names.get(b.fabricId)!.unit })),
+    fabrics: balances.map((b) => ({ ...b, wasted: wastedBy(b.fabricId), store: b.store - wastedBy(b.fabricId), name: names.get(b.fabricId)!.name, unit: names.get(b.fabricId)!.unit })),
     missing: [...missing].sort((a, b) => b[1] - a[1]),
   };
 }

@@ -57,14 +57,14 @@ export async function createWork(f: FormData) {
   // Check what the source still holds and take it in one step, so two people cannot take the same cloth.
   const result = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('production-flow'))`);
-    const { works, receipts, counts, purchases, legacy } = await loadFlow(tx);
+    const { works, receipts, counts, purchases, legacy, waste } = await loadFlow(tx);
     const key = poolKey(source, sku);
     let fabricId = ref?.fabricId ?? 0;
     let gpp = ref?.fabricPerUnit ?? 0;
     let costsIn: Costs = {};
     if (source === STORE) {
       if (!fabricId || !(gpp > 0)) return { error: `Set the fabric and goj per piece for ${sku} in SKU Fabric Need first` };
-      const have = storeGoj(fabricId, purchases, works, counts.get(fabricId), legacy.get(fabricId));
+      const have = storeGoj(fabricId, purchases, works, counts.get(fabricId), legacy.get(fabricId), waste);
       if (qty * gpp > have + 0.001) return { error: `Only ${have} goj in the store: enough for ${Math.max(0, Math.floor(have / gpp))} pcs` };
       const priced = purchases.filter((p) => p.fabricId === fabricId && p.unitPrice > 0);
       const goj = priced.reduce((s, p) => s + p.qty, 0);
@@ -480,6 +480,10 @@ export async function deleteFabric(f: FormData) {
   await requireSession();
   const id = Number(f.get("id"));
   if (!id) redirect("/fabric-stock");
+  await ensureFlowTables();
+  if (Array.from(await db.execute(sql`SELECT 1 FROM fabric_wastage WHERE fabric_id = ${id} LIMIT 1`)).length > 0) {
+    redirect("/fabric-stock?error=Cannot+delete+fabric+that+has+wastage+entries");
+  }
   const [fp, pb] = await Promise.all([
     db.select({ id: schema.fabricPurchases.id }).from(schema.fabricPurchases).where(eq(schema.fabricPurchases.fabricId, id)).limit(1),
     db.select({ id: schema.productionBatches.id }).from(schema.productionBatches).where(eq(schema.productionBatches.fabricId, id)).limit(1),
