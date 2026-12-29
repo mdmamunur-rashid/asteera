@@ -49,21 +49,6 @@ export async function saveFlow(f: FormData) {
   redirect(url("", "ok", `${type} flow saved`));
 }
 
-/** The counted goj of one fabric in the store, as of now. */
-export async function saveFabricCount(f: FormData) {
-  const session = await requireProduction("production-log");
-  const fabricId = Number(f.get("fabricId")), goj = num(f, "goj");
-  if (!(fabricId > 0) || str(f, "goj") === "" || goj < 0) redirect("/production?error=Enter+the+counted+goj");
-  await ensureFlowTables();
-  await db.execute(sql`INSERT INTO fabric_counts (fabric_id, date, goj, after_purchase_id, after_work_id, after_waste_id)
-    SELECT ${fabricId}::int, ${today()}::date, ${goj}::numeric, COALESCE((SELECT MAX(id) FROM fabric_purchases), 0), COALESCE((SELECT MAX(id) FROM production_works), 0), COALESCE((SELECT MAX(id) FROM fabric_wastage), 0)
-    ON CONFLICT (fabric_id) DO UPDATE SET date = EXCLUDED.date, goj = EXCLUDED.goj,
-      after_purchase_id = EXCLUDED.after_purchase_id, after_work_id = EXCLUDED.after_work_id, after_waste_id = EXCLUDED.after_waste_id`);
-  await logWork(session.name, "Edited", { key: "", type: "Fabric count", sku: "" }, `Fabric #${fabricId} counted: ${goj} goj`);
-  refresh();
-  redirect("/production?ok=Fabric+count+saved");
-}
-
 /**
  * Pieces coming back from a work, all or part. They become available to the works that follow; finished pieces
  * get an automatic purchase order to the SKU's supplier at P.Price.

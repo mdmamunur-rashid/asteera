@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { getSettingsMap } from "./settings";
 import { ensureWorksTable } from "./production-works";
-import { legacyByFabric, type Costs, type FabricCount, type FlowConfig, type FlowLot, type FlowWork, type LegacyUse } from "./flow";
+import { type Costs, type FlowConfig, type FlowLot, type FlowWork, type LegacyUse } from "./flow";
 
 export const FLOW_KEY = "production_flow";
 
@@ -16,14 +16,10 @@ export function ensureFlowTables(): Promise<void> {
       id SERIAL PRIMARY KEY, work_id INTEGER NOT NULL, date DATE NOT NULL, qty NUMERIC(12,2) NOT NULL,
       finished BOOLEAN NOT NULL DEFAULT FALSE, costs TEXT NOT NULL DEFAULT '{}',
       price NUMERIC(12,2) NOT NULL DEFAULT 0, supplier_id INTEGER, po_id INTEGER)`))
-    .then(() => db.execute(sql`CREATE TABLE IF NOT EXISTS fabric_counts (
-      fabric_id INTEGER PRIMARY KEY, date DATE NOT NULL, goj NUMERIC(12,2) NOT NULL,
-      after_purchase_id INTEGER NOT NULL DEFAULT 0, after_work_id INTEGER NOT NULL DEFAULT 0)`))
     .then(() => db.execute(sql`CREATE TABLE IF NOT EXISTS sku_suppliers (sku VARCHAR(60) PRIMARY KEY, supplier_id INTEGER NOT NULL)`))
     .then(() => db.execute(sql`CREATE TABLE IF NOT EXISTS fabric_wastage (
       id SERIAL PRIMARY KEY, date DATE NOT NULL, fabric_id INTEGER NOT NULL, goj NUMERIC(12,2) NOT NULL,
       reason VARCHAR(200) NOT NULL DEFAULT '', created_by VARCHAR(100) NOT NULL DEFAULT '')`))
-    .then(() => db.execute(sql`ALTER TABLE fabric_counts ADD COLUMN IF NOT EXISTS after_waste_id INTEGER NOT NULL DEFAULT 0`))
     .then(() => undefined)
     .catch((e) => { ensured = null; throw e; });
   return ensured;
@@ -36,43 +32,39 @@ const costs = (v: unknown): Costs => {
 };
 
 export type Receipt = FlowLot & { id: number; date: string; costs: Costs; price: number; supplierId: number | null; poId: number | null };
-export type FlowEntry = FlowWork & { costsIn: Costs };
+export type FlowEntry = FlowWork & { date: string; costsIn: Costs };
 
 export type Wastage = { id: number; date: string; fabricId: number; goj: number; reason: string; createdBy: string };
 
 /** Everything on the flow. Pass a transaction to read what that transaction sees. */
 export async function loadFlow(conn: Pick<typeof db, "execute"> = db) {
   await ensureFlowTables();
-  const [w, r, c, p] = [
-    await run(sql`SELECT w.id, w.work_type, w.sku, w.qty, f.source, f.fabric_id, f.goj_per_piece, f.costs_in
+  const [w, r, p] = [
+    await run(sql`SELECT w.id, w.date::text AS date, w.work_type, w.sku, w.qty, f.source, f.fabric_id, f.goj_per_piece, f.costs_in
       FROM production_flow f JOIN production_works w ON w.id = f.work_id`, conn),
     await run(sql`SELECT id, work_id, date::text AS date, qty, finished, costs, price, supplier_id, po_id FROM production_receipts ORDER BY id`, conn),
-    await run(sql`SELECT fabric_id, date::text AS date, goj, after_purchase_id, after_work_id, after_waste_id FROM fabric_counts`, conn),
-    await run(sql`SELECT id, fabric_id, qty, unit_price FROM fabric_purchases`, conn),
+    await run(sql`SELECT id, date::text AS date, fabric_id, qty, unit_price FROM fabric_purchases`, conn),
   ];
   const works: FlowEntry[] = w.map((x) => ({
-    id: Number(x.id), type: String(x.work_type), sku: String(x.sku), qty: Number(x.qty) || 0, source: String(x.source),
+    id: Number(x.id), date: String(x.date), type: String(x.work_type), sku: String(x.sku), qty: Number(x.qty) || 0, source: String(x.source),
     fabricId: Number(x.fabric_id) || 0, gojPerPiece: Number(x.goj_per_piece) || 0, costsIn: costs(x.costs_in),
   }));
   const receipts: Receipt[] = r.map((x) => ({
     id: Number(x.id), workId: Number(x.work_id), date: String(x.date), qty: Number(x.qty) || 0, finished: Boolean(x.finished),
     costs: costs(x.costs), price: Number(x.price) || 0, supplierId: x.supplier_id == null ? null : Number(x.supplier_id), poId: x.po_id == null ? null : Number(x.po_id),
   }));
-  const counts = new Map<number, FabricCount>(c.map((x) => [Number(x.fabric_id), {
-    fabricId: Number(x.fabric_id), date: String(x.date), goj: Number(x.goj) || 0, afterPurchaseId: Number(x.after_purchase_id), afterWorkId: Number(x.after_work_id), afterWasteId: Number(x.after_waste_id),
-  }]));
-  const purchases = p.map((x) => ({ id: Number(x.id), fabricId: Number(x.fabric_id), qty: Number(x.qty) || 0, unitPrice: Number(x.unit_price) || 0 }));
+  const purchases = p.map((x) => ({ id: Number(x.id), date: String(x.date), fabricId: Number(x.fabric_id), qty: Number(x.qty) || 0, unitPrice: Number(x.unit_price) || 0 }));
   const waste: Wastage[] = (await run(sql`SELECT id, date::text AS date, fabric_id, goj, reason, created_by FROM fabric_wastage`, conn)).map((x) => ({
     id: Number(x.id), date: String(x.date), fabricId: Number(x.fabric_id), goj: Number(x.goj) || 0, reason: String(x.reason), createdBy: String(x.created_by),
   }));
-  return { works, receipts, counts, purchases, waste, legacy: await loadLegacyUse(conn) };
+  return { works, receipts, purchases, waste, legacyUses: await loadLegacyUse(conn) };
 }
 
-/** Goj per fabric taken by batches and works that are not on the flow. */
+/** Dated goj taken by batches and works that are not on the flow. */
 async function loadLegacyUse(conn: Pick<typeof db, "execute">) {
-  const batches = await run(sql`SELECT sku, fabric_id, qty, fabric_per_unit FROM production_batches ORDER BY id`, conn);
+  const batches = await run(sql`SELECT date::text AS date, sku, fabric_id, qty, fabric_per_unit FROM production_batches ORDER BY id`, conn);
   const refs = await run(sql`SELECT sku, fabric_id, fabric_per_unit FROM sku_production_refs`, conn);
-  const works = await run(sql`SELECT w.work_type, w.sku, w.qty, w.fabric_per_unit FROM production_works w
+  const works = await run(sql`SELECT w.date::text AS date, w.work_type, w.sku, w.qty, w.fabric_per_unit FROM production_works w
     WHERE NOT EXISTS (SELECT 1 FROM production_flow f WHERE f.work_id = w.id)`, conn);
   const low = (v: unknown) => String(v).trim().toLowerCase();
   // A SKU's fabric and goj per piece: "SKU Fabric Need" first, else its latest batch.
@@ -88,11 +80,11 @@ async function loadLegacyUse(conn: Pick<typeof db, "execute">) {
     const own = setup.get(low(x.sku));
     const fabricId = Number(x.fabric_id) || own?.fabricId || 0, goj = Number(x.fabric_per_unit) || own?.goj || 0;
     if (!low(x.sku) || !fabricId || !(goj > 0)) return;
-    for (const type of types) uses.push({ fabricId, sku: String(x.sku), type, goj: goj * (Number(x.qty) || 0) });
+    for (const type of types) uses.push({ fabricId, sku: String(x.sku), type, goj: goj * (Number(x.qty) || 0), date: String(x.date) });
   };
   for (const b of batches) add(b, ["Sewing", "Printing"]);
   for (const w of works) add(w, [String(w.work_type)]);
-  return legacyByFabric(uses);
+  return uses;
 }
 
 export async function getFlowConfig(): Promise<FlowConfig> {

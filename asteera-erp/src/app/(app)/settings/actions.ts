@@ -113,7 +113,6 @@ export async function resetStockLedgerSuppliers(f: FormData) {
   await db.transaction(async (tx) => {
     await tx.execute(sql`DELETE FROM production_flow`);
     await tx.execute(sql`DELETE FROM production_receipts`);
-    await tx.execute(sql`DELETE FROM fabric_counts`);
     await tx.execute(sql`DELETE FROM fabric_wastage`);
     await tx.execute(sql`DELETE FROM sku_suppliers`);
     await tx.execute(sql`DELETE FROM production_works`);

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { db, schema } from "@/db";
-import { STORE, storeGoj } from "@/lib/flow";
+import { storeMoves } from "@/lib/flow";
 import { loadFlow } from "@/lib/flow-data";
 import { fmt } from "@/lib/util";
 import WastageSection from "@/components/WastageSection";
@@ -11,15 +11,18 @@ export const dynamic = "force-dynamic";
 export default async function FabricStockPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; edit?: string; ok?: string; error?: string; from?: string; to?: string; fabric?: string; wedit?: string }>;
+  searchParams: Promise<{ q?: string; edit?: string; ok?: string; error?: string; from?: string; to?: string; fabric?: string; wedit?: string; sfrom?: string; sto?: string }>;
 }) {
-  const { q = "", edit, ok, error, from = "", to = "", fabric, wedit } = await searchParams;
+  const { q = "", edit, ok, error, from = "", to = "", fabric, wedit, sfrom = "", sto = "" } = await searchParams;
   const isDate = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
   const [fabrics, flow] = await Promise.all([db.select().from(schema.fabrics), loadFlow()]);
 
   const filtered = q.trim()
     ? fabrics.filter((f) => f.name.toLowerCase().includes(q.trim().toLowerCase()))
     : fabrics;
+  const start = isDate(sfrom), end = isDate(sto);
+  // The day after "To", so that the whole of that day is counted.
+  const until = end ? new Date(Date.parse(end) + 864e5).toISOString().slice(0, 10) : undefined;
   const editId = Number(edit) || 0;
   const editing = editId > 0 ? fabrics.find((f) => f.id === editId) : undefined;
 
@@ -57,36 +60,43 @@ export default async function FabricStockPage({
         </form>
       </div>
 
+      <form className="toolbar noprint" action="/fabric-stock">
+        {q && <input type="hidden" name="q" value={q} />}
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>Stock from <input type="date" name="sfrom" defaultValue={start} key={`sf${start}`} /></label>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>To <input type="date" name="sto" defaultValue={end} key={`st${end}`} /></label>
+        <button className="btn secondary">Show</button>
+        {(start || end) && <Link href="/fabric-stock" className="btn danger">All time</Link>}
+      </form>
+
       <div className="card noprint">
         <table>
           <thead>
             <tr>
               <th>Fabric</th>
               <th>Unit</th>
+              {start && <th>Opening</th>}
               <th>Purchased / Received</th>
               <th>Used in Production</th>
               <th>Wasted</th>
-              <th>Remaining Stock</th>
+              <th>{end ? "Closing Stock" : "Remaining Stock"}</th>
               <th>Actions</th>
             </tr>
           </thead>
           <tbody>
             {filtered.map((f) => {
-              const p = flow.purchases.filter((x) => x.fabricId === f.id).reduce((s, x) => s + x.qty, 0);
-              const u = (flow.legacy.get(f.id) ?? 0) + flow.works.filter((w) => w.source === STORE && w.fabricId === f.id).reduce((s, w) => s + w.qty * w.gojPerPiece, 0);
-              const count = flow.counts.get(f.id);
-              const wasted = flow.waste.filter((w) => w.fabricId === f.id).reduce((s, w) => s + w.goj, 0);
-              const r = storeGoj(f.id, flow.purchases, flow.works, count, flow.legacy.get(f.id), flow.waste);
+              // Purchase date and production log date decide which period an entry falls in.
+              const total = storeMoves(f.id, flow, until);
+              const before = storeMoves(f.id, flow, start || "0000");
+              const r = total.left;
               return (
                 <tr key={f.id}>
                   <td><b>{f.name}</b></td>
                   <td>{f.unit}</td>
-                  <td>{fmt(p)}</td>
-                  <td>{fmt(u)}</td>
-                  <td>{fmt(wasted)}</td>
-                  <td><span className={`badge ${r <= 50 ? "bad" : "ok"}`}>{fmt(r)} {f.unit}</span>
-                    {count && <small style={{ display: "block", color: "var(--muted)" }}>from the count of {fmt(count.goj)} on {count.date}</small>}
-                  </td>
+                  {start && <td>{fmt(before.left)}</td>}
+                  <td>{fmt(total.bought - before.bought)}</td>
+                  <td>{fmt(total.used - before.used)}</td>
+                  <td>{fmt(total.wasted - before.wasted)}</td>
+                  <td><span className={`badge ${r <= 50 ? "bad" : "ok"}`}>{fmt(r)} {f.unit}</span></td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     <Link href={`/fabric-stock?edit=${f.id}`} className="btn secondary" style={{ padding: "4px 10px", fontSize: 12, marginRight: 6 }}>
                       Edit
@@ -100,7 +110,7 @@ export default async function FabricStockPage({
               );
             })}
             {filtered.length === 0 && (
-              <tr><td colSpan={7} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>No fabrics found.</td></tr>
+              <tr><td colSpan={start ? 8 : 7} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>No fabrics found.</td></tr>
             )}
           </tbody>
         </table>

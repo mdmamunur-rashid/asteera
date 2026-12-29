@@ -12,7 +12,7 @@ import { deleteSkuWorkRates, getSkuWorkRates, setSkuWorkRate } from "@/lib/sku-w
 import { requireProduction } from "@/lib/production-access";
 import { fieldsFor, unitPrice, workName, workRows, workTypes, type WorkRow } from "@/lib/work-rows";
 import { sql } from "drizzle-orm";
-import { FINISH, STORE, averageCosts, flowEdges, poolKey, pools, sourcesOf, storeGoj, type Costs } from "@/lib/flow";
+import { FINISH, STORE, averageCosts, flowEdges, poolKey, pools, sourcesOf, storeMoves, type Costs } from "@/lib/flow";
 import { ensureFlowTables, getFlowConfig, loadFlow, setSkuSupplier } from "@/lib/flow-data";
 
 /** Back to the production log with the filters the user had. */
@@ -57,14 +57,15 @@ export async function createWork(f: FormData) {
   // Check what the source still holds and take it in one step, so two people cannot take the same cloth.
   const result = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('production-flow'))`);
-    const { works, receipts, counts, purchases, legacy, waste } = await loadFlow(tx);
+    const flow = await loadFlow(tx);
+    const { works, receipts, purchases } = flow;
     const key = poolKey(source, sku);
     let fabricId = ref?.fabricId ?? 0;
     let gpp = ref?.fabricPerUnit ?? 0;
     let costsIn: Costs = {};
     if (source === STORE) {
       if (!fabricId || !(gpp > 0)) return { error: `Set the fabric and goj per piece for ${sku} in SKU Fabric Need first` };
-      const have = storeGoj(fabricId, purchases, works, counts.get(fabricId), legacy.get(fabricId), waste);
+      const have = storeMoves(fabricId, flow).left;
       if (qty * gpp > have + 0.001) return { error: `Only ${have} goj in the store: enough for ${Math.max(0, Math.floor(have / gpp))} pcs` };
       const priced = purchases.filter((p) => p.fabricId === fabricId && p.unitPrice > 0);
       const goj = priced.reduce((s, p) => s + p.qty, 0);

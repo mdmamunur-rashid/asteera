@@ -12,9 +12,9 @@ import { getSkuWorkRates } from "@/lib/sku-work-rates";
 import { getWorkers, getWorks } from "@/lib/production-works";
 import { STAGE_WORKS, fieldsFor, filterRows, readFilter, workRows, workTypes, type SkuRate, type WorkFilter, type WorkRow } from "@/lib/work-rows";
 import { fmt, STAGE_STATUSES, today } from "@/lib/util";
-import { FINISH, STORE, flowEdges, nextOf, pools, sourcesOf, storeGoj } from "@/lib/flow";
+import { FINISH, STORE, flowEdges, nextOf, pools, sourcesOf, storeMoves } from "@/lib/flow";
 import { getFlowConfig, loadFlow } from "@/lib/flow-data";
-import { receiveWork, saveFabricCount, saveFlow, undoReceive } from "./flow-actions";
+import { receiveWork, saveFlow, undoReceive } from "./flow-actions";
 import { addWorkType, createWork, deleteBatch, deleteWork, saveFieldSettings, saveSupplier, saveWorker, updateStage, updateWork } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +51,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
   const [flow, flowCfg, fabricList] = await Promise.all([loadFlow(), getFlowConfig(), db.select().from(schema.fabrics).orderBy(asc(schema.fabrics.name))]);
   const edges = flowEdges(types, flowCfg);
   const flowById = new Map(flow.works.map((w) => [w.id, w]));
-  const store = Object.fromEntries(fabricList.map((x) => [x.id, { name: x.name, goj: storeGoj(x.id, flow.purchases, flow.works, flow.counts.get(x.id), flow.legacy.get(x.id), flow.waste) }]));
+  const store = Object.fromEntries(fabricList.map((x) => [x.id, { name: x.name, goj: storeMoves(x.id, flow).left }]));
   const ready = Object.fromEntries(pools(flow.works, flow.receipts));
   const skuFabric = Object.fromEntries(refs.map((r) => [r.sku.trim().toLowerCase(), r.fabricId ?? 0]));
   const waiting = Object.entries(ready).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
@@ -78,18 +78,11 @@ export default async function Production({ searchParams }: { searchParams: Promi
         <summary><b>🧵 Available now: fabric in store and pieces ready</b></summary>
         <div style={{ overflowX: "auto", marginTop: 10 }}>
           <table>
-            <thead><tr><th>Fabric</th><th>In store (goj)</th><th>Counted balance</th></tr></thead>
+            <thead><tr><th>Fabric</th><th>In store (goj)</th></tr></thead>
             <tbody>{fabricList.map((x) => (
               <tr key={x.id}>
                 <td><b>{x.name}</b></td>
-                <td>{fmt(store[x.id].goj)} {!flow.counts.has(x.id) && <span className="badge warn">Not counted yet</span>}</td>
-                <td>
-                  <form action={saveFabricCount} className="toolbar" style={{ marginBottom: 0, flexWrap: "nowrap" }}>
-                    <input type="hidden" name="fabricId" value={x.id} />
-                    <input type="number" step="any" min="0" name="goj" required placeholder="Real goj now" style={{ width: 120 }} />
-                    <button className="btn secondary">Save count</button>
-                  </form>
-                </td>
+                <td>{fmt(store[x.id].goj)}</td>
               </tr>
             ))}</tbody>
           </table>
