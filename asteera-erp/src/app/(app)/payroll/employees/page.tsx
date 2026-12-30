@@ -13,9 +13,10 @@ export const dynamic = "force-dynamic";
 export default async function Employees({ searchParams }: { searchParams: Promise<{ edit?: string; ok?: string; error?: string }> }) {
   await requirePayroll();
   const p = await searchParams;
-  const [list, outstanding, settings, users, workers] = await Promise.all([
+  const [list, outstanding, settings, users, workers, suppliers] = await Promise.all([
     getEmployees(), getOutstanding(), getPayrollSettings(),
-    db.select({ name: schema.users.name }).from(schema.users), getWorkers(),
+    db.select({ id: schema.users.id, name: schema.users.name, phone: schema.users.phone, email: schema.users.email }).from(schema.users), getWorkers(),
+    db.select({ id: schema.suppliers.id, name: schema.suppliers.name }).from(schema.suppliers),
   ]);
   const e = list.find((x) => x.id === Number(p.edit));
   const money = (name: string, label: string, value: number) => (
@@ -49,6 +50,12 @@ export default async function Employees({ searchParams }: { searchParams: Promis
           </label>
           <label>Worker name in Production Log (for piece pay)
             <input name="workerName" list="hr-workers" defaultValue={e?.workerName ?? ""} placeholder="Worker name" />
+          </label>
+          <label>Login account (sees own payslips)
+            <select name="userId" defaultValue={e?.userId || ""}><option value="">None</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name} · {u.phone || u.email}</option>)}</select>
+          </label>
+          <label>Supplier account (if paid through Supplier ledger)
+            <select name="supplierId" defaultValue={e?.supplierId || ""}><option value="">None</option>{suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
           </label>
           {money("absenceRate", "Absence cut per day (0 = salary ÷ days)", e?.absenceRate ?? 0)}
           {money("otHourRate", "Overtime per hour (৳)", e?.otHourRate ?? 0)}

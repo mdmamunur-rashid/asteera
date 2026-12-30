@@ -5,6 +5,7 @@ import AppShellClient from "@/components/AppShellClient";
 import SidebarNav, { type NavItem } from "@/components/SidebarNav";
 import { canAccess, canSeeCost, getDefaultLandingRoute, getSession, resolvePermissions } from "@/lib/auth";
 import { closedToModerator } from "@/lib/moderator-access";
+import { getEmployees } from "@/lib/payroll-data";
 import { getDefaultBrand, isStandaloneMode } from "@/lib/settings";
 import { logout } from "../login/actions";
 
@@ -18,6 +19,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const liveSession = s && dbUser
     ? { uid: dbUser.id, name: dbUser.name, role: dbUser.role, permissions: resolvePermissions(dbUser.role, dbUser.permissions) }
     : s;
+
+  const isEmployee = liveSession ? (await getEmployees().catch(() => [])).some((e) => e.userId === liveSession.uid) : false;
 
   // Menu order and grouping as laid out by the owner. A child's `mod` is the permission it needs (default: its group's).
   const NAV: NavItem[] = [
@@ -68,7 +71,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     },
     { href: "/expenses", label: "Expenses", mod: "expenses" },
     { href: "/cash-flow", label: "Cash Flow", mod: "cash-flow" },
-    { href: "/payroll", label: "Employees & Salary", mod: "payroll" },
+    { href: "/payroll", label: "HRM (salary & payslips)", mod: "payroll" },
+    ...(isEmployee ? [{ href: "/my-payslips", label: "My Payslips", mod: "profile" }] : []),
     {
       label: "Material Production", mod: "production",
       children: [

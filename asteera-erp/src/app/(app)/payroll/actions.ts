@@ -1,8 +1,8 @@
 "use server";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { db } from "@/db";
+import { db, schema } from "@/db";
 import { COMPANIES, periodOf } from "@/lib/payroll";
 import { requirePayroll } from "@/lib/payroll-access";
 import { ensurePayrollTables, getEarnings, getEmployees, getOutstanding, getPayrollSettings } from "@/lib/payroll-data";
@@ -34,6 +34,10 @@ export async function saveEmployee(f: FormData) {
   if (!name || !(COMPANIES as readonly string[]).includes(company)) done(f, "error", "Enter the name and choose Asteera or Aroni");
   const cycle = str(f, "cycle") === "weekly" ? "weekly" : "monthly";
   const joined = isDate(str(f, "joinDate")) ? str(f, "joinDate") : null;
+  const userId = num(f, "userId") || null, supplierId = num(f, "supplierId") || null;
+  // One account belongs to one person, or slips would show to the wrong one.
+  const taken = (await getEmployees()).find((x) => x.id !== id && ((userId && x.userId === userId) || (supplierId && x.supplierId === supplierId)));
+  if (taken) done(f, "error", `That login or supplier account is already linked to ${taken.name}`);
   const v = {
     phone: str(f, "phone").slice(0, 30), moderator: str(f, "moderatorName").slice(0, 100), worker: str(f, "workerName").slice(0, 100),
   };
@@ -41,11 +45,12 @@ export async function saveEmployee(f: FormData) {
     await db.execute(sql`UPDATE hr_employees SET name = ${name}, company = ${company}, phone = ${v.phone}, join_date = ${joined}::date,
       active = ${str(f, "active") !== "0"}, cycle = ${cycle}, salary = ${num(f, "salary")}, commission_rate = ${num(f, "commissionRate")},
       moderator_name = ${v.moderator}, worker_name = ${v.worker}, absence_rate = ${num(f, "absenceRate")},
-      ot_hour_rate = ${num(f, "otHourRate")}, ot_day_rate = ${num(f, "otDayRate")} WHERE id = ${id}`);
+      ot_hour_rate = ${num(f, "otHourRate")}, ot_day_rate = ${num(f, "otDayRate")},
+      user_id = ${userId}::int, supplier_id = ${supplierId}::int WHERE id = ${id}`);
   } else {
-    await db.execute(sql`INSERT INTO hr_employees (name, company, phone, join_date, cycle, salary, commission_rate, moderator_name, worker_name, absence_rate, ot_hour_rate, ot_day_rate)
+    await db.execute(sql`INSERT INTO hr_employees (name, company, phone, join_date, cycle, salary, commission_rate, moderator_name, worker_name, absence_rate, ot_hour_rate, ot_day_rate, user_id, supplier_id)
       VALUES (${name}, ${company}, ${v.phone}, ${joined}::date, ${cycle}, ${num(f, "salary")}, ${num(f, "commissionRate")}, ${v.moderator}, ${v.worker},
-        ${num(f, "absenceRate")}, ${num(f, "otHourRate")}, ${num(f, "otDayRate")})`);
+        ${num(f, "absenceRate")}, ${num(f, "otHourRate")}, ${num(f, "otDayRate")}, ${userId}::int, ${supplierId}::int)`);
   }
   done(f, "ok", `${name} saved`);
 }
@@ -69,6 +74,37 @@ export async function deleteAdvance(f: FormData) {
   }
   await db.execute(sql`DELETE FROM hr_advances WHERE id = ${id}`);
   done(f, "ok", "Advance deleted");
+}
+
+/** A bonus or other payment. For Asteera people it is also written to Expenses, so profit counts it. */
+export async function addPayment(f: FormData) {
+  const session = await begin();
+  const employeeId = num(f, "employeeId"), amount = num(f, "amount"), date = str(f, "date");
+  const kind = str(f, "kind").slice(0, 60) || "Other payment", note = str(f, "note").slice(0, 300);
+  const e = (await getEmployees()).find((x) => x.id === employeeId);
+  if (!e || !(amount > 0) || !isDate(date)) done(f, "error", "Choose the person, date and amount");
+  await db.transaction(async (tx) => {
+    let expenseId: number | null = null;
+    if (e.company === "Asteera") {
+      const [x] = await tx.insert(schema.expenses).values({
+        date, category: kind, purpose: e.name, amount, paymentStatus: "Paid", paidBy: session.name.slice(0, 80), notes: note,
+      }).returning({ id: schema.expenses.id });
+      expenseId = x.id;
+    }
+    await tx.execute(sql`INSERT INTO hr_payments (employee_id, date, kind, amount, note, expense_id, created_by)
+      VALUES (${employeeId}, ${date}::date, ${kind}, ${amount}, ${note}, ${expenseId}, ${session.name})`);
+  });
+  done(f, "ok", "Payment saved");
+}
+
+export async function deletePayment(f: FormData) {
+  await begin();
+  const id = num(f, "id");
+  await db.transaction(async (tx) => {
+    const [row] = Array.from(await tx.execute(sql`DELETE FROM hr_payments WHERE id = ${id} RETURNING expense_id`)) as Record<string, unknown>[];
+    if (row?.expense_id != null) await tx.delete(schema.expenses).where(eq(schema.expenses.id, Number(row.expense_id)));
+  });
+  done(f, "ok", "Payment deleted");
 }
 
 export async function addAttendance(f: FormData) {

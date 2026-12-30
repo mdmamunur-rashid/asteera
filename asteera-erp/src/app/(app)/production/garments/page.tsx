@@ -3,7 +3,7 @@ import { db, schema } from "@/db";
 import { canSeeCost } from "@/lib/auth";
 import { costTotal } from "@/lib/flow";
 import { loadFlow } from "@/lib/flow-data";
-import { getSalaries } from "@/lib/payroll-data";
+import { getPayments, getSalaries } from "@/lib/payroll-data";
 import { requireProduction } from "@/lib/production-access";
 import { fmt } from "@/lib/util";
 
@@ -17,6 +17,8 @@ export default async function GarmentsProfit({ searchParams }: { searchParams: P
 
   // Piece pay is already inside the work costs above, so only the rest of each Aroni salary is taken off here.
   const wages = (await getSalaries(from, to)).filter((s) => s.company === "Aroni").reduce((sum, s) => sum + Math.max(0, s.gross - s.production), 0);
+  // Bonuses and other payments recorded in HRM for Aroni people (Asteera's go to Expenses instead).
+  const extras = (await getPayments({ from, to })).filter((x) => x.company === "Aroni" && x.key.startsWith("pay-")).reduce((sum, x) => sum + x.amount, 0);
   const supName = new Map(sups.map((s) => [s.id, s.name]));
   const skuOf = new Map(flow.works.map((w) => [w.id, w.sku]));
   const lots = flow.receipts.filter((r) => r.finished && (!from || r.date >= from) && (!to || r.date <= to));
@@ -71,8 +73,8 @@ export default async function GarmentsProfit({ searchParams }: { searchParams: P
           {lines.length > 0 && <tfoot><tr><td colSpan={2}><b>Total</b></td>{cells(total)}</tr></tfoot>}
         </table>
         <p style={{ textAlign: "right", marginBottom: 0 }}>
-          Profit ৳ {fmt(total.value - costTotal(total.costs))} − Aroni salaries ৳ {fmt(wages)} =
-          <b style={{ color: total.value - costTotal(total.costs) - wages < 0 ? "#b91c1c" : "#166534" }}> Net ৳ {fmt(total.value - costTotal(total.costs) - wages)}</b>
+          Profit ৳ {fmt(total.value - costTotal(total.costs))} − Aroni salaries and payments ৳ {fmt(wages + extras)} =
+          <b style={{ color: total.value - costTotal(total.costs) - wages - extras < 0 ? "#b91c1c" : "#166534" }}> Net ৳ {fmt(total.value - costTotal(total.costs) - wages - extras)}</b>
         </p>
       </div>
     </>

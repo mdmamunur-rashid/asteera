@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import PayrollTabs from "@/components/PayrollTabs";
@@ -50,7 +51,7 @@ export default async function EmployeeLedger({ params, searchParams }: { params:
         <table>
           <thead><tr><th>Date</th><th>Amount</th><th>Note</th><th>Given by</th><th /></tr></thead>
           <tbody>{(Array.from(advances) as Row[]).map((a) => (
-            <tr key={Number(a.id)}><td>{String(a.date)}</td><td>৳ {fmt(Number(a.amount))}</td><td>{String(a.note)}</td><td>{String(a.created_by)}</td><td>{remove(deleteAdvance, Number(a.id))}</td></tr>
+            <tr key={Number(a.id)}><td>{String(a.date)}</td><td>৳ {fmt(Number(a.amount))}</td><td>{String(a.note)}</td><td>{String(a.created_by)}</td><td style={{ display: "flex", gap: 8 }}><Link href={`/payslip/adv-${a.id}`} className="link">Payslip</Link>{remove(deleteAdvance, Number(a.id))}</td></tr>
           ))}</tbody>
         </table>
       </div>
@@ -78,7 +79,7 @@ export default async function EmployeeLedger({ params, searchParams }: { params:
         <table style={{ marginTop: 8 }}>
           <thead><tr><th>Period</th><th>Paid on</th><th>Earned</th><th>Advance cut</th><th>Net paid</th><th /></tr></thead>
           <tbody>{salaries.filter((s) => s.employeeId === id).map((s) => (
-            <tr key={s.id}><td>{s.from} to {s.to}</td><td>{s.paidOn}</td><td>৳ {fmt(s.gross)}</td><td>৳ {fmt(s.advance)}</td><td><b>৳ {fmt(s.net)}</b></td><td>{remove(deleteSalary, s.id)}</td></tr>
+            <tr key={s.id}><td>{s.from} to {s.to}</td><td>{s.paidOn}</td><td>৳ {fmt(s.gross)}</td><td>৳ {fmt(s.advance)}</td><td><b>৳ {fmt(s.net)}</b></td><td style={{ display: "flex", gap: 8 }}><Link href={`/payslip/sal-${s.id}`} className="link">Payslip</Link>{remove(deleteSalary, s.id)}</td></tr>
           ))}</tbody>
         </table>
       </div>

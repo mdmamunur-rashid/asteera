@@ -31,6 +31,10 @@ export function ensurePayrollTables(): Promise<void> {
       advance NUMERIC(12,2) NOT NULL DEFAULT 0, net NUMERIC(12,2) NOT NULL DEFAULT 0, created_by VARCHAR(100) NOT NULL DEFAULT '')`))
     .then(() => db.execute(sql`CREATE TABLE IF NOT EXISTS hr_piece_rates (
       sku VARCHAR(60) NOT NULL, work_type VARCHAR(40) NOT NULL, rate NUMERIC(12,2) NOT NULL, PRIMARY KEY (sku, work_type))`))
+    .then(() => db.execute(sql`ALTER TABLE hr_employees ADD COLUMN IF NOT EXISTS user_id INTEGER, ADD COLUMN IF NOT EXISTS supplier_id INTEGER`))
+    .then(() => db.execute(sql`CREATE TABLE IF NOT EXISTS hr_payments (
+      id SERIAL PRIMARY KEY, employee_id INTEGER NOT NULL, date DATE NOT NULL, kind VARCHAR(60) NOT NULL, amount NUMERIC(12,2) NOT NULL,
+      note VARCHAR(300) NOT NULL DEFAULT '', expense_id INTEGER, created_by VARCHAR(100) NOT NULL DEFAULT '')`))
     .then(() => undefined)
     .catch((e) => { ensured = null; throw e; });
   return ensured;
@@ -44,7 +48,7 @@ const low = (v: unknown) => String(v).trim().toLowerCase();
 
 export type Employee = {
   id: number; code: string; name: string; company: string; phone: string; joinDate: string; active: boolean; cycle: Cycle;
-  salary: number; commissionRate: number; moderatorName: string; workerName: string; absenceRate: number; otHourRate: number; otDayRate: number;
+  salary: number; commissionRate: number; moderatorName: string; workerName: string; absenceRate: number; otHourRate: number; otDayRate: number; userId: number; supplierId: number;
 };
 
 export const employeeCode = (id: number) => `EMP-${String(id).padStart(4, "0")}`;
@@ -55,7 +59,7 @@ export async function getEmployees(conn: Conn = db): Promise<Employee[]> {
     id: num(r.id), code: employeeCode(num(r.id)), name: String(r.name), company: String(r.company), phone: String(r.phone),
     joinDate: r.joined == null ? "" : String(r.joined), active: Boolean(r.active), cycle: r.cycle === "weekly" ? "weekly" : "monthly",
     salary: num(r.salary), commissionRate: num(r.commission_rate), moderatorName: String(r.moderator_name), workerName: String(r.worker_name),
-    absenceRate: num(r.absence_rate), otHourRate: num(r.ot_hour_rate), otDayRate: num(r.ot_day_rate),
+    absenceRate: num(r.absence_rate), otHourRate: num(r.ot_hour_rate), otDayRate: num(r.ot_day_rate), userId: num(r.user_id), supplierId: num(r.supplier_id),
   }));
 }
 
@@ -154,4 +158,34 @@ export async function getSalaries(from = "0001-01-01", to = "9999-12-31"): Promi
       ...s, advance: num(r.advance), net: num(r.net), gross: Math.round(Math.max(0, s.fixed + s.commission + s.production + s.overtime - s.absence) * 100) / 100,
     };
   });
+}
+
+export type Payment = { key: string; employeeId: number; code: string; name: string; company: string; date: string; type: string; note: string; amount: number };
+
+/**
+ * Every payment to a person, wherever it was entered: salary sheet (sal-), advance (adv-), HRM or Expenses (pay-)
+ * and supplier ledger payments to the supplier account linked to them (sup-).
+ */
+export async function getPayments(f: { employeeId?: number; from?: string; to?: string; key?: string } = {}): Promise<Payment[]> {
+  await ensurePayrollTables();
+  const list = await rows(sql`
+    SELECT x.key, x.employee_id, x.date::text AS d, x.type, x.note, x.amount, e.name, e.company FROM (
+      SELECT 'sal-' || id AS key, employee_id, paid_on AS date, 'Salary'::text AS type, (period_from::text || ' to ' || period_to::text) AS note, net::numeric AS amount FROM hr_salaries
+      UNION ALL
+      SELECT 'adv-' || id, employee_id, date, 'Advance', note, amount::numeric FROM hr_advances
+      UNION ALL
+      SELECT 'pay-' || p.id, p.employee_id, p.date, p.kind, p.note, COALESCE(x.amount, p.amount)::numeric FROM hr_payments p
+        LEFT JOIN expenses x ON x.id = p.expense_id WHERE p.expense_id IS NULL OR x.payment_status = 'Paid'
+      UNION ALL
+      SELECT 'sup-' || s.id, h.id, s.date, 'Supplier ledger payment', s.note, s.amount::numeric FROM supplier_payments s
+        JOIN hr_employees h ON h.supplier_id = s.supplier_id
+    ) x JOIN hr_employees e ON e.id = x.employee_id
+    WHERE x.date BETWEEN ${f.from || "0001-01-01"}::date AND ${f.to || "9999-12-31"}::date
+      AND (${f.employeeId ?? 0}::int = 0 OR x.employee_id = ${f.employeeId ?? 0}::int)
+      AND (${f.key ?? ""}::text = '' OR x.key = ${f.key ?? ""}::text)
+    ORDER BY x.date DESC, x.key DESC LIMIT 1000`);
+  return list.map((r) => ({
+    key: String(r.key), employeeId: num(r.employee_id), code: employeeCode(num(r.employee_id)), name: String(r.name), company: String(r.company),
+    date: String(r.d), type: String(r.type), note: String(r.note ?? ""), amount: num(r.amount),
+  }));
 }

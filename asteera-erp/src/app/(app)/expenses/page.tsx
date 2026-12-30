@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { and, asc, desc, eq, gte, like, lte, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { canAccess, getSession } from "@/lib/auth";
+import { getEmployees } from "@/lib/payroll-data";
 import { fmt, today } from "@/lib/util";
 import { createExpense, deleteExpense, toggleExpenseStatus } from "./actions";
 
@@ -85,6 +87,7 @@ export default async function Expenses({
     }).from(schema.expenses).groupBy(sql`TO_CHAR(${schema.expenses.date}, 'YYYY-MM')`).orderBy(desc(sql`TO_CHAR(${schema.expenses.date}, 'YYYY-MM')`)).limit(12),
   ]);
 
+  const people = canAccess(await getSession(), "payroll") ? (await getEmployees()).filter((e) => e.active) : [];
   const totalAmount = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
   const paidAmount = rows.filter((r) => r.paymentStatus === "Paid").reduce((s, r) => s + Number(r.amount || 0), 0);
   const unpaidAmount = totalAmount - paidAmount;
@@ -146,6 +149,11 @@ export default async function Expenses({
           <label>Amount<input type="number" step="any" min="0.01" name="amount" required /></label>
           <label>Status<select name="paymentStatus"><option>Paid</option><option>Unpaid</option></select></label>
           <label>Paid by<input name="paidBy" /></label>
+          {people.length > 0 && (
+            <label>Paid to (makes a payslip; not for salary)
+              <select name="employeeId" defaultValue=""><option value="">Not to an employee</option>{people.map((e) => <option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select>
+            </label>
+          )}
           <label>Notes<input name="notes" /></label>
           <button className="btn">Save</button>
         </form>

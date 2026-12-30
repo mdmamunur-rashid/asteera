@@ -72,7 +72,7 @@ export default async function SalarySheet({ searchParams }: { searchParams: Prom
                   {s ? (
                     <form action={deleteSalary} style={{ margin: 0 }}>
                       <input type="hidden" name="id" value={s.id} /><input type="hidden" name="back" value={back} />
-                      <span className="badge ok">Paid {s.paidOn}</span> <button className="link">Undo</button>
+                      <span className="badge ok">Paid {s.paidOn}</span> <Link href={`/payslip/sal-${s.id}`} className="link">Payslip</Link> <button className="link">Undo</button>
                     </form>
                   ) : (
                     <form action={paySalary} className="toolbar" style={{ marginBottom: 0, flexWrap: "nowrap" }}>
