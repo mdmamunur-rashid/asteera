@@ -68,6 +68,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     },
     { href: "/expenses", label: "Expenses", mod: "expenses" },
     { href: "/cash-flow", label: "Cash Flow", mod: "cash-flow" },
+    { href: "/payroll", label: "Employees & Salary", mod: "payroll" },
     {
       label: "Material Production", mod: "production",
       children: [

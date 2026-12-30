@@ -4,6 +4,7 @@ import { dayOf, type DateBasis } from "./bill-day";
 import { getCostMap } from "./order-costs";
 import { courierSpend, notCsvCourierExpense } from "./courier-spend";
 import { isPaidReturn } from "./util";
+import { getSalaries } from "./payroll-data";
 
 /**
  * Profit: sold price − (product cost at P.Price + actual courier cost + extra return cost + expenses).
@@ -38,14 +39,19 @@ export function skuQtys(skuText: string, qtyText: string): [string, number][] {
 
 export async function computeProfit(from: string, to: string, basis: DateBasis = "bill"): Promise<Profit> {
   const day = dayOf(basis);
-  const [orders, costs, units, expenseRows] = await Promise.all([
+  const [orders, costs, units, spent, salaries] = await Promise.all([
     db.select({ ...getTableColumns(schema.orders), day }).from(schema.orders)
       .where(and(gte(day, from), lte(day, to), notInArray(schema.orders.status, ["", "New", "Cancelled"]))),
     getCostMap(),
     unitCosts(),
     db.select({ id: schema.expenses.id, date: schema.expenses.date, category: schema.expenses.category, purpose: schema.expenses.purpose, amount: schema.expenses.amount }).from(schema.expenses)
       .where(and(gte(schema.expenses.date, from), lte(schema.expenses.date, to), notCsvCourierExpense)).orderBy(asc(schema.expenses.date)),
+    getSalaries(from, to),
   ]);
+  // Asteera salaries are its expense, on the last day of their period. Aroni's are counted in Garments profit:
+  // what Asteera pays per piece (P.Price) already covers them.
+  const expenseRows: ExpenseRow[] = [...spent, ...salaries.filter((s) => s.company === "Asteera")
+    .map((s) => ({ id: -s.id, date: s.to, category: "Salary", purpose: s.name, amount: s.gross }))];
 
   // Orders whose SKU text is empty fall back to their product lines.
   const noText = orders.filter((o) => !o.productSku.trim()).map((o) => o.id);

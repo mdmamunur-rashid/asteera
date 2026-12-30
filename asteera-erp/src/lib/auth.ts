@@ -6,7 +6,7 @@ const key = () => new TextEncoder().encode(process.env.AUTH_SECRET ?? "dev-only-
 
 export const ALL_MODULES = [
   "dashboard", "inventory", "suppliers", "purchases", "sales",
-  "expenses", "production", "production-log", "production-summary", "fabrics", "ledger", "users", "settings", "profile",
+  "expenses", "payroll", "production", "production-log", "production-summary", "fabrics", "ledger", "users", "settings", "profile",
 ] as const;
 
 export const ROLE_DEFAULTS: Record<string, string[]> = {
