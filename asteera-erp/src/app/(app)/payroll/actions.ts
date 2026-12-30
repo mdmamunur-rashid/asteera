@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
 import { COMPANIES, periodOf } from "@/lib/payroll";
+import { readEmployeeSheet, type SheetEmployee } from "@/lib/employee-sheet";
 import { requirePayroll } from "@/lib/payroll-access";
 import { ensurePayrollTables, getEarnings, getEmployees, getOutstanding, getPayrollSettings } from "@/lib/payroll-data";
 import { setSetting } from "@/lib/settings";
@@ -38,7 +39,11 @@ export async function saveEmployee(f: FormData) {
   // One account belongs to one person, or slips would show to the wrong one.
   const taken = (await getEmployees()).find((x) => x.id !== id && ((userId && x.userId === userId) || (supplierId && x.supplierId === supplierId)));
   if (taken) done(f, "error", `That login or supplier account is already linked to ${taken.name}`);
+  const empCode = str(f, "empCode").slice(0, 20);
+  const sameCode = empCode && (await getEmployees()).find((x) => x.id !== id && x.code.toLowerCase() === empCode.toLowerCase());
+  if (sameCode) done(f, "error", `ID ${empCode} already belongs to ${sameCode.name}`);
   const v = {
+    email: str(f, "email").slice(0, 150), position: str(f, "position").slice(0, 60),
     phone: str(f, "phone").slice(0, 30), moderator: str(f, "moderatorName").slice(0, 100), worker: str(f, "workerName").slice(0, 100),
   };
   if (id > 0) {
@@ -46,13 +51,43 @@ export async function saveEmployee(f: FormData) {
       active = ${str(f, "active") !== "0"}, cycle = ${cycle}, salary = ${num(f, "salary")}, commission_rate = ${num(f, "commissionRate")},
       moderator_name = ${v.moderator}, worker_name = ${v.worker}, absence_rate = ${num(f, "absenceRate")},
       ot_hour_rate = ${num(f, "otHourRate")}, ot_day_rate = ${num(f, "otDayRate")},
-      user_id = ${userId}::int, supplier_id = ${supplierId}::int WHERE id = ${id}`);
+      user_id = ${userId}::int, supplier_id = ${supplierId}::int, emp_code = ${empCode}, email = ${v.email}, position = ${v.position} WHERE id = ${id}`);
   } else {
-    await db.execute(sql`INSERT INTO hr_employees (name, company, phone, join_date, cycle, salary, commission_rate, moderator_name, worker_name, absence_rate, ot_hour_rate, ot_day_rate, user_id, supplier_id)
+    await db.execute(sql`INSERT INTO hr_employees (name, company, phone, join_date, cycle, salary, commission_rate, moderator_name, worker_name, absence_rate, ot_hour_rate, ot_day_rate, user_id, supplier_id, emp_code, email, position)
       VALUES (${name}, ${company}, ${v.phone}, ${joined}::date, ${cycle}, ${num(f, "salary")}, ${num(f, "commissionRate")}, ${v.moderator}, ${v.worker},
-        ${num(f, "absenceRate")}, ${num(f, "otHourRate")}, ${num(f, "otDayRate")}, ${userId}::int, ${supplierId}::int)`);
+        ${num(f, "absenceRate")}, ${num(f, "otHourRate")}, ${num(f, "otDayRate")}, ${userId}::int, ${supplierId}::int, ${empCode}, ${v.email}, ${v.position})`);
   }
   done(f, "ok", `${name} saved`);
+}
+
+/** Adds the people in an uploaded Excel list. Anyone already there (same ID, or same name and company) is left as is. */
+export async function importEmployees(f: FormData) {
+  await begin();
+  const file = f.get("file");
+  if (!(file instanceof File) || !file.size) done(f, "error", "Choose the Excel file");
+  let people: SheetEmployee[] = [];
+  let problem = "";
+  try { people = readEmployeeSheet(Buffer.from(await (file as File).arrayBuffer())); } catch (e) { problem = (e as Error).message; }
+  if (problem || !people.length) done(f, "error", problem || "No employees found in the first sheet");
+
+  const [list, users] = await Promise.all([getEmployees(), db.select({ id: schema.users.id, name: schema.users.name, email: schema.users.email }).from(schema.users)]);
+  const low = (v: string | null) => (v ?? "").trim().toLowerCase();
+  const codes = new Set(list.map((x) => low(x.code))), names = new Set(list.map((x) => `${low(x.name)}|${x.company}`));
+  const linked = new Set(list.map((x) => x.userId));
+  let added = 0;
+  for (const p of people) {
+    if ((p.code && codes.has(low(p.code))) || names.has(`${low(p.name)}|${p.company}`)) continue;
+    // The same email is the same person's login, so they can see their own payslips.
+    const account = users.find((u) => p.email && low(u.email) === low(p.email) && !linked.has(u.id));
+    const moderator = p.type === "commission" ? (account ?? users.find((u) => low(u.name) === low(p.name)))?.name ?? p.name : "";
+    await db.execute(sql`INSERT INTO hr_employees (name, company, phone, join_date, active, salary, moderator_name, worker_name, user_id, emp_code, email, position)
+      VALUES (${p.name}, ${p.company}, ${p.phone}, ${p.joinDate || null}::date, ${p.active}, ${p.salary}, ${moderator},
+        ${p.type === "production" ? p.name : ""}, ${account?.id ?? null}::int, ${p.code}, ${p.email}, ${p.position})`);
+    codes.add(low(p.code)); names.add(`${low(p.name)}|${p.company}`);
+    if (account) linked.add(account.id);
+    added++;
+  }
+  done(f, "ok", `${added} added, ${people.length - added} already in the list`);
 }
 
 export async function addAdvance(f: FormData) {

@@ -6,7 +6,7 @@ import { requirePayroll } from "@/lib/payroll-access";
 import { getEmployees, getOutstanding, getPayrollSettings } from "@/lib/payroll-data";
 import { getWorkers } from "@/lib/production-works";
 import { fmt } from "@/lib/util";
-import { saveEmployee } from "../actions";
+import { importEmployees, saveEmployee } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -27,13 +27,25 @@ export default async function Employees({ searchParams }: { searchParams: Promis
     <>
       <PayrollTabs active="employees" ok={p.ok} error={p.error} />
       <div className="card">
+        <b>Import from Excel</b>
+        <form action={importEmployees} className="toolbar" style={{ margin: "8px 0 4px" }}>
+          <input type="hidden" name="back" value="/payroll/employees" />
+          <input type="file" name="file" accept=".xlsx" required aria-label="Excel file" />
+          <button className="btn">Import</button>
+        </form>
+        <small style={{ color: "var(--muted)" }}>Columns: Emp ID, Full Name, Phone, Email, Position, Employee Type, Salary, Joining Date, Status, Company. People already in the list are skipped.</small>
+      </div>
+      <div className="card">
         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
           <b>{e ? `Edit ${e.code} — ${e.name}` : "Add employee / worker"}</b>
           {e && <Link href="/payroll/employees" className="btn secondary">Cancel</Link>}
         </div>
         <form action={saveEmployee} className="form" key={e?.id ?? "new"}>
           <input type="hidden" name="id" value={e?.id ?? ""} /><input type="hidden" name="back" value="/payroll/employees" />
+          <label>Emp ID<input name="empCode" defaultValue={e?.empCode ?? ""} placeholder="Automatic if blank" /></label>
           <label>Name<input name="name" defaultValue={e?.name ?? ""} required /></label>
+          <label>Position<input name="position" defaultValue={e?.position ?? ""} /></label>
+          <label>Email<input type="email" name="email" defaultValue={e?.email ?? ""} /></label>
           <label>Company
             <select name="company" defaultValue={e?.company ?? ""} required>
               <option value="" disabled>Choose…</option>
@@ -68,12 +80,14 @@ export default async function Employees({ searchParams }: { searchParams: Promis
       </div>
       <div className="card" style={{ overflowX: "auto" }}>
         <table>
-          <thead><tr><th>ID</th><th>Name</th><th>Company</th><th>Paid by</th><th>Cycle</th><th>Advance due</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>ID</th><th>Name</th><th>Position</th><th>Phone</th><th>Company</th><th>Paid by</th><th>Cycle</th><th>Advance due</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
             {list.map((x) => (
               <tr key={x.id}>
                 <td>{x.code}</td>
                 <td><b>{x.name}</b></td>
+                <td>{x.position}</td>
+                <td>{x.phone}</td>
                 <td>{COMPANY_LABEL[x.company] ?? x.company}</td>
                 <td>{[x.salary > 0 && `Fixed ৳${fmt(x.salary)}`, x.commissionRate > 0 && `Commission ${fmt(x.commissionRate)}${settings.commissionBasis === "percent" ? "%" : "৳/sale"}`, x.workerName && "Production"].filter(Boolean).join(" + ") || "—"}</td>
                 <td>{x.cycle}</td>
@@ -85,7 +99,7 @@ export default async function Employees({ searchParams }: { searchParams: Promis
                 </td>
               </tr>
             ))}
-            {list.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>Nobody added yet.</td></tr>}
+            {list.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--muted)", padding: 20 }}>Nobody added yet.</td></tr>}
           </tbody>
         </table>
       </div>

@@ -32,6 +32,8 @@ export function ensurePayrollTables(): Promise<void> {
     .then(() => db.execute(sql`CREATE TABLE IF NOT EXISTS hr_piece_rates (
       sku VARCHAR(60) NOT NULL, work_type VARCHAR(40) NOT NULL, rate NUMERIC(12,2) NOT NULL, PRIMARY KEY (sku, work_type))`))
     .then(() => db.execute(sql`ALTER TABLE hr_employees ADD COLUMN IF NOT EXISTS user_id INTEGER, ADD COLUMN IF NOT EXISTS supplier_id INTEGER`))
+    .then(() => db.execute(sql`ALTER TABLE hr_employees ADD COLUMN IF NOT EXISTS emp_code VARCHAR(20) NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS email VARCHAR(150) NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS position VARCHAR(60) NOT NULL DEFAULT ''`))
     .then(() => db.execute(sql`CREATE TABLE IF NOT EXISTS hr_payments (
       id SERIAL PRIMARY KEY, employee_id INTEGER NOT NULL, date DATE NOT NULL, kind VARCHAR(60) NOT NULL, amount NUMERIC(12,2) NOT NULL,
       note VARCHAR(300) NOT NULL DEFAULT '', expense_id INTEGER, created_by VARCHAR(100) NOT NULL DEFAULT '')`))
@@ -47,16 +49,17 @@ const num = (v: unknown) => Number(v) || 0;
 const low = (v: unknown) => String(v).trim().toLowerCase();
 
 export type Employee = {
-  id: number; code: string; name: string; company: string; phone: string; joinDate: string; active: boolean; cycle: Cycle;
+  id: number; code: string; empCode: string; email: string; position: string; name: string; company: string; phone: string; joinDate: string; active: boolean; cycle: Cycle;
   salary: number; commissionRate: number; moderatorName: string; workerName: string; absenceRate: number; otHourRate: number; otDayRate: number; userId: number; supplierId: number;
 };
 
-export const employeeCode = (id: number) => `EMP-${String(id).padStart(4, "0")}`;
+/** The company's own ID if one was entered, else a running one. */
+export const employeeCode = (id: number, own?: unknown) => String(own ?? "") || `EMP-${String(id).padStart(4, "0")}`;
 
 export async function getEmployees(conn: Conn = db): Promise<Employee[]> {
   await ensurePayrollTables();
   return (await rows(sql`SELECT *, join_date::text AS joined FROM hr_employees ORDER BY company, name`, conn)).map((r) => ({
-    id: num(r.id), code: employeeCode(num(r.id)), name: String(r.name), company: String(r.company), phone: String(r.phone),
+    id: num(r.id), code: employeeCode(num(r.id), r.emp_code), empCode: String(r.emp_code), email: String(r.email), position: String(r.position), name: String(r.name), company: String(r.company), phone: String(r.phone),
     joinDate: r.joined == null ? "" : String(r.joined), active: Boolean(r.active), cycle: r.cycle === "weekly" ? "weekly" : "monthly",
     salary: num(r.salary), commissionRate: num(r.commission_rate), moderatorName: String(r.moderator_name), workerName: String(r.worker_name),
     absenceRate: num(r.absence_rate), otHourRate: num(r.ot_hour_rate), otDayRate: num(r.ot_day_rate), userId: num(r.user_id), supplierId: num(r.supplier_id),
@@ -169,7 +172,7 @@ export type Payment = { key: string; employeeId: number; code: string; name: str
 export async function getPayments(f: { employeeId?: number; from?: string; to?: string; key?: string } = {}): Promise<Payment[]> {
   await ensurePayrollTables();
   const list = await rows(sql`
-    SELECT x.key, x.employee_id, x.date::text AS d, x.type, x.note, x.amount, e.name, e.company FROM (
+    SELECT x.key, x.employee_id, x.date::text AS d, x.type, x.note, x.amount, e.name, e.company, e.emp_code FROM (
       SELECT 'sal-' || id AS key, employee_id, paid_on AS date, 'Salary'::text AS type, (period_from::text || ' to ' || period_to::text) AS note, net::numeric AS amount FROM hr_salaries
       UNION ALL
       SELECT 'adv-' || id, employee_id, date, 'Advance', note, amount::numeric FROM hr_advances
@@ -185,7 +188,7 @@ export async function getPayments(f: { employeeId?: number; from?: string; to?: 
       AND (${f.key ?? ""}::text = '' OR x.key = ${f.key ?? ""}::text)
     ORDER BY x.date DESC, x.key DESC LIMIT 1000`);
   return list.map((r) => ({
-    key: String(r.key), employeeId: num(r.employee_id), code: employeeCode(num(r.employee_id)), name: String(r.name), company: String(r.company),
+    key: String(r.key), employeeId: num(r.employee_id), code: employeeCode(num(r.employee_id), r.emp_code), name: String(r.name), company: String(r.company),
     date: String(r.d), type: String(r.type), note: String(r.note ?? ""), amount: num(r.amount),
   }));
 }
