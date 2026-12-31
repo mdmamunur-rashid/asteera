@@ -174,9 +174,13 @@ export async function paySalary(f: FormData) {
     const cut = num(f, "advance"), due = (await getOutstanding(tx)).get(e.id) ?? 0;
     if (cut > due + 0.001) return `Only ৳${Math.max(0, due)} advance is outstanding`;
     if (cut > x.gross + 0.001) return "The advance taken back cannot be more than the salary";
-    await tx.execute(sql`INSERT INTO hr_salaries (employee_id, period_from, period_to, paid_on, fixed, commission, production, overtime, absence, advance, net, created_by)
+    const [saved] = Array.from(await tx.execute(sql`INSERT INTO hr_salaries (employee_id, period_from, period_to, paid_on, fixed, commission, production, overtime, absence, advance, net, created_by, commission_tracked)
       VALUES (${e.id}, ${from}::date, ${to}::date, ${paidOn}::date, ${x.fixed}, ${x.commission}, ${x.production}, ${x.overtime}, ${x.absence},
-        ${cut}, ${Math.round((x.gross - cut) * 100) / 100}, ${session.name})`);
+        ${cut}, ${Math.round((x.gross - cut) * 100) / 100}, ${session.name}, TRUE) RETURNING id`)) as Record<string, unknown>[];
+    // Remember which orders earned this commission, so none is paid twice.
+    for (const orderId of x.orderIds) {
+      await tx.execute(sql`INSERT INTO hr_commission_orders (order_id, salary_id) VALUES (${orderId}, ${Number(saved.id)}) ON CONFLICT (order_id) DO NOTHING`);
+    }
     return "";
   });
   done(f, error ? "error" : "ok", error || "Salary saved");
@@ -184,6 +188,8 @@ export async function paySalary(f: FormData) {
 
 export async function deleteSalary(f: FormData) {
   await begin();
+  await ensurePayrollTables();
+  await db.execute(sql`DELETE FROM hr_commission_orders WHERE salary_id = ${num(f, "id")}`);
   await db.execute(sql`DELETE FROM hr_salaries WHERE id = ${num(f, "id")}`);
   done(f, "ok", "Salary deleted");
 }

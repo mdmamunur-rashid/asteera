@@ -1,10 +1,13 @@
-import { and, gte, lte, notInArray, sql } from "drizzle-orm";
+import { and, gte, inArray, lte, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { billDay } from "./bill-day";
+import { courierSpend } from "./courier-spend";
 import { ensureFlowTables } from "./flow-data";
+import { getCostMap } from "./order-costs";
 import { earnings, orderCommission, type Cycle, type PayrollSettings } from "./payroll";
 import { ensureWorkersTable } from "./production-works";
 import { getSettingsMap } from "./settings";
+import { isPaidReturn } from "./util";
 
 /** Employees, advances, attendance and paid salaries. Own tables, created on first use. */
 let ensured: Promise<void> | null = null;
@@ -37,6 +40,8 @@ export function ensurePayrollTables(): Promise<void> {
     .then(() => db.execute(sql`CREATE TABLE IF NOT EXISTS hr_payments (
       id SERIAL PRIMARY KEY, employee_id INTEGER NOT NULL, date DATE NOT NULL, kind VARCHAR(60) NOT NULL, amount NUMERIC(12,2) NOT NULL,
       note VARCHAR(300) NOT NULL DEFAULT '', expense_id INTEGER, created_by VARCHAR(100) NOT NULL DEFAULT '')`))
+    .then(() => db.execute(sql`ALTER TABLE hr_salaries ADD COLUMN IF NOT EXISTS commission_tracked BOOLEAN NOT NULL DEFAULT FALSE`))
+    .then(() => db.execute(sql`CREATE TABLE IF NOT EXISTS hr_commission_orders (order_id INTEGER PRIMARY KEY, salary_id INTEGER NOT NULL)`))
     .then(() => undefined)
     .catch((e) => { ensured = null; throw e; });
   return ensured;
@@ -113,14 +118,40 @@ async function piecesByWorker(from: string, to: string, conn: Conn) {
   return out;
 }
 
-/** Orders per moderator that earn commission: billed in the period, and neither cancelled nor returned. */
-async function ordersByModerator(from: string, to: string, conn: Conn) {
-  const list = await conn.select({ by: schema.orders.initiateBy, total: schema.orders.total, deliveryCharge: schema.orders.deliveryCharge })
-    .from(schema.orders)
-    .where(and(gte(billDay, from), lte(billDay, to), notInArray(schema.orders.status, ["", "New", "Cancelled", "Returned", "Paid Return"])));
-  const out = new Map<string, { total: number; deliveryCharge: number }[]>();
-  for (const o of list) out.set(low(o.by), [...(out.get(low(o.by)) ?? []), { total: num(o.total), deliveryCharge: num(o.deliveryCharge) }]);
-  return out;
+/** Every name an employee may appear under in an order's "Initiate By": their own, the extra one set for them, and their login's. */
+function orderNames(e: Employee, users: Map<number, string>): string[] {
+  return [...new Set([e.name, e.moderatorName, users.get(e.userId) ?? ""].map(low).filter(Boolean))];
+}
+const userNames = async (conn: Conn) => new Map((await conn.select({ id: schema.users.id, name: schema.users.name }).from(schema.users)).map((u) => [u.id, u.name]));
+
+/** For the order sheet: who can be picked, and every name that counts as an employee. */
+export async function getStaffNames(): Promise<{ options: string[]; known: string[] }> {
+  const [list, users] = await Promise.all([getEmployees(), userNames(db)]);
+  return { options: list.filter((e) => e.active).map((e) => e.name).sort(), known: list.flatMap((e) => orderNames(e, users)) };
+}
+
+/**
+ * Delivered orders billed between two dates that no salary has paid commission for yet.
+ * `value` is the order's total and delivery charge; a partial delivery counts what was really sold.
+ */
+async function deliveredOrders(from: string, to: string, conn: Conn) {
+  const list = await conn.select({
+    id: schema.orders.id, by: schema.orders.initiateBy, total: schema.orders.total, deliveryCharge: schema.orders.deliveryCharge,
+    status: schema.orders.status, paid: schema.orders.paid, courierPaid: schema.orders.courierPaid, day: billDay,
+  }).from(schema.orders)
+    .where(and(gte(billDay, from), lte(billDay, to), inArray(schema.orders.status, ["Delivered", "Partial Delivery", "Exchange Resolved"])));
+  const done = new Set((await rows(sql`SELECT order_id FROM hr_commission_orders`, conn)).map((r) => num(r.order_id)));
+  const costs = list.some((o) => o.status === "Partial Delivery") ? await getCostMap() : null;
+  return list.filter((o) => !done.has(o.id)).flatMap((o) => {
+    let total = num(o.total);
+    if (o.status === "Partial Delivery" && num(o.courierPaid) !== 0) {
+      const charge = courierSpend(costs?.get(o.id)).courier;
+      const collected = Math.max(0, num(o.courierPaid) + charge);
+      if (isPaidReturn(collected, total)) return []; // only the delivery charge came in: nothing was sold
+      total = Math.min(total, num(o.paid) + charge);
+    }
+    return [{ id: o.id, by: low(o.by), day: String(o.day), total, deliveryCharge: num(o.deliveryCharge) }];
+  });
 }
 
 export type Attendance = { id: number; employeeId: number; date: string; kind: string; qty: number; note: string };
@@ -128,19 +159,25 @@ export type Attendance = { id: number; employeeId: number; date: string; kind: s
 /** What each of these employees earned between two dates. */
 export async function getEarnings(list: Employee[], from: string, to: string, settings: PayrollSettings, conn: Conn = db) {
   await ensurePayrollTables();
-  const orders = await ordersByModerator(from, to, conn);
+  // An order delivered after its period was already paid is picked up by the next salary.
+  const floors = new Map((await rows(sql`SELECT employee_id, MIN(period_from)::text AS f FROM hr_salaries WHERE commission_tracked GROUP BY employee_id`, conn))
+    .map((r) => [num(r.employee_id), String(r.f)]));
+  const floorOf = (id: number) => { const f = floors.get(id); return f && f < from ? f : from; };
+  const orders = await deliveredOrders(list.reduce((min, e) => (floorOf(e.id) < min ? floorOf(e.id) : min), from), to, conn);
+  const users = await userNames(conn);
   const pieces = await piecesByWorker(from, to, conn);
   const att = await rows(sql`SELECT employee_id, kind, SUM(qty) AS n FROM hr_attendance WHERE date BETWEEN ${from}::date AND ${to}::date GROUP BY employee_id, kind`, conn);
   const of = (id: number, kind: string) => num(att.find((a) => num(a.employee_id) === id && a.kind === kind)?.n);
   return new Map(list.map((e) => {
-    const sold = e.commissionRate > 0 && e.moderatorName ? orders.get(low(e.moderatorName)) ?? [] : [];
+    const names = e.commissionRate > 0 ? new Set(orderNames(e, users)) : null;
+    const sold = names ? orders.filter((o) => names.has(o.by) && o.day >= floorOf(e.id)) : [];
     const made = e.workerName ? pieces.get(low(e.workerName)) ?? [] : [];
     const x = {
       commission: sold.reduce((s, o) => s + orderCommission(settings, e.commissionRate, o), 0),
       production: made.reduce((s, l) => s + l.qty * l.rate, 0),
       absentDays: of(e.id, "absent"), otHours: of(e.id, "ot_hour"), otDays: of(e.id, "ot_day"),
     };
-    return [e.id, { ...earnings(e, x), ...x, commission: earnings(e, x).commission, production: earnings(e, x).production, orders: sold.length, pieces: made }];
+    return [e.id, { ...earnings(e, x), ...x, commission: earnings(e, x).commission, production: earnings(e, x).production, orders: sold.length, orderIds: sold.map((o) => o.id), pieces: made }];
   }));
 }
 

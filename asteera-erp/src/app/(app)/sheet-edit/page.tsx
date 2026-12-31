@@ -7,6 +7,7 @@ import SheetGridClient, { type SheetColumn } from "@/components/SheetGridClient"
 import { detectDistrict } from "@/lib/bd-districts";
 import { last10 } from "@/lib/util";
 import { getCostMap } from "@/lib/order-costs";
+import { getStaffNames } from "@/lib/payroll-data";
 import { canSeeCost, getSession } from "@/lib/auth";
 import { getCustomCells, SHEET_LAYOUT_KEY } from "@/lib/order-custom";
 import { getFormulas } from "@/lib/order-formulas";
@@ -39,6 +40,7 @@ export default async function SheetEditPage({
       getFormulas(),
       getCellMeta(),
     ]);
+    const staff = await getStaffNames();
     let initialLayout: SheetLayout = { order: [], hidden: [], custom: [] };
     try {
       const raw = JSON.parse(settingsMap[SHEET_LAYOUT_KEY] || "{}");
@@ -177,6 +179,7 @@ export default async function SheetEditPage({
           initialFormulas={initialFormulas}
           initialMeta={initialMeta}
           initialRules={initialRules}
+          staff={staff}
           skuCatalog={skuCatalog}
           dupOrdersByPhone10={dupOrdersByPhone10}
           saveAction={saveSheetChanges}

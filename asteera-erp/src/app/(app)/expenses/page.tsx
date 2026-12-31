@@ -1,10 +1,12 @@
 import Link from "next/link";
-import { and, asc, desc, eq, gte, like, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, like, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { canAccess, getSession } from "@/lib/auth";
+import { getAroniExpenseIds } from "@/lib/expense-company";
+import { COMPANIES, COMPANY_LABEL } from "@/lib/payroll";
 import { getEmployees } from "@/lib/payroll-data";
 import { fmt, today } from "@/lib/util";
-import { createExpense, deleteExpense, toggleExpenseStatus } from "./actions";
+import { changeExpenseCompany, createExpense, deleteExpense, toggleExpenseStatus } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +26,7 @@ export default async function Expenses({
     category?: string;
     status?: string;
     q?: string;
+    company?: string;
     all?: string;
     error?: string;
   }>;
@@ -41,6 +44,12 @@ export default async function Expenses({
   const category = (sp.category ?? "").trim();
   const status = (sp.status ?? "").trim();
   const q = (sp.q ?? "").trim();
+  const company = sp.company === "Aroni" || sp.company === "Asteera" ? sp.company : "";
+  const aroni = await getAroniExpenseIds();
+  // Every expense not marked Aroni is Asteera's.
+  const ofCompany = !company ? undefined
+    : company === "Aroni" ? (aroni.length ? inArray(schema.expenses.id, aroni) : sql`FALSE`)
+    : (aroni.length ? notInArray(schema.expenses.id, aroni) : undefined);
 
   const conditions: SQL[] = [];
   if (month) {
@@ -56,6 +65,7 @@ export default async function Expenses({
     const term = `%${q}%`;
     conditions.push(or(like(schema.expenses.purpose, term), like(schema.expenses.notes, term), like(schema.expenses.paidBy, term), like(schema.expenses.category, term))!);
   }
+  if (ofCompany) conditions.push(ofCompany);
   const whereClause = conditions.length ? and(...conditions) : undefined;
 
   // Category breakdown uses the same date/month/status/search filters, ignoring category filter so user can switch categories easily
@@ -68,6 +78,7 @@ export default async function Expenses({
     if (to) catConditions.push(lte(schema.expenses.date, to));
   }
   if (status === "Paid" || status === "Unpaid") catConditions.push(eq(schema.expenses.paymentStatus, status));
+  if (ofCompany) catConditions.push(ofCompany);
   const catWhere = catConditions.length ? and(...catConditions) : undefined;
 
   const [rows, byCat, allCategories, monthlySummary] = await Promise.all([
@@ -84,7 +95,7 @@ export default async function Expenses({
       paid: sql<number>`COALESCE(SUM(CASE WHEN ${schema.expenses.paymentStatus} = 'Paid' THEN ${schema.expenses.amount} ELSE 0 END), 0)`,
       unpaid: sql<number>`COALESCE(SUM(CASE WHEN ${schema.expenses.paymentStatus} <> 'Paid' THEN ${schema.expenses.amount} ELSE 0 END), 0)`,
       cnt: sql<number>`COUNT(*)`,
-    }).from(schema.expenses).groupBy(sql`TO_CHAR(${schema.expenses.date}, 'YYYY-MM')`).orderBy(desc(sql`TO_CHAR(${schema.expenses.date}, 'YYYY-MM')`)).limit(12),
+    }).from(schema.expenses).where(ofCompany).groupBy(sql`TO_CHAR(${schema.expenses.date}, 'YYYY-MM')`).orderBy(desc(sql`TO_CHAR(${schema.expenses.date}, 'YYYY-MM')`)).limit(12),
   ]);
 
   const people = canAccess(await getSession(), "payroll") ? (await getEmployees()).filter((e) => e.active) : [];
@@ -109,6 +120,7 @@ export default async function Expenses({
     const nextStatus = "status" in overrides ? overrides.status : status;
     if (nextStatus) p.set("status", nextStatus);
     if (q) p.set("q", q);
+    if (company) p.set("company", company);
     const qs = p.toString();
     return qs ? `/expenses?${qs}` : "/expenses";
   };
@@ -144,6 +156,9 @@ export default async function Expenses({
             <datalist id="expense-categories">
               {allCategories.map((c) => <option key={c.c} value={c.c} />)}
             </datalist>
+          </label>
+          <label>For (which business pays)
+            <select name="company" defaultValue={company || "Asteera"}>{COMPANIES.map((c) => <option key={c} value={c}>{COMPANY_LABEL[c]}</option>)}</select>
           </label>
           <label>Purpose<input name="purpose" placeholder="Short description" /></label>
           <label>Amount<input type="number" step="any" min="0.01" name="amount" required /></label>
@@ -191,6 +206,13 @@ export default async function Expenses({
           <label style={{ display: "flex", flexDirection: "column", fontSize: 12, color: "var(--muted)" }}>
             Search
             <input name="q" placeholder="Purpose / Notes / Paid by" defaultValue={q} />
+          </label>
+          <label style={{ display: "flex", flexDirection: "column", fontSize: 12, color: "var(--muted)" }}>
+            For
+            <select name="company" defaultValue={company}>
+              <option value="">Both</option>
+              {COMPANIES.map((c) => <option key={c} value={c}>{COMPANY_LABEL[c]}</option>)}
+            </select>
           </label>
           <button className="btn" style={{ alignSelf: "flex-end" }}>Filter</button>
           <Link href={`/expenses?month=${currentMonth}`} className="btn secondary" style={{ alignSelf: "flex-end" }}>Reset</Link>
@@ -243,7 +265,7 @@ export default async function Expenses({
 
       <div className="card">
         <table>
-          <thead><tr><th>Date</th><th>Category</th><th>Purpose</th><th>Amount</th><th>Status</th><th>Paid by</th><th>Notes</th><th /></tr></thead>
+          <thead><tr><th>Date</th><th>Category</th><th>Purpose</th><th>Amount</th><th>For</th><th>Status</th><th>Paid by</th><th>Notes</th><th /></tr></thead>
           <tbody>
             {rows.map((e) => (
               <tr key={e.id}>
@@ -251,6 +273,13 @@ export default async function Expenses({
                 <td><Link href={buildFilterHref({ category: e.category })} className="badge" style={{ textDecoration: "none" }}>{e.category}</Link></td>
                 <td>{e.purpose}</td>
                 <td><b>৳ {fmt(e.amount)}</b></td>
+                <td>
+                  <form action={changeExpenseCompany} style={{ display: "inline" }}>
+                    <input type="hidden" name="id" value={e.id} />
+                    <input type="hidden" name="company" value={aroni.includes(e.id) ? "Asteera" : "Aroni"} />
+                    <button className="badge" style={{ border: "none", cursor: "pointer" }} title="Click to move to the other business">{aroni.includes(e.id) ? "Aroni" : "Asteera"}</button>
+                  </form>
+                </td>
                 <td>
                   <form action={toggleExpenseStatus} style={{ display: "inline" }}>
                     <input type="hidden" name="id" value={e.id} />

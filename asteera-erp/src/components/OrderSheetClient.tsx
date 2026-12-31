@@ -300,6 +300,9 @@ const withPayable = (list: OrderSheetRow[]): OrderSheetRow[] => {
 
 type RowViewProps = {
   columns: ColDef[];
+  /** Employee names to pick in "Initiate By", and every name that counts as one (lower case). */
+  people: string[];
+  knownNames: Set<string>;
   editSeed: string | null;
   r: OrderSheetRow;
   idx: number;
@@ -337,8 +340,16 @@ type RowViewProps = {
   selMaxRFlag: boolean;
 };
 
+/** "Website" is the system's own name for orders that came from a site. With no employees yet, nothing is flagged. */
+const unknownName = (name: unknown, known: Set<string>) => {
+  const n = String(name ?? "").trim().toLowerCase();
+  return n !== "" && n !== "website" && known.size > 0 && !known.has(n);
+};
+
 const OrderSheetRowView = React.memo(function OrderSheetRowView({
   columns,
+  people,
+  knownNames,
   editSeed,
   r,
   idx,
@@ -396,6 +407,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
         const cm = rowMeta?.[String(c.key)];
         const cond = rowCond?.[String(c.key)];
         const fm = cond ? { ...cm?.fmt, ...cond } : cm?.fmt;
+        const badName = c.key === "initiateBy" && unknownName(r.initiateBy, knownNames);
 
         const selBorders = inSel ? {
           boxShadow: [
@@ -428,6 +440,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
               ...(fm?.bg ? { background: fm.bg } : {}),
               ...(isPhoneCol && isDup ? { background: dupColor.bg } : {}),
               ...(c.key === "district" && !String(r.district ?? "").trim() ? { background: "#fef3c7" } : {}),
+              ...(badName ? { background: "#fee2e2" } : {}),
               ...(inSel ? { background: "#dbeafe" } : {}),
               ...(inFillPreview ? { background: "#eff6ff", outline: "1px dashed #2563eb" } : {}),
               ...selBorders,
@@ -451,6 +464,27 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                 >
                   {(c.soft && String(r[c.key] ?? "") !== "" && !c.options?.includes(String(r[c.key])) ? [...(c.options ?? []), String(r[c.key])] : c.options)?.map((o) => <option key={o} value={o}>{o || "—"}</option>)}
                 </select>
+              ) : c.key === "initiateBy" ? (
+                <>
+                  <input
+                    autoFocus
+                    list="sheet-people"
+                    placeholder={String(r.initiateBy || "Pick an employee")}
+                    defaultValue={editSeed ?? ""}
+                    onBlur={(e) => {
+                      const typed = e.target.value.trim();
+                      const hit = people.find((n) => n.toLowerCase() === typed.toLowerCase());
+                      if (typed && (hit ?? typed) !== r.initiateBy) onUpdateCell(r.id, c.key, hit ?? typed);
+                      onStopEdit(0);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
+                      else if (e.key === "Escape") { e.preventDefault(); e.currentTarget.value = ""; onStopEdit(0); }
+                    }}
+                    style={{ width: "100%", height: "100%", padding: "0 6px", fontSize: 12, border: "none", borderRadius: 0, background: "#fff", outline: "none" }}
+                  />
+                  <datalist id="sheet-people">{people.map((n) => <option key={n} value={n} />)}</datalist>
+                </>
               ) : c.key === "district" ? (
                 <>
                   <input
@@ -528,7 +562,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                   fontStyle: fm?.i ? "italic" : undefined,
                   textDecoration: fm?.u ? "underline" : undefined,
                 }}
-                title={cm?.note ? `📝 ${cm.note}\n— ${cm.noteBy ?? ""} ${cm.noteAt ?? ""}` : rowFormulas?.[String(c.key)] ? `ƒx ${toA1(rowFormulas[String(c.key)])}${rowErrors?.[String(c.key)] ? "  →  " + rowErrors[String(c.key)] : ""}` : String(r[c.key] ?? "")}
+                title={badName ? `⚠ "${r.initiateBy}" is not in the employee list: no commission is counted for it` : cm?.note ? `📝 ${cm.note}\n— ${cm.noteBy ?? ""} ${cm.noteAt ?? ""}` : rowFormulas?.[String(c.key)] ? `ƒx ${toA1(rowFormulas[String(c.key)])}${rowErrors?.[String(c.key)] ? "  →  " + rowErrors[String(c.key)] : ""}` : String(r[c.key] ?? "")}
               >
                 {cm?.note && (
                   <span style={{ position: "absolute", top: 0, right: 0, width: 0, height: 0, borderTop: "8px solid #dc2626", borderLeft: "8px solid transparent" }} />
@@ -539,7 +573,7 @@ const OrderSheetRowView = React.memo(function OrderSheetRowView({
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", color: rowErrors?.[String(c.key)] ? "#b91c1c" : undefined, fontWeight: rowErrors?.[String(c.key)] ? 700 : undefined }}>
                   {rowErrors?.[String(c.key)] ? rowErrors[String(c.key)] : nfText(c.key === "courierFee" && r.feeEst && Number(r.courierFee) ? `≈${r.courierFee}` : (c.key === "courierFee" || c.key === "codCharge" || (c.key === "cod" && r.status === "Cancelled") || c.key === "courierCost" || c.key === "courierPaid" || c.key === "courierPayable" || c.key === "pathaoDiscount") && !Number(r[c.key]) ? "" : (String(r[c.key] ?? "") || (c.type === "select" ? "—" : "")), fm?.nf)}
                 </span>
-                {c.type === "select" && (
+                {(c.type === "select" || c.key === "initiateBy") && (
                   <span
                     style={{ fontSize: 11, color: "#64748b", marginLeft: 4, cursor: "pointer", padding: "0 2px" }}
                     title="Open list"
@@ -593,6 +627,7 @@ export default function OrderSheetClient({
   initialFormulas,
   initialMeta,
   initialRules,
+  staff,
   skuCatalog,
   dupOrdersByPhone10,
   saveAction,
@@ -605,6 +640,7 @@ export default function OrderSheetClient({
   initialFormulas: FormulaMap;
   initialMeta: MetaMap;
   initialRules: CondRule[];
+  staff: { options: string[]; known: string[] };
   skuCatalog: SkuCatalogEntry[];
   dupOrdersByPhone10: Record<string, DupOrder[]>;
   saveAction: (f: FormData) => Promise<void>;
@@ -613,6 +649,8 @@ export default function OrderSheetClient({
   deleteAction: (f: FormData) => Promise<void>;
 }) {
   const [rows, setRows] = useState<OrderSheetRow[]>(() => withPayable(initialRows));
+  const knownNames = useMemo(() => new Set(staff.known), [staff]);
+  const badNames = useMemo(() => rows.filter((r) => unknownName(r.initiateBy, knownNames)).length, [rows, knownNames]);
   useEffect(() => { setRows((prev) => withPayable(prev)); }, [rows]);
   const serverIdsRef = useRef(new Set(initialRows.map((r) => r.id)));
   const appliedRef = useRef(initialRows);
@@ -2123,6 +2161,11 @@ export default function OrderSheetClient({
         />
       )}
       </div>
+      {badNames > 0 && (
+        <div className="err" style={{ margin: "0 0 4px", padding: "4px 8px", fontSize: 12 }}>
+          ⚠ {badNames} order(s) have a name in &quot;Initiate By&quot; that is not in the employee list (marked red). No commission is counted for them.
+        </div>
+      )}
       <div
         ref={scrollContainerRef}
         onScroll={(e) => {
@@ -2248,6 +2291,8 @@ export default function OrderSheetClient({
                 <OrderSheetRowView
                   key={r.id}
                   columns={COLUMNS}
+                  people={staff.options}
+                  knownNames={knownNames}
                   editSeed={editing && editing.r === idx ? editSeed : null}
                   r={r}
                   idx={idx}

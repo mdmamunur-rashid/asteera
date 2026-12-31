@@ -57,7 +57,7 @@ export default async function Employees({ searchParams }: { searchParams: Promis
           <label>Pay cycle<select name="cycle" defaultValue={e?.cycle ?? "monthly"}><option value="monthly">Monthly</option><option value="weekly">Weekly</option></select></label>
           {money("salary", "Fixed salary per cycle (৳)", e?.salary ?? 0)}
           {money("commissionRate", settings.commissionBasis === "percent" ? "Commission (% of product price)" : "Commission per sale (৳)", e?.commissionRate ?? 0)}
-          <label>Orders entered by (for commission)
+          <label>Other name on orders (their own name already counts)
             <input name="moderatorName" list="hr-users" defaultValue={e?.moderatorName ?? ""} placeholder="User name" />
           </label>
           <label>Worker name in Production Log (for piece pay)

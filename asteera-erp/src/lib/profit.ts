@@ -2,6 +2,7 @@ import { and, getTableColumns, gte, inArray, lte, notInArray, asc, sql } from "d
 import { db, schema } from "@/db";
 import { dayOf, type DateBasis } from "./bill-day";
 import { getCostMap } from "./order-costs";
+import { getAroniExpenseIds } from "./expense-company";
 import { courierSpend, notCsvCourierExpense } from "./courier-spend";
 import { isPaidReturn } from "./util";
 import { getSalaries } from "./payroll-data";
@@ -39,7 +40,7 @@ export function skuQtys(skuText: string, qtyText: string): [string, number][] {
 
 export async function computeProfit(from: string, to: string, basis: DateBasis = "bill"): Promise<Profit> {
   const day = dayOf(basis);
-  const [orders, costs, units, spent, salaries] = await Promise.all([
+  const [orders, costs, units, allSpent, salaries, aroni] = await Promise.all([
     db.select({ ...getTableColumns(schema.orders), day }).from(schema.orders)
       .where(and(gte(day, from), lte(day, to), notInArray(schema.orders.status, ["", "New", "Cancelled"]))),
     getCostMap(),
@@ -47,7 +48,10 @@ export async function computeProfit(from: string, to: string, basis: DateBasis =
     db.select({ id: schema.expenses.id, date: schema.expenses.date, category: schema.expenses.category, purpose: schema.expenses.purpose, amount: schema.expenses.amount }).from(schema.expenses)
       .where(and(gte(schema.expenses.date, from), lte(schema.expenses.date, to), notCsvCourierExpense)).orderBy(asc(schema.expenses.date)),
     getSalaries(from, to),
+    getAroniExpenseIds(),
   ]);
+  // Aroni's expenses come off Garments profit, not this one.
+  const spent = allSpent.filter((e) => !aroni.includes(e.id));
   // Asteera salaries are its expense, on the last day of their period. Aroni's are counted in Garments profit:
   // what Asteera pays per piece (P.Price) already covers them.
   const expenseRows: ExpenseRow[] = [...spent, ...salaries.filter((s) => s.company === "Asteera")
