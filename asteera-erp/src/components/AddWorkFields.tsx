@@ -8,11 +8,11 @@ import { fieldsFor, unitPrice, type FieldSettings, type SkuRate } from "@/lib/wo
  * The parts of the add-work form that depend on the kind of work and SKU. Rate and total cost are worked out here for
  * display only; the server works them out again when saving.
  */
-export default function AddWorkFields({ work, types, settings, skuRates, skus, supplier, worker, children, edges, fabrics, skuFabric, ready }: {
+export default function AddWorkFields({ work, types, settings, skuRates, skus, supplier, worker, sewingWorker, children, edges, fabrics, skuFabric, ready }: {
   work: string; types: string[]; settings: FieldSettings; skuRates: Record<string, SkuRate>; skus: { key: string; sku: string; name: string }[];
   /** Allowed steps, store balances, each SKU's fabric and the pieces ready after each work. */
   edges: Edge[]; fabrics: Record<number, { name: string; goj: number }>; skuFabric: Record<string, number>; ready: Record<string, number>;
-  supplier: ReactNode; worker: ReactNode; children: ReactNode;
+  supplier: ReactNode; worker: ReactNode; sewingWorker: ReactNode; children: ReactNode;
 }) {
   const [picked, setPicked] = useState("");
   const [sku, setSku] = useState("");
@@ -59,7 +59,7 @@ export default function AddWorkFields({ work, types, settings, skuRates, skus, s
         {price.missing && type && sku && <small style={{ color: "#b91c1c" }}>{price.missing}</small>}
       </label>
       {use.supplier && supplier}
-      {use.worker && worker}
+      {use.worker && (type === "Sewing" ? sewingWorker : worker)}
     </>
   );
 }

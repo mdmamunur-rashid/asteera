@@ -3,6 +3,7 @@ import { asc, desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import AddWorkFields from "@/components/AddWorkFields";
 import ChoiceInput from "@/components/ChoiceInput";
+import { getEmployees } from "@/lib/payroll-data";
 import WorkFilters from "@/components/WorkFilters";
 import WorkTabs from "@/components/WorkTabs";
 import { canAccess } from "@/lib/auth";
@@ -57,6 +58,19 @@ export default async function Production({ searchParams }: { searchParams: Promi
   const waiting = Object.entries(ready).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
   const skuRates: Record<string, SkuRate> = Object.fromEntries(refs.map((r) => [r.sku.trim().toLowerCase(), { sewUnitCost: r.sewUnitCost, printRate: r.printRate, fabricPerUnit: r.fabricPerUnit, works: ownRates[r.sku.trim().toLowerCase()] }]));
   const names = [...new Set(workers.values())].sort();
+  // Sewing workers are picked from the employee list. The saved value is the name their piece pay is counted under.
+  const staff = (await getEmployees()).filter((e) => e.active)
+    .map((e) => ({ value: e.workerName || e.name, label: e.name })).sort((a, b) => a.label.localeCompare(b.label));
+  const staffSelect = (current = "") => {
+    const match = staff.find((s) => s.value.trim().toLowerCase() === current.trim().toLowerCase());
+    return (
+      <select name="worker" key={current} defaultValue={match?.value ?? current}>
+        <option value="">—</option>
+        {current && !match && <option value={current}>{current} (not in employee list)</option>}
+        {staff.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+      </select>
+    );
+  };
   const rows = filterRows(workRows(batches, works, workers), filter);
   // Row buttons come back to the same filtered view.
   const back = new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString();
@@ -155,6 +169,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
               </label>
             )}
             worker={<label>Worker&apos;s name<ChoiceInput name="worker" options={names} placeholder="—" addLabel="+ Add new worker…" /></label>}
+            sewingWorker={<label>Worker&apos;s name{staffSelect()}{staff.length === 0 && <small>Add employees in HRM → Employees first</small>}</label>}
           >
           <label>Date<input type="date" name="date" defaultValue={today()} /></label>
           </AddWorkFields>
@@ -184,7 +199,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
                 {!fieldsFor(settings, r.type).worker ? "—" : <form action={saveWorker} className="toolbar" style={{ marginBottom: 0, flexWrap: "nowrap" }}>
                   <input type="hidden" name="key" value={r.key} />
                   <input type="hidden" name="back" value={back} />
-                  <ChoiceInput key={r.worker} name="worker" options={names} initial={r.worker} placeholder="—" addLabel="+ Add new…" />
+                  {r.type === "Sewing" ? staffSelect(r.worker) : <ChoiceInput key={r.worker} name="worker" options={names} initial={r.worker} placeholder="—" addLabel="+ Add new…" />}
                   <button className="btn secondary">Save</button>
                 </form>}
               </td>
