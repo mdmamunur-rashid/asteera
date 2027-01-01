@@ -14,7 +14,7 @@ import CourierSettings from "@/components/CourierSettings";
 import SettingsNav from "@/components/SettingsNav";
 import { smsKeyKey, webKeyKey } from "@/lib/courier-accounts";
 import {
-  deleteAllOrderData, deleteBranding, makeStandalone, reconnectSheets, resetStockLedgerSuppliers, runSheetSync,
+  deleteAllOrderData, freshStart, deleteBranding, makeStandalone, reconnectSheets, resetStockLedgerSuppliers, runSheetSync,
   saveBranding, saveSheetConfig, saveSignature, savePathaoV2, saveWebhookEvents, setDefaultBrand,
 } from "./actions";
 
@@ -75,7 +75,23 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         )}
       </SettingsSection>
 
-      <SettingsSection icon="⚠️" tone="danger" id="danger" group="system" order={12} title="Danger Zone" desc="Delete all order data or reset stock, ledger and suppliers">
+      <SettingsSection icon="⚠️" tone="danger" id="danger" group="system" order={12} title="Danger Zone" desc="Fresh start, delete all order data, or reset stock, ledger and suppliers">
+        <h4 style={{ color: "#b91c1c", margin: "0 0 6px" }}>Fresh start: make every figure zero (admin only)</h4>
+        <p style={{ fontSize: 13 }}>
+          Permanently deletes all <b>orders and sales, product and fabric purchases, production, supplier ledger entries and payments,
+          salaries, advances, attendance, expenses, campaigns and cash transactions</b>, sets cash balances to 0 and disconnects Google Sheets.
+          Kept: products and prices, SKU Fabric Need, suppliers, fabric names, employees, piece rates, users, pages and all settings.
+          <b> This cannot be undone. Back up the database first.</b>
+        </p>
+        <form action={freshStart} className="form">
+          <label>Type <code>FRESH START</code> to confirm
+            <input name="confirm" autoComplete="off" placeholder="FRESH START" />
+          </label>
+          <button className="btn danger">Delete All Entries</button>
+        </form>
+
+        <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "16px 0" }} />
+
         <p style={{ fontSize: 13 }}>
           Permanently deletes <b>every order</b>, order line, return record and courier issue, and disconnects Google Sheets
           (clears the Sheet IDs). Products, stock purchases, expenses and settings are kept. <b>This cannot be undone.</b>

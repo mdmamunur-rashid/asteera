@@ -130,6 +130,42 @@ export async function resetStockLedgerSuppliers(f: FormData) {
   redirect("/settings?ok=All+stock,+production,+ledger+and+supplier+data+deleted+for+a+fresh+start.");
 }
 
+/** Every table that holds day-to-day entries. Lists of people, products, suppliers, fabrics, rates and setup are not here. */
+const ENTRY_TABLES = [
+  // orders and what hangs off them
+  "order_lines", "order_returns", "courier_issues", "issue_pings", "order_costs", "order_custom_cells", "order_cell_meta",
+  "order_cell_formulas", "order_pathao_loc", "courier_settlements", "edit_log", "orders",
+  // purchases, fabric, production and supplier ledger
+  "purchase_lines", "purchase_orders", "fabric_purchases", "fabric_wastage", "fabric_counts", "production_flow", "production_receipts",
+  "production_works", "production_workers", "production_batches", "production_log", "ledger_entries", "supplier_payments",
+  // HRM
+  "hr_advances", "hr_attendance", "hr_salaries", "hr_payments", "hr_commission_orders",
+  // money
+  "expense_company", "expenses", "campaign_rates", "campaigns", "cash_transactions",
+];
+
+/** Irreversible: empties every entry so all figures start from zero. Admin only; requires typing FRESH START. */
+export async function freshStart(f: FormData) {
+  const s = await requireSession();
+  if (s.role !== "admin") redirect("/settings?error=Only+an+admin+can+do+this");
+  if (str(f, "confirm") !== "FRESH START") redirect("/settings?error=Confirmation+text+did+not+match.+No+data+was+deleted.");
+  await db.transaction(async (tx) => {
+    for (const table of ENTRY_TABLES) {
+      // Some tables are only created when their page is first used.
+      const [found] = Array.from(await tx.execute(sql`SELECT to_regclass(${table}) IS NOT NULL AS yes`)) as { yes: boolean }[];
+      if (found.yes) await tx.execute(sql.raw(`DELETE FROM ${table}`));
+    }
+    await tx.update(schema.cashAccounts).set({ balance: 0 });
+  });
+  // Sheet sync would bring the old rows straight back.
+  await setSetting("standalone_mode", "true");
+  await setSetting("inv_sheet_id", "");
+  await setSetting("order_sheet_id", "");
+  await setSetting("prod_sheet_id", "");
+  revalidatePath("/", "layout");
+  redirect("/settings?ok=Fresh+start+done:+all+entries+are+cleared.");
+}
+
 export async function reconnectSheets() {
   await requireSettingsAccess();
   await setSetting("standalone_mode", "false");
