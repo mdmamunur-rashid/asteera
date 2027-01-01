@@ -120,13 +120,13 @@ export async function undoReceive(f: FormData) {
 
   const result = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('production-flow'))`);
-    const { works, receipts } = await loadFlow(tx);
+    const { works, receipts, pieceWaste } = await loadFlow(tx);
     const w = works.find((x) => x.id === id);
     const last = receipts.filter((r) => r.workId === id).at(-1);
     if (!w || !last) return { error: "Nothing to undo" };
     const rest = receipts.filter((r) => r.id !== last.id);
-    if (!last.finished && (pools(works, rest).get(poolKey(w.type, w.sku)) ?? 0) < 0) {
-      return { error: "These pieces are already used by a later work. Delete that work first." };
+    if (!last.finished && (pools(works, rest, pieceWaste).get(poolKey(w.type, w.sku)) ?? 0) < 0) {
+      return { error: "These pieces are already used by a later work or entered as wastage. Remove that first." };
     }
     // Bring the supplier bill down to what is still received; money already paid on it blocks that.
     const ref = `PRD-W-${id}`;

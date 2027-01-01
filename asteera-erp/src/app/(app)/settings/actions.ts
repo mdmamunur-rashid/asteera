@@ -114,6 +114,7 @@ export async function resetStockLedgerSuppliers(f: FormData) {
     await tx.execute(sql`DELETE FROM production_flow`);
     await tx.execute(sql`DELETE FROM production_receipts`);
     await tx.execute(sql`DELETE FROM fabric_wastage`);
+    await tx.execute(sql`DELETE FROM piece_wastage`);
     await tx.execute(sql`DELETE FROM sku_suppliers`);
     await tx.execute(sql`DELETE FROM production_works`);
     await tx.execute(sql`DELETE FROM production_workers`);
@@ -136,7 +137,7 @@ const ENTRY_TABLES = [
   "order_lines", "order_returns", "courier_issues", "issue_pings", "order_costs", "order_custom_cells", "order_cell_meta",
   "order_cell_formulas", "order_pathao_loc", "courier_settlements", "edit_log", "orders",
   // purchases, fabric, production and supplier ledger
-  "purchase_lines", "purchase_orders", "fabric_purchases", "fabric_wastage", "fabric_counts", "production_flow", "production_receipts",
+  "purchase_lines", "purchase_orders", "fabric_purchases", "fabric_wastage", "piece_wastage", "fabric_counts", "production_flow", "production_receipts",
   "production_works", "production_workers", "production_batches", "production_log", "ledger_entries", "supplier_payments",
   // HRM
   "hr_advances", "hr_attendance", "hr_salaries", "hr_payments", "hr_commission_orders",

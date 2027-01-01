@@ -72,7 +72,7 @@ export async function createWork(f: FormData) {
       const perGoj = goj > 0 ? priced.reduce((s, p) => s + p.qty * p.unitPrice, 0) / goj : 0;
       costsIn = { Fabric: perGoj * gpp };
     } else {
-      const have = pools(works, receipts).get(key) ?? 0;
+      const have = pools(works, receipts, flow.pieceWaste).get(key) ?? 0;
       if (qty > have + 0.001) return { error: `Only ${have} pcs of ${sku} are ready from ${source}` };
       const byId = new Map(works.map((w) => [w.id, w]));
       const lots = receipts.filter((r) => !r.finished && byId.has(r.workId) && poolKey(byId.get(r.workId)!.type, byId.get(r.workId)!.sku) === key);
@@ -194,12 +194,12 @@ async function removeFromFlow(id: number): Promise<string> {
   await ensureFlowTables();
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('production-flow'))`);
-    const { works, receipts } = await loadFlow(tx);
+    const { works, receipts, pieceWaste } = await loadFlow(tx);
     const w = works.find((x) => x.id === id);
     if (w) {
       const rest = receipts.filter((r) => r.workId !== id);
-      if ((pools(works.filter((x) => x.id !== id), rest).get(poolKey(w.type, w.sku)) ?? 0) < 0) {
-        return "A later work already uses these pieces. Delete that one first.";
+      if ((pools(works.filter((x) => x.id !== id), rest, pieceWaste).get(poolKey(w.type, w.sku)) ?? 0) < 0) {
+        return "These pieces are already used by a later work or entered as wastage. Remove that first.";
       }
       const poIds = receipts.filter((r) => r.workId === id && r.poId).map((r) => r.poId!);
       for (const poId of poIds) {

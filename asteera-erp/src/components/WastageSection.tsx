@@ -1,8 +1,8 @@
 import Link from "next/link";
-import DateField from "./DateField";
+import WastageForm, { type WasteKind } from "./WastageForm";
 import PrintButton from "./PrintButton";
-import { deleteWastage, saveWastage } from "@/app/(app)/fabric-stock/actions";
-import type { Wastage } from "@/lib/flow-data";
+import { deleteWastage } from "@/app/(app)/fabric-stock/actions";
+import type { PieceWaste, Wastage } from "@/lib/flow-data";
 import { fmt } from "@/lib/util";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -12,9 +12,10 @@ const day = (v: string) => {
 };
 const right = { textAlign: "right" as const, whiteSpace: "nowrap" as const };
 
-/** Wasted cloth: entry form, filtered list and the printable summary. */
-export default function WastageSection({ rows, fabrics, from, to, fabricId, editId }: {
-  rows: Wastage[]; fabrics: { id: number; name: string; unit: string }[]; from: string; to: string; fabricId: number; editId: number;
+/** Wasted cloth and pieces: entry form, filtered list and the printable summary. */
+export default function WastageSection({ rows, pieces, kinds, ready, items, fabrics, from, to, fabricId, editId, editPieceId }: {
+  rows: Wastage[]; pieces: PieceWaste[]; kinds: WasteKind[]; ready: Record<string, { sku: string; qty: number }[]>; items: { id: number; label: string }[];
+  fabrics: { id: number; name: string; unit: string }[]; from: string; to: string; fabricId: number; editId: number; editPieceId: number;
 }) {
   const names = new Map(fabrics.map((f) => [f.id, f]));
   const name = (id: number) => names.get(id)?.name ?? `#${id}`;
@@ -27,7 +28,21 @@ export default function WastageSection({ rows, fabrics, from, to, fabricId, edit
     const t = totals.get(r.fabricId) ?? { entries: 0, goj: 0 };
     totals.set(r.fabricId, { entries: t.entries + 1, goj: t.goj + r.goj });
   }
-  const editing = rows.find((r) => r.id === editId);
+  const shownPieces = pieces.filter((r) => (!from || r.date >= from) && (!to || r.date <= to) && (!fabricId || r.fabricId === fabricId));
+  const kindName = (type: string) => kinds.find((k) => k.type === type)?.label ?? `${type} pieces`;
+  const itemName = new Map(items.map((i) => [i.id, i.label]));
+  const pieceTotals = new Map<string, { type: string; sku: string; entries: number; qty: number }>();
+  for (const r of shownPieces) {
+    const k = `${r.type}|${r.sku.toLowerCase()}`, t = pieceTotals.get(k) ?? { type: r.type, sku: r.sku, entries: 0, qty: 0 };
+    pieceTotals.set(k, { ...t, entries: t.entries + 1, qty: t.qty + r.qty });
+  }
+  const list = [
+    ...shown.map((r) => ({ key: `f${r.id}`, id: r.id, kind: "Fabric", edit: "wedit", date: r.date, what: "Fabric", item: name(r.fabricId), amount: `${fmt(r.goj)} ${unit(r.fabricId)}`, reason: r.reason, by: r.createdBy })),
+    ...shownPieces.map((r) => ({ key: `p${r.id}`, id: r.id, kind: r.type, edit: "pedit", date: r.date, what: kindName(r.type), item: itemName.get(r.itemId) ?? r.sku, amount: `${fmt(r.qty)} pcs`, reason: r.reason, by: r.createdBy })),
+  ].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  const fab = rows.find((r) => r.id === editId), piece = pieces.find((r) => r.id === editPieceId);
+  const editing = piece ? { kind: piece.type, id: piece.id, date: piece.date, itemId: piece.itemId, sku: piece.sku, qty: piece.qty, reason: piece.reason }
+    : fab ? { kind: "Fabric", id: fab.id, date: fab.date, fabricId: fab.fabricId, qty: fab.goj, reason: fab.reason } : undefined;
   const filters = new URLSearchParams();
   if (from) filters.set("from", from);
   if (to) filters.set("to", to);
@@ -39,21 +54,10 @@ export default function WastageSection({ rows, fabrics, from, to, fabricId, edit
 
   return (
     <div id="wastage" style={{ marginTop: 18 }}>
-      <h3 style={{ marginBottom: 8, color: "var(--teal)" }}>Fabric Wastage</h3>
+      <h3 style={{ marginBottom: 8, color: "var(--teal)" }}>Wastage</h3>
 
-      <form key={editing?.id ?? `new${rows.length}`} action={saveWastage} className="card toolbar noprint">
-        <input type="hidden" name="back" value={back} />
-        <input type="hidden" name="id" value={editing?.id ?? ""} />
-        <DateField key={editing?.date ?? todayBd} name="date" defaultValue={editing?.date ?? todayBd} max={todayBd} />
-        <select name="fabricId" defaultValue={editing?.fabricId ?? ""} required>
-          <option value="">Choose fabric</option>
-          {fabrics.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-        </select>
-        <input type="number" step="any" min="0.01" name="goj" defaultValue={editing?.goj} placeholder="Wasted qty" required style={{ width: 110 }} />
-        <input name="reason" defaultValue={editing?.reason} placeholder="Reason (optional)" maxLength={200} />
-        <button className="btn">{editing ? "Save changes" : "+ Add wastage"}</button>
-        {editing && <Link href={`/fabric-stock?${back}`} className="btn secondary">Cancel</Link>}
-      </form>
+      <WastageForm key={editing ? `${editing.kind}${editing.id}` : `new${rows.length}-${pieces.length}`} back={back} today={todayBd}
+        fabrics={fabrics} kinds={kinds} ready={ready} items={items} editing={editing} />
 
       <form className="toolbar noprint" action="/fabric-stock">
         <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 }}>From <input type="date" name="from" defaultValue={from} key={`f${from}`} /></label>
@@ -82,21 +86,34 @@ export default function WastageSection({ rows, fabrics, from, to, fabricId, edit
           </tbody>
         </table>
 
-        {shown.length > 0 && (
+        {pieceTotals.size > 0 && (
           <table style={{ marginTop: 14 }}>
-            <thead><tr><th>Date</th><th>Fabric</th><th style={right}>Wasted</th><th>Reason</th><th>Entered by</th><th className="noprint">Actions</th></tr></thead>
+            <thead><tr><th>Wasted pieces</th><th>SKU</th><th style={right}>Entries</th><th style={right}>Total wasted</th></tr></thead>
             <tbody>
-              {shown.map((r) => (
-                <tr key={r.id}>
+              {[...pieceTotals].map(([k, t]) => (
+                <tr key={k}><td>{kindName(t.type)}</td><td><b>{t.sku}</b></td><td style={right}>{t.entries}</td><td style={right}>{fmt(t.qty)} pcs</td></tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+
+        {list.length > 0 && (
+          <table style={{ marginTop: 14 }}>
+            <thead><tr><th>Date</th><th>Type</th><th>Fabric / SKU</th><th style={right}>Wasted</th><th>Reason</th><th>Entered by</th><th className="noprint">Actions</th></tr></thead>
+            <tbody>
+              {list.map((r) => (
+                <tr key={r.key}>
                   <td style={{ whiteSpace: "nowrap" }}>{day(r.date)}</td>
-                  <td>{name(r.fabricId)}</td>
-                  <td style={right}>{fmt(r.goj)} {unit(r.fabricId)}</td>
+                  <td>{r.what}</td>
+                  <td>{r.item}</td>
+                  <td style={right}>{r.amount}</td>
                   <td>{r.reason || "—"}</td>
-                  <td>{r.createdBy || "—"}</td>
+                  <td>{r.by || "—"}</td>
                   <td className="noprint" style={{ whiteSpace: "nowrap" }}>
-                    <Link href={`/fabric-stock?${new URLSearchParams({ ...Object.fromEntries(filters), wedit: String(r.id) })}#wastage`} className="btn secondary" style={{ padding: "4px 10px", fontSize: 12, marginRight: 6 }}>Edit</Link>
+                    <Link href={`/fabric-stock?${new URLSearchParams({ ...Object.fromEntries(filters), [r.edit]: String(r.id) })}#wastage`} className="btn secondary" style={{ padding: "4px 10px", fontSize: 12, marginRight: 6 }}>Edit</Link>
                     <form action={deleteWastage} style={{ display: "inline", margin: 0 }}>
                       <input type="hidden" name="id" value={r.id} />
+                      <input type="hidden" name="kind" value={r.kind} />
                       <input type="hidden" name="back" value={back} />
                       <button className="link">Delete</button>
                     </form>

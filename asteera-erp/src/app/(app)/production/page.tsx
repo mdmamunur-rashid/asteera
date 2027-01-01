@@ -53,7 +53,7 @@ export default async function Production({ searchParams }: { searchParams: Promi
   const edges = flowEdges(types, flowCfg);
   const flowById = new Map(flow.works.map((w) => [w.id, w]));
   const store = Object.fromEntries(fabricList.map((x) => [x.id, { name: x.name, goj: storeMoves(x.id, flow).left }]));
-  const ready = Object.fromEntries(pools(flow.works, flow.receipts));
+  const ready = Object.fromEntries(pools(flow.works, flow.receipts, flow.pieceWaste));
   const skuFabric = Object.fromEntries(refs.map((r) => [r.sku.trim().toLowerCase(), r.fabricId ?? 0]));
   const waiting = Object.entries(ready).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b));
   const skuRates: Record<string, SkuRate> = Object.fromEntries(refs.map((r) => [r.sku.trim().toLowerCase(), { sewUnitCost: r.sewUnitCost, printRate: r.printRate, fabricPerUnit: r.fabricPerUnit, works: ownRates[r.sku.trim().toLowerCase()] }]));

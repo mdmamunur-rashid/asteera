@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { db, schema } from "@/db";
-import { storeMoves } from "@/lib/flow";
-import { loadFlow } from "@/lib/flow-data";
+import { FINISH, flowEdges, nextOf, pools, storeMoves } from "@/lib/flow";
+import { getFlowConfig, loadFlow } from "@/lib/flow-data";
+import { getFieldSettings } from "@/lib/production-fields";
+import { getWorks } from "@/lib/production-works";
+import { workTypes } from "@/lib/work-rows";
 import { fmt } from "@/lib/util";
 import WastageSection from "@/components/WastageSection";
 import { createFabric, deleteFabric, updateFabric } from "../production/actions";
@@ -11,11 +14,27 @@ export const dynamic = "force-dynamic";
 export default async function FabricStockPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; edit?: string; ok?: string; error?: string; from?: string; to?: string; fabric?: string; wedit?: string; sfrom?: string; sto?: string }>;
+  searchParams: Promise<{ q?: string; edit?: string; ok?: string; error?: string; from?: string; to?: string; fabric?: string; wedit?: string; sfrom?: string; sto?: string; pedit?: string }>;
 }) {
-  const { q = "", edit, ok, error, from = "", to = "", fabric, wedit, sfrom = "", sto = "" } = await searchParams;
+  const { q = "", edit, ok, error, from = "", to = "", fabric, wedit, sfrom = "", sto = "", pedit } = await searchParams;
   const isDate = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
-  const [fabrics, flow] = await Promise.all([db.select().from(schema.fabrics), loadFlow()]);
+  const [fabrics, flow, works, settings, flowCfg, items] = await Promise.all([
+    db.select().from(schema.fabrics), loadFlow(), getWorks(), getFieldSettings(), getFlowConfig(),
+    db.select({ id: schema.items.id, sku: schema.items.sku, name: schema.items.name, size: schema.items.size }).from(schema.items),
+  ]);
+  const types = [...new Set([...workTypes(works, settings), "Embroidery"])];
+  const edges = flowEdges(types, flowCfg);
+  const LABELS: Record<string, string> = { Printing: "Printed pieces", Embroidery: "Embroidered pieces", Sewing: "Sewn pieces" };
+  const kinds = types.map((type) => {
+    const next = nextOf(edges, type);
+    return { type, label: LABELS[type] ?? `${type} pieces`, fromStock: next.length === 1 && next[0] === FINISH };
+  });
+  const ready: Record<string, { sku: string; qty: number }[]> = {};
+  for (const [key, qty] of pools(flow.works, flow.receipts, flow.pieceWaste)) {
+    if (qty <= 0) continue;
+    const [type, sku] = [key.slice(0, key.indexOf("|")), key.slice(key.indexOf("|") + 1)];
+    (ready[type] ??= []).push({ sku, qty });
+  }
 
   const filtered = q.trim()
     ? fabrics.filter((f) => f.name.toLowerCase().includes(q.trim().toLowerCase()))
@@ -116,7 +135,8 @@ export default async function FabricStockPage({
         </table>
       </div>
 
-      <WastageSection rows={flow.waste} fabrics={[...fabrics].sort((a, b) => a.name.localeCompare(b.name))}
+      <WastageSection rows={flow.waste} pieces={flow.pieceWaste} kinds={kinds} ready={ready} editPieceId={Number(pedit) || 0}
+        items={items.map((i) => ({ id: i.id, label: [i.sku, i.size, i.name].filter(Boolean).join(" · ") })).sort((a, b) => a.label.localeCompare(b.label))} fabrics={[...fabrics].sort((a, b) => a.name.localeCompare(b.name))}
         from={isDate(from)} to={isDate(to)} fabricId={Number(fabric) || 0} editId={Number(wedit) || 0} />
     </>
   );

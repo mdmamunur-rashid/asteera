@@ -56,7 +56,7 @@ export type FlowLot = { workId: number; qty: number; finished: boolean };
 export const poolKey = (node: string, sku: string) => `${node}|${sku.trim().toLowerCase()}`;
 
 /** Pieces ready after each work and not yet taken by another, keyed by poolKey(work, sku). */
-export function pools(works: FlowWork[], lots: FlowLot[]): Map<string, number> {
+export function pools(works: FlowWork[], lots: FlowLot[], wasted: { type: string; sku: string; qty: number; fromStock: boolean }[]): Map<string, number> {
   const byId = new Map(works.map((w) => [w.id, w]));
   const out = new Map<string, number>();
   const add = (k: string, n: number) => out.set(k, Math.round(((out.get(k) ?? 0) + n) * 100) / 100);
@@ -65,6 +65,7 @@ export function pools(works: FlowWork[], lots: FlowLot[]): Map<string, number> {
     if (w && !l.finished) add(poolKey(w.type, w.sku), l.qty);
   }
   for (const w of works) if (w.source !== STORE) add(poolKey(w.source, w.sku), -w.qty);
+  for (const x of wasted) if (!x.fromStock) add(poolKey(x.type, x.sku), -x.qty);
   return out;
 }
 

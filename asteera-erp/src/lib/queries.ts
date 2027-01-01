@@ -1,8 +1,9 @@
 import { sql, eq, notInArray, and } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { ensureFlowTables } from "./flow-data";
 import { NON_STOCK_STATUSES } from "./util";
 
-/** Stock per item = purchased − sold (computed live; replaces updateqtypurchased/sold/remaining). */
+/** Stock per item = purchased − sold − wasted (computed live; replaces updateqtypurchased/sold/remaining). */
 export async function getStockMap(): Promise<Map<number, { purchased: number; sold: number; remaining: number }>> {
   const purchased = await db
     .select({ itemId: schema.purchaseLines.itemId, q: sql<number>`COALESCE(SUM(${schema.purchaseLines.qty}),0)` })
@@ -23,6 +24,13 @@ export async function getStockMap(): Promise<Map<number, { purchased: number; so
     cur.sold = Number(s.q);
     cur.remaining = cur.purchased - cur.sold;
     map.set(s.itemId, cur);
+  }
+  await ensureFlowTables();
+  const wasted = Array.from(await db.execute(sql`SELECT item_id, SUM(qty) AS q FROM piece_wastage WHERE from_stock GROUP BY item_id`)) as Record<string, unknown>[];
+  for (const w of wasted) {
+    const id = Number(w.item_id);
+    const cur = map.get(id) ?? { purchased: 0, sold: 0, remaining: 0 };
+    map.set(id, { ...cur, remaining: cur.remaining - Number(w.q) });
   }
   return map;
 }

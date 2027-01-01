@@ -91,11 +91,22 @@ export async function getFabricStock(from: string, to: string) {
 
   const balances = fabricBalance(fabrics.map((f) => f.id), purchased, entries, sold, returned, soldInPeriod, order);
   const names = new Map(fabrics.map((f) => [f.id, f]));
-  const { waste } = await loadFlow();
+  const { waste, pieceWaste } = await loadFlow();
+  // Wasted pieces leave the place they were counted in: between works, or ready garments.
+  for (const x of pieceWaste) {
+    const f = balances.find((b) => b.fabricId === x.fabricId);
+    const goj = x.qty * (f?.skus.find((s) => low(s.sku) === low(x.sku))?.gpp || setup.get(low(x.sku))?.goj || 0);
+    if (!f || !goj) continue;
+    if (x.fromStock) { f.made -= goj; f.ready -= goj; } else f.between -= goj;
+  }
+  const piecesWasted = (id: number) => pieceWaste.filter((x) => x.fabricId === id).reduce((s, x) => {
+    const own = balances.find((b) => b.fabricId === id)?.skus.find((k) => low(k.sku) === low(x.sku));
+    return s + x.qty * (own?.gpp || setup.get(low(x.sku))?.goj || 0);
+  }, 0);
   const wastedBy = (id: number) => waste.filter((w) => w.fabricId === id).reduce((s, w) => s + w.goj, 0);
   return {
     works: order,
-    fabrics: balances.map((b) => ({ ...b, wasted: wastedBy(b.fabricId), store: b.store - wastedBy(b.fabricId), name: names.get(b.fabricId)!.name, unit: names.get(b.fabricId)!.unit })),
+    fabrics: balances.map((b) => ({ ...b, wasted: wastedBy(b.fabricId) + piecesWasted(b.fabricId), store: b.store - wastedBy(b.fabricId), name: names.get(b.fabricId)!.name, unit: names.get(b.fabricId)!.unit })),
     missing: [...missing].sort((a, b) => b[1] - a[1]),
   };
 }
